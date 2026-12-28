@@ -540,11 +540,13 @@ Measured with `node tools/arena.ts range 150`. A player comes into view at 10 m 
 
 With the pistol, the easy bot usually needs more than 10 s to kill a player who keeps moving.
 
-**Server time:** about 0.02 ms per step on this laptop with two bots, of the 16.7 ms available. Not measured on Cloudflare yet.
+**Server time:** about 0.02 ms per step on this laptop with two bots, of the 16.7 ms available. On Cloudflare, the server's timer came every 8 ms as planned, never later, over 45 s in a room with an expert bot and one with an easy bot. The time per step cannot be read there.
 
 **Found and fixed while testing:** a bot that saw somebody and then turned a corner forgot them before it had reacted. Bots waited while facing a wall. A bot that reached cover with an empty magazine left it at once.
 
 **Tests:** types, 141 unit tests (13 new), 31 room tests (8 new) and all 22 browser tests (2 new) pass on this laptop. In Chrome, a player alone chose a level, was found and killed by the expert bot, refreshed the page and went on with the same score. A scripted player with perfect aim won 3 : 0 against the easy bot at +60 ms.
+
+**On the live site** (version `ff0bae15`): all 13 files are the same as here, and 6 of 6 browser tests passed. Both bot tests gave the same results as on this laptop. Between two players at +150 ms, 7 of 7 shots on target hit and 0 of 8 shots aimed 2 m ahead did. In one of the two bot rooms there was one gap of 799 ms between snapshots and an uneven ping (median 27 ms, 95% under 221 ms). The other room, at the same time, had a worst gap of 84 ms and a ping of 17 ms. The same unevenness was there before the bots.
 
 **Not tested:** how hard each level feels to a person. If one is too easy or too hard, tell me which, and whether it reacts too fast, aims too well or finds you too quickly.
 
