@@ -1,4 +1,4 @@
-import { BODY, NET, ROOM, type Slot } from './config.ts';
+import { BODY, isBotLevel, NET, ROOM, type BotLevel, type Slot } from './config.ts';
 import { PARTS, type Part } from './hitboxes.ts';
 import type { RoundResult } from './match.ts';
 import { ALL_BUTTONS } from './movement.ts';
@@ -18,6 +18,8 @@ export type Phase = (typeof PHASES)[number];
 export type ClientMessage =
   | { t: 'join'; protocol: number; mapHash: string; name: string; reconnectToken?: string }
   | { t: 'ready'; value: boolean }
+  /** Changes how well the bot plays. Only between matches. */
+  | { t: 'level'; level: BotLevel }
   | { t: 'leave' };
 
 /** Drops control and direction-override characters. The page still escapes names when showing them. */
@@ -42,6 +44,8 @@ export function parseClientMessage(text: string): ClientMessage | null {
     }
     case 'ready':
       return typeof o.value === 'boolean' ? { t: 'ready', value: o.value } : null;
+    case 'level':
+      return isBotLevel(o.level) ? { t: 'level', level: o.level } : null;
     case 'leave':
       return { t: 'leave' };
     default:
@@ -58,6 +62,8 @@ export interface PlayerInfo {
   name: string;
   connected: boolean;
   ready: boolean;
+  /** Null for a person. */
+  bot: BotLevel | null;
 }
 
 export interface RoundInfo {

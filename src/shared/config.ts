@@ -1,6 +1,6 @@
 // Every tuning value lives here. Units: metres, seconds, radians unless the name says otherwise.
 
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
@@ -158,6 +158,94 @@ export const MATCH = {
   pistolRounds: [1, 7] as readonly number[],
   /** After this many replays in a row without any input the match ends, so the server can stop. */
   idleReplays: 3,
+} as const;
+
+export const BOT_LEVELS = ['easy', 'medium', 'hard', 'expert'] as const;
+export type BotLevel = (typeof BOT_LEVELS)[number];
+export const isBotLevel = (v: unknown): v is BotLevel => BOT_LEVELS.includes(v as BotLevel);
+
+/** How well a bot plays. It has the same body, guns, recoil and spread as a player at every level. */
+export interface BotSpec {
+  name: string;
+  /** From something coming into view, or a sound, to reacting to it. */
+  reactionMs: number;
+  /** How old its picture of a moving target is. It guesses the rest from the speed it saw. */
+  trackMs: number;
+  /** Size of the slow wandering of its aim. */
+  aimErrorDeg: number;
+  /** Share of a sudden turn by which it misses at first, and how long it takes to correct that. */
+  flickError: number;
+  settleMs: number;
+  /** Share of the remaining turn done in each step, and the fastest turn. */
+  turnGain: number;
+  turnDegPerS: number;
+  /** How often it goes for the head instead of the chest. */
+  headShare: number;
+  /** Share of the climbing recoil that it pulls down again. */
+  recoilControl: number;
+  /** It waits with the first shot until the bullet cone at the target is smaller than this. */
+  patienceM: number;
+  /** It shoots when its aim has come this close to where it wants it. Beginners shoot too early. */
+  triggerM: number;
+  /** Rifle shots in one go: up to 7 m, up to 15 m, further. */
+  burst: readonly [number, number, number];
+  pauseMs: readonly [number, number];
+  /** Time between two clicks with the pistol. */
+  clickMs: number;
+  /** How often it steps aside between bursts, and whether it stops with the opposite key. */
+  strafe: number;
+  counterStrafe: boolean;
+  crouch: number;
+  /** Share of quiet noises that it notices, and how far off its guess is for each metre of distance. */
+  hearing: number;
+  hearError: number;
+  /** How long it stays interested in where the player was. */
+  memoryMs: number;
+  /** How often it goes after the player at once instead of waiting for them. */
+  push: number;
+  /** How often it walks silently for the last metres. */
+  sneak: number;
+  /** Takes cover to reload, takes out the pistol when the rifle is empty, and waits out the clock when ahead. */
+  clever: boolean;
+}
+
+export const BOT: Readonly<Record<BotLevel, BotSpec>> = {
+  easy: {
+    name: 'Easy bot', reactionMs: 620, trackMs: 240, aimErrorDeg: 2.5, flickError: 0.2, settleMs: 480, turnGain: 0.08, turnDegPerS: 220,
+    headShare: 0, recoilControl: 0.3, patienceM: 0.8, triggerM: 0.85, burst: [6, 4, 3], pauseMs: [450, 900], clickMs: 310,
+    strafe: 0.15, counterStrafe: false, crouch: 0.05, hearing: 0.35, hearError: 0.35, memoryMs: 5000, push: 0.5, sneak: 0, clever: false,
+  },
+  medium: {
+    name: 'Medium bot', reactionMs: 430, trackMs: 170, aimErrorDeg: 1.35, flickError: 0.13, settleMs: 340, turnGain: 0.11, turnDegPerS: 320,
+    headShare: 0.12, recoilControl: 0.6, patienceM: 0.45, triggerM: 0.45, burst: [10, 5, 3], pauseMs: [300, 600], clickMs: 245,
+    strafe: 0.5, counterStrafe: false, crouch: 0.15, hearing: 0.75, hearError: 0.2, memoryMs: 8000, push: 0.6, sneak: 0.15, clever: false,
+  },
+  hard: {
+    name: 'Hard bot', reactionMs: 290, trackMs: 110, aimErrorDeg: 0.75, flickError: 0.08, settleMs: 220, turnGain: 0.17, turnDegPerS: 520,
+    headShare: 0.35, recoilControl: 0.82, patienceM: 0.3, triggerM: 0.25, burst: [14, 6, 3], pauseMs: [200, 400], clickMs: 215,
+    strafe: 0.8, counterStrafe: true, crouch: 0.25, hearing: 1, hearError: 0.11, memoryMs: 12_000, push: 0.55, sneak: 0.35, clever: true,
+  },
+  expert: {
+    name: 'Expert bot', reactionMs: 200, trackMs: 70, aimErrorDeg: 0.42, flickError: 0.05, settleMs: 140, turnGain: 0.25, turnDegPerS: 760,
+    headShare: 0.65, recoilControl: 0.94, patienceM: 0.24, triggerM: 0.2, burst: [18, 7, 3], pauseMs: [130, 280], clickMs: 175,
+    strafe: 0.95, counterStrafe: true, crouch: 0.3, hearing: 1, hearError: 0.06, memoryMs: 16_000, push: 0.5, sneak: 0.5, clever: true,
+  },
+};
+
+/** The same for every level. */
+export const BOT_BODY = {
+  /** What it can see at once, as wide as a player's screen. */
+  viewDeg: 104,
+  /** Somebody who was out of view this long has to be noticed again. */
+  loseMs: 180,
+  /** It reloads in peace below this share of a magazine. */
+  reloadShare: 0.5,
+  /** Quiet time before it reloads or takes out the rifle again. */
+  calmMs: 1200,
+  /** How long it watches a corner. */
+  holdMs: [1200, 3800],
+  /** After the positions are shown, it looks at them this often. */
+  revealMs: 700,
 } as const;
 
 export const SOUND = {

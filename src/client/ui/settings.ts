@@ -1,4 +1,4 @@
-import { QUALITY, SOUND, VIEW, type Quality } from '../../shared/config.ts';
+import { BOT_LEVELS, QUALITY, SOUND, VIEW, type BotLevel, type Quality } from '../../shared/config.ts';
 import { clamp } from '../../shared/math.ts';
 import type { Output } from '../audio/engine.ts';
 import { h } from './dom.ts';
@@ -10,6 +10,31 @@ export const loadSensitivity = (): number =>
   clamp(Number(localStorage.getItem(SENS)) || VIEW.defaultSensitivity, 0.05, 10);
 export const loadName = (): string => localStorage.getItem(NAME) ?? '';
 export const saveName = (name: string): void => localStorage.setItem(NAME, name);
+
+const BOT_LEVEL = 'duel:bot';
+export const loadBotLevel = (): BotLevel => BOT_LEVELS.find((l) => l === localStorage.getItem(BOT_LEVEL)) ?? 'easy';
+
+const BOT_TEXT: Record<BotLevel, readonly [string, string]> = {
+  easy: ['Easy', 'Slow to react and misses a lot. For learning the map and the guns.'],
+  medium: ['Medium', 'Notices you quickly, but often shoots too early.'],
+  hard: ['Hard', 'Stops before it shoots, listens for your steps and hides to reload.'],
+  expert: ['Expert', 'Fast, goes for the head and hears every loud step.'],
+};
+
+/** Four buttons of which one is chosen, with a line about that level. */
+export function botControl(now: BotLevel, set: (level: BotLevel) => void): HTMLElement {
+  const about = h('p', { cls: 'about' }, BOT_TEXT[now][1]);
+  const options = BOT_LEVELS.map((level) => {
+    const pick = h('input', { type: 'radio', name: 'bot', value: level, checked: level === now });
+    pick.onchange = () => {
+      localStorage.setItem(BOT_LEVEL, level);
+      about.textContent = BOT_TEXT[level][1];
+      set(level);
+    };
+    return h('label', {}, pick, h('span', {}, BOT_TEXT[level][0]));
+  });
+  return h('fieldset', { cls: 'levels' }, h('legend', {}, 'Bot level'), h('div', {}, ...options), about);
+}
 
 const CALM = 'duel:calm';
 export const loadCalm = (): boolean =>

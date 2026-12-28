@@ -9,7 +9,7 @@ import { DebugOverlay } from './ui/debug.ts';
 import { byId } from './ui/dom.ts';
 import { Hud } from './ui/hud.ts';
 import * as screens from './ui/screens.ts';
-import type { Quality } from '../shared/config.ts';
+import type { BotLevel, Quality } from '../shared/config.ts';
 import {
   applyCrosshair, calmControl, crosshairControl, loadCalm, loadName, loadOutput, loadQuality, loadSensitivity, loadVolume, nextQuality,
   outputControl, qualityControl, sensitivityControl, volumeControl,
@@ -146,9 +146,9 @@ function refresh(): void {
   screens.clickToPlay(() => void mouse.lock(), leave, controls(), [gpuHint, soundHint, slowHint]);
 }
 
-async function createBattle(name: string): Promise<string | null> {
+async function createBattle(name: string, bot: BotLevel | null): Promise<string | null> {
   try {
-    const r = await fetch('/api/rooms', { method: 'POST', priority: 'high' });
+    const r = await fetch(`/api/rooms${bot ? `?bot=${bot}` : ''}`, { method: 'POST', priority: 'high' });
     if (r.status === 429) return 'Too many battles created. Wait a minute and try again.';
     if (!r.ok) return 'The server could not create a battle. Try again.';
     const { id, path } = (await r.json()) as { id: string; path: string };

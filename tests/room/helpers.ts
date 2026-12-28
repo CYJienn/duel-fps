@@ -76,8 +76,8 @@ export async function until(cond: () => boolean, ms = 6000): Promise<void> {
   }
 }
 
-export async function createRoom(): Promise<string> {
-  const r = await SELF.fetch(`${ORIGIN}/api/rooms`, { method: 'POST', headers: { Origin: ORIGIN, 'CF-Connecting-IP': crypto.randomUUID() } });
+export async function createRoom(bot?: string): Promise<string> {
+  const r = await SELF.fetch(`${ORIGIN}/api/rooms${bot ? `?bot=${bot}` : ''}`, { method: 'POST', headers: { Origin: ORIGIN, 'CF-Connecting-IP': crypto.randomUUID() } });
   expect(r.status).toBe(201);
   return ((await r.json()) as { id: string }).id;
 }

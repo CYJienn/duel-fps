@@ -1,6 +1,6 @@
 # PLAN: online 1v1 duel FPS
 
-Written 28 December 2026. **All five phases are live at https://duel-fps.duel-fps.workers.dev and tested there.** Since 29 December the two licensed guns replace our stand-ins. What nobody has tested yet is listed at the end of the phase 5 results.
+Written 28 December 2026. **All five phases are live at https://duel-fps.duel-fps.workers.dev and tested there.** Since 29 December the two licensed guns replace our stand-ins. What nobody has tested yet is listed at the end of the phase 5 results. A single-player mode against a bot was added on 29 December, see [Single player](#single-player-against-a-bot-29-december-2026).
 
 This is an original game. CS:GO is only the reference for how movement and shooting feel. The name, map, weapon names, spray pattern, models and sounds are our own or properly licensed.
 
@@ -140,6 +140,8 @@ src/server/
   simulation.ts      1    server world: players, weapons, rounds
   lagComp.ts         2    1 s history and rewind
   audibility.ts      5    which sounds each player may hear
+  bot/bot.ts         6    the bot: sees, hears, aims, decides, and presses buttons
+  bot/nav.ts         6    where a player can walk on this map, shortest ways, cover
 
 src/client/
   main.ts            1    start-up and screen flow
@@ -181,6 +183,7 @@ tests/room/          1+   seats, reconnect, expiry, restart (Cloudflare test plu
 tests/e2e/           1+   two real browsers in one room
 tools/delay-proxy.mjs     1  adds delay, jitter, stalls and a slow line between client and server
 tools/bots.ts             1  scripted clients for netcode and quota tests
+tools/arena.ts            6  bots play each other faster than real time, to set their levels
 tools/assets/download.mjs 4  downloads the free files again and checks them
 tools/bake/build_map.py   4  builds the visual map from map.json and bakes light
 tools/bake/build_soldier.py  4  soldier, animation clips, first-person arms and gloves
@@ -201,7 +204,7 @@ assets-src/          original downloads, never published
 
 | Request | Result |
 |---|---|
-| `POST /api/rooms` | `201 { id, path: "/r/<id>" }`. `429` if too many rooms are created. The ID is 128 random bits |
+| `POST /api/rooms` | `201 { id, path: "/r/<id>" }`. `429` if too many rooms are created. The ID is 128 random bits. With `?bot=easy`, `medium`, `hard` or `expert`, a bot takes the second seat. `400` for any other level |
 | `GET /api/rooms/:id` | `{ status: "open" \| "full" \| "expired" }`. Never takes a seat, so chat link previews are safe |
 | `GET /api/rooms/:id/ws` | WebSocket upgrade. `403` for a wrong `Origin`, `404` for a room that was never created |
 
@@ -211,13 +214,14 @@ assets-src/          original downloads, never published
 |---|---|
 | `join` | `protocol, name (max 16), mapHash, reconnectToken?` |
 | `ready` | `value`. After a match it means "rematch" |
+| `level` | `level`: changes the bot. Only between matches, and only in a room with a bot |
 | `leave` | none |
 
 | From server | Fields |
 |---|---|
 | `welcome` | `seat, reconnectToken, view: { yaw, pitch, life }, colo` |
 | `refused` | `code`: `full`, `expired`, `version`, `map` |
-| `room` | `phase, players: [{ name, connected, ready }], score, round: { number, liveTicks, result: { winner, reason, hp } }, match, seed, holdMs, end`. `phase` is `lobby`, `freeze`, `live`, `roundEnd`, `paused` or `ended`. `seed` changes every match and decides the random spread. Side and pistol round follow from the round number. Sent whenever anything in the room changes, so also at every change of round |
+| `room` | `phase, players: [{ name, connected, ready, bot }], score, round: { number, liveTicks, result: { winner, reason, hp } }, match, seed, holdMs, end`. `phase` is `lobby`, `freeze`, `live`, `roundEnd`, `paused` or `ended`. `seed` changes every match and decides the random spread. Side and pistol round follow from the round number. Sent whenever anything in the room changes, so also at every change of round |
 | `loop` | `p50, p95, max`: server timer gaps in ms, and `rewindMs`: the furthest rewind, every 5 s |
 
 ### Game messages: binary, little-endian
@@ -515,13 +519,42 @@ The RTX 4050 was faster than in phase 5 with more triangles, so the laptop itsel
 
 **Looked at in pictures only, not in play by a person:** both reloads, the empty pistol, the moving parts and flash while firing, and the opponent with both guns. While the rifle's handle is pulled, the left arm covers part of the middle of the screen for about half a second.
 
+### Single player against a bot (29 December 2026)
+
+`PROMPT.md` left bots out of the first version. You asked for one afterwards, with four levels.
+
+**How it works.** The bot runs in the match's Durable Object. Before every 1/60 s step it presses buttons and turns its view, and the server treats that like the input of any player. So damage, recoil, spread, ammunition, speed and lag rules are the same, and rule 1 of the project (the server decides) is unchanged. A room with a bot needs one browser.
+
+**What it knows.** Only what it sees in a 104° view with nothing in between, sounds that a player at its place would hear, the direction of a hit, and both positions after 45 s. In a test, two games differ only in where a silent player hides: the bot presses exactly the same buttons in both, until one of them comes into view.
+
+**What the levels change:** reaction time, how far the aim wanders, how well it follows a moving player and pulls down the recoil, how often it goes for the head, how early it fires, how it stops, hears and waits. All values are in `BOT` in `src/shared/config.ts`. Health, damage and speed never change.
+
+Measured with `node tools/arena.ts range 150`. A player comes into view at 10 m and steps left and right without shooting back. Median of 150 tries with the rifle:
+
+| Level | First shot after | Kill after | Wins against the level below (300 rounds) |
+|---|---|---|---|
+| Easy | 1.8 s | 5.2 s | |
+| Medium | 1.0 s | 2.8 s | 87% |
+| Hard | 0.7 s | 1.2 s | 86% |
+| Expert | 0.45 s | 0.7 s | 78% |
+
+With the pistol, the easy bot usually needs more than 10 s to kill a player who keeps moving.
+
+**Server time:** about 0.02 ms per step on this laptop with two bots, of the 16.7 ms available. Not measured on Cloudflare yet.
+
+**Found and fixed while testing:** a bot that saw somebody and then turned a corner forgot them before it had reacted. Bots waited while facing a wall. A bot that reached cover with an empty magazine left it at once.
+
+**Tests:** types, 141 unit tests (13 new), 31 room tests (8 new) and all 22 browser tests (2 new) pass on this laptop. In Chrome, a player alone chose a level, was found and killed by the expert bot, refreshed the page and went on with the same score. A scripted player with perfect aim won 3 : 0 against the easy bot at +60 ms.
+
+**Not tested:** how hard each level feels to a person. If one is too easy or too hard, tell me which, and whether it reacts too fast, aims too well or finds you too quickly.
+
 ---
 
 ## 8. Risks
 
 | # | Risk | Effect | What I will do |
 |---|---|---|---|
-| R1 | **Free daily limit is unclear.** Cloudflare counts 20 messages as 1 for billing, but does not say this applies to the free 100,000 a day | About 9 match-hours a day if it does, about **28 minutes** if it does not | Phase 1: send just over 100,000 messages in one day. This can block the site until 08:00 Malaysia time, so I will ask first. If it fails: send fewer, larger packets (more delay), or you decide on the paid plan |
+| R1 | **Free daily limit is unclear.** Cloudflare counts 20 messages as 1 for billing, but does not say this applies to the free 100,000 a day | About 9 match-hours a day if it does, about **28 minutes** if it does not. Against a bot about twice that | Phase 1: send just over 100,000 messages in one day. This can block the site until 08:00 Malaysia time, so I will ask first. If it fails: send fewer, larger packets (more delay), or you decide on the paid plan |
 | R2 | Server stalls. Another project on this setup saw one 2.3 s gap in 10 minutes | A visible freeze | Hold briefly, then jump to the newest state. Record median, 95th percentile and worst gap |
 | R3 | WebSocket delays everything after a lost packet | Stutter on poor Wi-Fi | Adaptive smoothing. Consider WebRTC only if real matches show it is needed |
 | R4 | Chrome uses the Intel GPU instead of the RTX 4050 | Low FPS that looks like a game fault | The game then starts on Low, which takes 12 to 16 ms per frame there (phase 5). It also shows the GPU name and the Windows setting: Display > Graphics > browser > High performance |

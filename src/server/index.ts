@@ -1,3 +1,4 @@
+import { isBotLevel } from '../shared/config.ts';
 import { isRoomId, randomId } from './ids.ts';
 export { MatchRoom } from './MatchRoom.ts';
 
@@ -24,14 +25,17 @@ async function createRoom(request: Request, env: Cloudflare.Env): Promise<Respon
     if (!success) return json({ error: 'rate' }, 429);
   }
   // ?hint=none exists so both placements can be measured without a redeploy.
-  const hint = new URL(request.url).searchParams.get('hint') === 'none' ? 'none' : env.LOCATION_HINT;
+  const query = new URL(request.url).searchParams;
+  const bot = query.get('bot');
+  if (bot !== null && !isBotLevel(bot)) return json({ error: 'bot' }, 400);
+  const hint = query.get('hint') === 'none' ? 'none' : env.LOCATION_HINT;
   const id = randomId();
   // Only the first get() places the object, and it never moves afterwards.
   const stub = env.MATCH.get(
     env.MATCH.idFromName(id),
     hint === 'none' ? undefined : { locationHint: hint as DurableObjectLocationHint },
   );
-  await stub.create();
+  await stub.create(bot);
   return json({ id, path: `/r/${id}` }, 201);
 }
 

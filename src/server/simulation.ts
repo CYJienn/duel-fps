@@ -13,6 +13,7 @@ import { eyeHeight } from '../shared/movement.ts';
 import { NoiseMaker } from '../shared/sounds.ts';
 import type { Shot } from '../shared/weapons.ts';
 import { canHear } from './audibility.ts';
+import type { Bot } from './bot/bot.ts';
 import { InputQueue } from './inputQueue.ts';
 import { History, REWIND_MAX_TICKS } from './lagComp.ts';
 
@@ -29,6 +30,8 @@ export interface SimPlayer {
   /** Waiting for the next snapshot. */
   events: GameEvent[];
   noises: NoiseMaker;
+  /** Presses the buttons when nobody is connected to this seat. */
+  bot: Bot | null;
 }
 
 export interface SavedPlayer {
@@ -74,7 +77,7 @@ export class Simulation {
       const old = saved?.players?.[seat];
       return {
         ...(old && intact ? { ...old, state: clonePlayer(old.state) } : this.atSpawn(seat, old?.state.shotNumber)),
-        queue: new InputQueue(), history: new History(), ping: null, events: [], noises: new NoiseMaker(),
+        queue: new InputQueue(), history: new History(), ping: null, events: [], noises: new NoiseMaker(), bot: null,
       };
     };
     this.players = [make(0), make(1)];
@@ -99,6 +102,7 @@ export class Simulation {
   }
 
   step(): void {
+    for (const p of this.players) p.bot?.act(this);
     this.tick++;
     for (const seat of [0, 1] as const) {
       const p = this.players[seat];
@@ -126,7 +130,8 @@ export class Simulation {
 
   private apply(seat: SeatNo, c: Command): void {
     const p = this.players[seat];
-    if (c.buttons !== 0 || c.yaw !== p.yaw || c.pitch !== p.pitch) this.active = true;
+    // A bot never counts, or a forgotten tab would keep the match going.
+    if (!p.bot && (c.buttons !== 0 || c.yaw !== p.yaw || c.pitch !== p.pitch)) this.active = true;
     p.yaw = c.yaw;
     p.pitch = c.pitch;
     const shot = stepPlayer(MAP, p.state, buttonsIn(this.match.phase, c.buttons), c.yaw, c.pitch, this.seed, seat);

@@ -1,6 +1,6 @@
 # Duel FPS
 
-An online 1v1 tactical shooter that runs in the browser. One player creates a battle, sends the link to a friend, and they duel. No account, no install.
+A 1v1 tactical shooter that runs in the browser. Send a link to a friend and duel online, or play alone against a bot with four levels: easy, medium, hard and expert. No account, no install.
 
 **Play it now: https://duel-fps.duel-fps.workers.dev**
 
@@ -29,9 +29,29 @@ You need a computer with a keyboard and mouse, and a recent version of Chrome. P
 
 If somebody loses the connection, their seat is held for 30 seconds. Refreshing the page brings you back to the same seat. A room closes after an hour without use.
 
+### Alone, against a bot
+
+1. Open the game, type your name and choose a **Bot level**.
+2. Click **Play against the bot**, then **Start**, then **Play**.
+
+| Level | What to expect |
+|---|---|
+| Easy | Slow to react and misses a lot. For learning the map and the guns |
+| Medium | Notices you quickly, but often shoots too early |
+| Hard | Stops before it shoots, listens for your steps and hides to reload |
+| Expert | Fast, goes for the head and hears every loud step |
+
+The rules are the same as against a friend. After a match you can choose another level and click **Play again**. **Esc** does not pause the round, so find a quiet moment.
+
+The bot does not cheat. It presses the same keys as you, with the same guns, recoil and speed. It does not know where you are until it sees or hears you, or until both positions are shown after 45 seconds. Walking silently works against it too.
+
 ### On your own computer
 
 First follow [Set it up on your computer](#set-it-up-on-your-computer). Then:
+
+**Alone**
+
+Run `npm run preview`, open http://localhost:4173 and play against the bot.
 
 **Two windows on one computer** (to try things out)
 
@@ -71,7 +91,7 @@ First follow [Set it up on your computer](#set-it-up-on-your-computer). Then:
 - After 45 seconds both players see where the other one is.
 - When time runs out, the player with more health wins the round. With equal health, or if both die at the same moment, the round is played again.
 - Health, armour and ammunition are full again every round.
-- After the match, both can click **Rematch**.
+- After the match, both can click **Rematch**. Against a bot, click **Play again**.
 
 ### Weapons
 
@@ -206,10 +226,11 @@ flowchart LR
 - **Your opponent is drawn about 66 to 100 ms in the past**, so the movement is smooth. When you shoot, the server moves the opponent back to where you saw them, up to 400 ms.
 - **Timing:** the game runs 60 steps a second. Each browser sends 30 packets a second and gets 30 back.
 - **Recoil and inaccuracy are separate.** Recoil is a fixed pattern you can learn. Inaccuracy is a random cone that grows when you move, jump or keep firing.
+- **A bot is a player without a browser.** It runs on the server ([src/server/bot/](src/server/bot/)), gets only what a player could see and hear, and its key presses go through the same code as yours. Its four levels differ in reaction time, aim, recoil control and habits.
 - **The server sleeps** when a match ends or the room is empty, which keeps it within the free plan.
 - **The light is baked** in Blender, so the map looks realistic without heavy work for the graphics chip.
 
-All values for movement, weapons, rounds, sound and light are in [src/shared/config.ts](src/shared/config.ts).
+All values for movement, weapons, rounds, bots, sound and light are in [src/shared/config.ts](src/shared/config.ts).
 
 ---
 
@@ -217,7 +238,7 @@ All values for movement, weapons, rounds, sound and light are in [src/shared/con
 
 ```
 src/client/       graphics, input, sound and menus
-src/server/       Worker and the MatchRoom Durable Object
+src/server/       Worker, the MatchRoom Durable Object and the bot
 src/shared/       movement, collision, weapons, rules and messages, used by both sides
 public/assets/    the finished files the game loads (24 MB)
 assets-src/       original downloads. Keep this repo private because of them
@@ -237,9 +258,9 @@ CREDITS.md        source, author and licence of every asset
 
 | Kind | Command | What it covers |
 |---|---|---|
-| Unit | `npm run test:unit` | Movement, collision, weapons, damage, rules, map, sounds, file sizes, credits |
-| Room | `npm run test:room` | The real server code: seats, reconnecting, invite links, rounds |
-| Two browsers | `npm run test:e2e` | Shooting, moving, whole matches and rematch, with 0 and 150 ms of added delay |
+| Unit | `npm run test:unit` | Movement, collision, weapons, damage, rules, map, bots, sounds, file sizes, credits |
+| Room | `npm run test:room` | The real server code: seats, reconnecting, invite links, rounds, bots |
+| Browser | `npm run test:e2e` | Shooting, moving, whole matches and rematch, with 0 and 150 ms of added delay. Playing alone against a bot |
 
 The browser tests use the Chrome on your computer. Close other heavy programs first.
 
@@ -254,6 +275,7 @@ Useful tools:
 | Command | What it does |
 |---|---|
 | `node tools/bots.ts --url <site> --seconds 40` | Two scripted players measure ping and stability |
+| `node tools/arena.ts` | Bots of all levels play each other. Add `range` to measure how fast each level shoots and hits |
 | `node tools/look/run.mjs <shots.json> <folder>` | Takes pictures of the graphics without a match |
 
 ---
@@ -297,9 +319,10 @@ Run these in Git Bash, from the project folder. `<work>` is the full path of an 
 
 - How it feels with a real mouse, and how the sounds feel to a person.
 - The frame rate in a normal game window. Measured without a window on an RTX 4050, a frame takes 3 to 8 ms. On Intel UHD graphics it takes about 13 ms on Low, and too long for 60 FPS on Medium and High.
+- How hard the four bot levels feel to a person. They were set by measuring, not by people playing against them.
 - Two players on different internet connections.
 - Browsers other than Chrome.
-- **Cloudflare's free daily limit.** It is enough for about 9 hours of matches a day, or only about 28 minutes, depending on how Cloudflare counts messages. Their documentation does not say. The limit resets at 08:00 Malaysia time.
+- **Cloudflare's free daily limit.** It is enough for about 9 hours of matches a day, or only about 28 minutes, depending on how Cloudflare counts messages. Their documentation does not say. Playing against a bot sends half as many messages, so it lasts about twice as long. The limit resets at 08:00 Malaysia time.
 
 Details and measurements are in [PLAN.md](PLAN.md).
 

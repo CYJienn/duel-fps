@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { NET, PROTOCOL_VERSION, ROOM, TICK_MS, TICK_RATE } from '../shared/config.ts';
+import { BOT, NET, PROTOCOL_VERSION, ROOM, TICK_MS, TICK_RATE, type BotLevel } from '../shared/config.ts';
 import { MAP_HASH } from '../shared/map.ts';
 import { matchWinner } from '../shared/match.ts';
 import { percentile } from '../shared/math.ts';
@@ -7,6 +7,7 @@ import {
   CLOSE, decodeInput, encodeSnapshot, parseClientMessage,
   type ClientMessage, type EndReason, type Phase, type RefusalCode, type RoomMessage, type ServerMessage,
 } from '../shared/protocol.ts';
+import { Bot } from './bot/bot.ts';
 import { randomId } from './ids.ts';
 import { Simulation, type SavedSim } from './simulation.ts';
 import { TickClock } from './tickLoop.ts';
@@ -21,7 +22,11 @@ interface Seat {
   ready: boolean;
   /** When a missing player loses this seat. Null while connected. */
   holdUntil: number | null;
+  /** Set when the server plays this seat itself. A bot is always here and always ready. */
+  bot: BotLevel | null;
 }
+
+const botSeat = (level: BotLevel): Seat => ({ name: BOT[level].name, token: randomId(), ready: true, holdUntil: null, bot: level });
 
 /** Everything here is written to storage when it changes, never per tick. */
 interface StoredRoom {
@@ -74,12 +79,13 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
 
   // ---- Called by the Worker
 
-  async create(): Promise<void> {
+  /** With a level, the server takes the second seat and nobody has to be invited. */
+  async create(bot: BotLevel | null = null): Promise<void> {
     if (this.room) return;
     this.room = {
       protocol: PROTOCOL_VERSION, seed: 0,
       expiresAt: Date.now() + ROOM.expiryMs,
-      phase: 'lobby', seats: [null, null], score: [0, 0], match: 0, saved: null, end: null,
+      phase: 'lobby', seats: [null, bot && botSeat(bot)], score: [0, 0], match: 0, saved: null, end: null,
     };
     await this.save();
     this.ctx.waitUntil(this.findColo());
@@ -184,7 +190,14 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
     if (m.t === 'ready') {
       if (room.phase !== 'lobby' && room.phase !== 'ended') return;
       mine.ready = m.value;
-      if (SEATS.every((s) => room.seats[s]?.ready && this.sockets[s])) this.startMatch();
+      if (this.allHere() && room.seats.every((s) => s?.ready)) this.startMatch();
+      await this.save();
+      this.broadcastRoom();
+      return;
+    }
+    if (m.t === 'level') {
+      if ((room.phase !== 'lobby' && room.phase !== 'ended') || !room.seats[other(seat)]?.bot) return;
+      room.seats[other(seat)] = botSeat(m.level);
       await this.save();
       this.broadcastRoom();
       return;
@@ -212,7 +225,7 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
     } else {
       seat = SEATS.find((s) => room.seats[s] === null);
       if (seat === undefined) return this.refuse(ws, 'full');
-      room.seats[seat] = { name: m.name, token: randomId(), ready: false, holdUntil: null };
+      room.seats[seat] = { name: m.name, token: randomId(), ready: false, holdUntil: null, bot: null };
       if (room.phase === 'ended') {
         room.phase = 'lobby';
         room.score = [0, 0];
@@ -229,7 +242,7 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
       t: 'welcome', seat, reconnectToken: room.seats[seat]!.token,
       view: player ? { yaw: player.yaw, pitch: player.pitch, life: player.state.life } : null, colo: this.colo,
     });
-    if (room.phase === 'paused' && this.sockets.every((s) => s !== null)) this.resumeMatch();
+    if (room.phase === 'paused' && this.allHere()) this.resumeMatch();
     await this.save();
     this.broadcastRoom();
   }
@@ -263,8 +276,25 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
     room.seed = crypto.getRandomValues(new Uint32Array(1))[0]!;
     room.end = null;
     this.sim = new Simulation(room.seed);
+    this.addBots();
     room.saved = this.sim.checkpoint();
     this.startLoop();
+  }
+
+  private addBots(): void {
+    const sim = this.sim!;
+    for (const s of SEATS) {
+      const level = this.room!.seats[s]?.bot;
+      if (level) sim.players[s].bot = new Bot(level, s, this.room!.seed ^ sim.tick);
+    }
+  }
+
+  private isHere(s: SeatNo): boolean {
+    return this.sockets[s] !== null || Boolean(this.room?.seats[s]?.bot);
+  }
+
+  private allHere(): boolean {
+    return SEATS.every((s) => this.isHere(s));
   }
 
   private pauseMatch(): void {
@@ -283,6 +313,7 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
     if (this.decided() !== null) return this.endMatch(null, 'score');
     room.phase = 'live';
     this.sim = new Simulation(room.seed, room.saved ?? undefined);
+    this.addBots();
     room.saved = this.sim.checkpoint();
     this.startLoop();
   }
@@ -303,7 +334,7 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
     this.sim = null;
     room.saved = null;
     room.phase = 'ended';
-    for (const s of room.seats) if (s) s.ready = false;
+    for (const s of room.seats) if (s) s.ready = s.bot !== null;
   }
 
   private startLoop(): void {
@@ -336,7 +367,8 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
     // After a catch-up burst only the newest state is worth sending.
     if (sim.tick - this.lastSnapshotTick >= NET.ticksPerSnapshot) {
       this.lastSnapshotTick = sim.tick;
-      for (const s of SEATS) this.trySend(this.sockets[s], encodeSnapshot(sim.snapshotFor(s, now)));
+      // A snapshot takes that player's news with it, and a bot reads its own.
+      for (const s of SEATS) if (this.sockets[s]) this.trySend(this.sockets[s], encodeSnapshot(sim.snapshotFor(s, now)));
     }
     if (sim.tick - this.lastLoopReportTick >= TICK_RATE * 5) {
       this.lastLoopReportTick = sim.tick;
@@ -382,12 +414,12 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
     }
     for (const s of SEATS) {
       const seat = room.seats[s];
-      if (seat && !this.sockets[s] && seat.holdUntil === null) {
+      if (seat && !this.isHere(s) && seat.holdUntil === null) {
         seat.holdUntil = Date.now() + ROOM.seatHoldMs;
         changed = true;
       }
     }
-    if (room.phase === 'paused' && this.sockets.every((ws) => ws !== null)) {
+    if (room.phase === 'paused' && this.allHere()) {
       this.resumeMatch();
       changed = true;
     }
@@ -430,7 +462,7 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
     const now = Date.now();
     const info = (s: SeatNo): RoomMessage['players'][0] => {
       const seat = room.seats[s];
-      return seat && { name: seat.name, connected: this.sockets[s] !== null, ready: seat.ready };
+      return seat && { name: seat.name, connected: this.isHere(s), ready: seat.ready, bot: seat.bot };
     };
     const match = this.sim?.match ?? room.saved?.match;
     const hold = (s: SeatNo): number | null => {

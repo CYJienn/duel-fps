@@ -1,4 +1,4 @@
-import { NET, PROTOCOL_VERSION, ROOM, TICK_MS } from '../shared/config.ts';
+import { NET, PROTOCOL_VERSION, ROOM, TICK_MS, type BotLevel } from '../shared/config.ts';
 import { MAP, MAP_HASH } from '../shared/map.ts';
 import { buttonsIn } from '../shared/match.ts';
 import { packPitch, packYaw, percentile, unpackPitch, unpackYaw } from '../shared/math.ts';
@@ -99,6 +99,15 @@ export class Game {
   /** Also asks for a rematch, once a match has ended. */
   ready(value: boolean): void {
     this.transport?.send(JSON.stringify({ t: 'ready', value }));
+  }
+
+  /** The level of the bot we play against, or null against a person. */
+  get bot(): BotLevel | null {
+    return this.room?.players[1 - this.seat]?.bot ?? null;
+  }
+
+  setBot(level: BotLevel): void {
+    this.transport?.send(JSON.stringify({ t: 'level', level }));
   }
 
   leave(): void {

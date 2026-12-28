@@ -1,6 +1,6 @@
 # Duel FPS: project rules
 
-A browser-based online 1v1 tactical FPS. One player creates a battle, sends the link to a friend, and they duel. CS:GO is the reference for how it **feels**. Everything shipped is original or properly licensed.
+A browser-based online 1v1 tactical FPS. One player creates a battle, sends the link to a friend, and they duel. Alone, they play against a bot (easy, medium, hard, expert). CS:GO is the reference for how it **feels**. Everything shipped is original or properly licensed.
 
 ## Read before you work
 

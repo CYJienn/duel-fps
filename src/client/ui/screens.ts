@@ -1,8 +1,8 @@
-import { MATCH } from '../../shared/config.ts';
+import { MATCH, type BotLevel } from '../../shared/config.ts';
 import type { Game, Link } from '../game.ts';
 import { creditsList } from './credits.ts';
 import { byId, h } from './dom.ts';
-import { loadName, saveName } from './settings.ts';
+import { botControl, loadBotLevel, loadName, saveName } from './settings.ts';
 
 const screen = byId<HTMLElement>('screen');
 
@@ -26,19 +26,32 @@ function nameField(): { row: HTMLElement; read: () => string } {
   };
 }
 
-export function home(create: (name: string) => Promise<string | null>, settings: () => void): void {
+/** Without a level the battle is for a friend. */
+export type Create = (name: string, bot: BotLevel | null) => Promise<string | null>;
+
+export function home(create: Create, settings: () => void): void {
   const name = nameField();
   const error = h('p', { cls: 'bad' });
-  const go = h('button', { cls: 'primary grow' }, 'Create battle');
-  go.onclick = async () => {
-    go.disabled = true;
-    go.textContent = 'Creating…';
-    error.textContent = (await create(name.read())) ?? '';
-    go.textContent = 'Create battle';
-    go.disabled = false;
+  let level = loadBotLevel();
+  const buttons: HTMLButtonElement[] = [];
+  const start = (text: string, cls: string, bot: () => BotLevel | null): HTMLButtonElement => {
+    const go = h('button', { cls }, text);
+    go.onclick = async () => {
+      for (const b of buttons) b.disabled = true;
+      go.textContent = 'Creating…';
+      error.textContent = (await create(name.read(), bot())) ?? '';
+      go.textContent = text;
+      for (const b of buttons) b.disabled = false;
+    };
+    buttons.push(go);
+    return go;
   };
-  show('solid', h('h1', {}, 'Duel'), h('p', {}, 'One against one. Create a battle and send the link to a friend.'),
-    name.row, h('div', { cls: 'row' }, go), error,
+  show('solid', h('h1', {}, 'Duel'), h('p', {}, 'One against one. Send a link to a friend, or play alone against a bot.'),
+    name.row,
+    h('div', { cls: 'row' }, start('Create battle', 'primary grow', () => null)),
+    h('div', { cls: 'alone' }, botControl(level, (l) => (level = l)),
+      h('div', { cls: 'row' }, start('Play against the bot', 'grow', () => level))),
+    error,
     h('p', { cls: 'keys links' }, h('button', { cls: 'link', onclick: settings }, 'Settings'),
       h('button', { cls: 'link', onclick: () => credits(() => home(create, settings)) }, 'Credits')));
 }
@@ -102,6 +115,7 @@ export function lobby(game: Game, leave: () => void, settings: () => void, mapRe
   const room = game.room!;
   const me = room.players[game.seat]!;
   const alone = room.players.some((p) => p === null);
+  const { bot } = game;
   const link = location.origin + location.pathname;
 
   const copy = h('button', {}, 'Copy link');
@@ -115,26 +129,31 @@ export function lobby(game: Game, leave: () => void, settings: () => void, mapRe
   };
   const field = h('input', { id: 'link', type: 'text', readOnly: true, value: link });
 
-  let title = alone ? 'Waiting for your opponent' : 'Ready up';
+  let title = alone ? 'Waiting for your opponent' : bot ? `You against ${room.players[1 - game.seat]!.name}` : 'Ready up';
   let text = alone ? 'Send this link to one friend.' : `First to ${MATCH.roundsToWin} rounds. The duel starts when both players are ready.`;
+  if (bot) text = `First to ${MATCH.roundsToWin} rounds. You can change the level between matches.`;
   if (room.phase === 'ended' && room.end) {
     const { winner, reason } = room.end;
     const [ours, theirs] = game.seat === 0 ? room.score : [room.score[1], room.score[0]];
     title = `${winner === null ? 'Duel ended' : winner === game.seat ? 'You win' : 'You lose'} ${ours} : ${theirs}`;
-    text = reason === 'score' ? 'The rematch starts when both players want it.'
+    text = reason === 'score' ? (bot ? 'Play again, or choose another level first.' : 'The rematch starts when both players want it.')
       : reason === 'idle' ? 'Nobody touched anything for four rounds.'
         : reason === 'left' ? 'Your opponent left.' : 'Your opponent did not come back in time.';
     if (alone) text = `${reason === 'score' ? 'Your opponent left.' : text} Send the link again for another duel.`;
   }
+  // The server's answer draws this screen again. Somebody choosing with the arrow keys must not lose their place.
+  const choosing = document.activeElement instanceof HTMLInputElement && document.activeElement.name === 'bot';
   show('solid', h('h2', {}, title), h('p', {}, text),
     alone && h('label', { htmlFor: 'link' }, 'Invite link'), alone && field,
-    h('ul', { cls: 'players' }, playerRow(game, 0), playerRow(game, 1)),
+    !bot && h('ul', { cls: 'players' }, playerRow(game, 0), playerRow(game, 1)),
+    bot && botControl(bot, (l) => game.setBot(l)),
     h('div', { cls: 'row' },
       h('button', { cls: mapReady ? 'primary grow' : 'primary grow loading', id: 'ready', disabled: !mapReady, onclick: () => game.ready(!me.ready) },
-        mapReady ? readyLabel(room.phase === 'ended' && !alone, me.ready) : percent()),
+        !mapReady ? percent() : bot ? (room.phase === 'ended' ? 'Play again' : 'Start') : readyLabel(room.phase === 'ended' && !alone, me.ready)),
       alone && copy,
       h('button', { onclick: leave }, 'Leave')),
     h('p', { cls: 'keys links' }, h('button', { cls: 'link', onclick: settings }, 'Settings')));
+  if (choosing) screen.querySelector<HTMLInputElement>('input[name=bot]:checked')?.focus();
 }
 
 export function clickToPlay(play: () => void, leave: () => void, settings: HTMLElement[], hints: (string | null)[]): void {
