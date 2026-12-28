@@ -1,0 +1,18 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "duel-fps",
+  "main": "./src/server/index.ts",
+  // The runtime date inside Wrangler 4.177.0. A later date may be refused.
+  "compatibility_date": "2026-12-17",
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "durable_objects": { "bindings": [{ "name": "MATCH", "class_name": "MatchRoom" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MatchRoom"] }],
+  "ratelimits": [
+    { "name": "ROOM_CREATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }
+  ],
+  // "none" lets Cloudflare place the room near whoever creates it.
+  "vars": { "LOCATION_HINT": "apac-se" }
+}

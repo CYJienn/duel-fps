@@ -1,0 +1,78 @@
+// Turns the big Blender exports into small files for the browser, in public/assets.
+//   node tools/optimise-assets.mjs map <folder with map.glb and light.exr>
+//   node tools/optimise-assets.mjs model <in.glb> <name>
+// Needs the "ktx" program from KTX-Software 4.4.2: on the PATH, or in ~/Tools/ktx-4.4.2/bin.
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { NodeIO } from '@gltf-transform/core';
+import { ALL_EXTENSIONS, KHRTextureBasisu } from '@gltf-transform/extensions';
+import { dedup, prune, textureCompress, weld } from '@gltf-transform/functions';
+import sharp from 'sharp';
+
+const OUT = 'public/assets';
+mkdirSync(OUT, { recursive: true });
+const tmp = mkdtempSync(join(tmpdir(), 'duel-opt-'));
+const env = { ...process.env, PATH: join(homedir(), 'Tools/ktx-4.4.2/bin') + delimiter + process.env.PATH };
+const cli = (...args) => execFileSync(process.execPath, ['node_modules/@gltf-transform/cli/bin/cli.js', ...args], {
+  stdio: ['ignore', 'ignore', 'inherit'], env,
+});
+const mb = (f) => `${(statSync(f).size / 1e6).toFixed(2)} MB`;
+
+// Longest side in pixels for each texture: [colour, relief, roughness]. Chosen so every surface has 400 to 800 pixels per metre.
+const SIZES = { floor: [2048, 1024, 512], concrete: [2048, 1024, 512], plaster: [1024, 1024, 512], dark: [1024, 1024, 512], teal: [1024, 1024, 512], orange: [1024, 1024, 512], wood: [1024, 1024, 512],
+  'soldier-body': [2048, 2048, 512], 'soldier-head': [1024, 512, 256], 'soldier-glove': [512, 512, 256], 'soldier-helmet': [1024, 1024, 256], 'soldier-equipment': [1024, 512, 256], rifle: [2048, 2048, 1024], pistol: [1024, 1024, 512], 'pistol-2': [1024, 1024, 512] };
+const DEFAULT = [1024, 512, 512];
+
+async function squeeze(input, name, sizes = SIZES, fallback = DEFAULT, simplify = []) {
+  const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
+  const doc = await io.read(input);
+  for (const m of doc.getRoot().listMaterials()) {
+    // Poly Haven packs shade, roughness and metal in one picture. Blender only exports the last two links.
+    const arm = m.getMetallicRoughnessTexture();
+    if (arm && /arm|rough/i.test(arm.getName() + arm.getURI())) m.setOcclusionTexture(arm).getOcclusionTextureInfo()?.setTexCoord(m.getMetallicRoughnessTextureInfo()?.getTexCoord() ?? 0);
+    const [colour, relief, rough] = sizes[m.getName()] ?? fallback;
+    for (const [t, side] of [[m.getBaseColorTexture(), colour], [m.getNormalTexture(), relief], [arm, rough]]) {
+      if (!t) continue;
+      const [w, h] = t.getSize();
+      if (Math.max(w, h) <= side) continue;
+      t.setImage(new Uint8Array(await sharp(t.getImage()).resize(Math.round((w * side) / Math.max(w, h)), Math.round((h * side) / Math.max(w, h))).png().toBuffer())).setMimeType('image/png');
+    }
+  }
+  await doc.transform(dedup(), weld(), prune({ keepAttributes: true, keepSolidTextures: true, keepLeaves: true }), ...simplify);
+  const [a, c, out] = [join(tmp, 'a.glb'), join(tmp, 'c.glb'), join(OUT, `${name}.glb`)];
+  // The guns are right in front of the camera, so their relief gets the better format. Average error in the direction of the
+  // surface, measured on the rifle: 1.6 degrees instead of 4.1. Elsewhere the small format is good enough.
+  const close = name === 'rifle' || name === 'pistol';
+  // The ktx program is called directly, because gltf-transform leaves out the size reduction ("rdo") for relief.
+  if (close) for (const t of new Set(doc.getRoot().listMaterials().map((m) => m.getNormalTexture()).filter(Boolean))) {
+    const [png, ktx] = [join(tmp, 'relief.png'), join(tmp, 'relief.ktx2')];
+    writeFileSync(png, t.getImage());
+    execFileSync('ktx', ['create', '--format', 'R8G8B8_UNORM', '--assign-tf', 'linear', '--generate-mipmap', '--encode', 'uastc', '--uastc-quality', '2',
+      '--uastc-rdo', '--uastc-rdo-l', '4', '--uastc-rdo-d', '1024', '--uastc-rdo-b', '10', '--zstd', '20', png, ktx], { stdio: ['ignore', 'ignore', 'inherit'], env });
+    t.setImage(new Uint8Array(readFileSync(ktx))).setMimeType('image/ktx2');
+    doc.createExtension(KHRTextureBasisu).setRequired(true);
+  }
+  await io.write(a, doc);
+  cli('etc1s', a, c, '--slots', close ? '{baseColorTexture,emissiveTexture,occlusionTexture,metallicRoughnessTexture}' : '*', '--quality', '255', '--compression', '2');
+  cli('meshopt', c, out, '--level', 'medium', '--quantize-position', '16', '--quantize-texcoord', '16', '--quantize-normal', '10');
+  const root = doc.getRoot();
+  let triangles = 0;
+  for (const m of root.listMeshes()) for (const p of m.listPrimitives()) triangles += (p.getIndices()?.getCount() ?? p.getAttribute('POSITION').getCount()) / 3;
+  console.log(`${out}: ${mb(input)} -> ${mb(out)}, ${Math.round(triangles)} triangles, ${root.listMaterials().length} materials, ${root.listTextures().length} textures`);
+}
+
+const [kind, from, name] = process.argv.slice(2);
+try {
+  if (kind === 'map') {
+    await squeeze(join(from, 'map.glb'), 'map');
+    for (const f of ['map-light.exr', 'props-light.exr']) copyFileSync(join(from, f), join(OUT, f));
+    copyFileSync(join(from, 'lights.json'), 'src/client/render/lamps.json');
+    console.log(`light: ${mb(join(OUT, 'map-light.exr'))} + ${mb(join(OUT, 'props-light.exr'))}`);
+  } else if (kind === 'model') {
+    await squeeze(from, name);
+  } else throw new Error('Say "map" or "model".');
+} finally {
+  rmSync(tmp, { recursive: true, force: true });
+}

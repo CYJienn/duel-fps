@@ -1,0 +1,293 @@
+import { describe, expect, it } from 'vitest';
+import { BODY, COMBAT, TICK_RATE, WEAPONS, type Slot } from '../../src/shared/config.ts';
+import { damageFor } from '../../src/shared/damage.ts';
+import { hitboxes, hitPlayer, localHitboxes, PARTS, type Pose } from '../../src/shared/hitboxes.ts';
+import { MAP } from '../../src/shared/map.ts';
+import { packPitch, packYaw } from '../../src/shared/math.ts';
+import { bodyHeight, BTN, eyeHeight } from '../../src/shared/movement.ts';
+import { freshPlayer, stepPlayer, type PlayerState } from '../../src/shared/player.ts';
+import { SPRAY } from '../../src/shared/sprayPattern.ts';
+import { ACTION, aimAngles, coneOf, reloadTicks, type Shot } from '../../src/shared/weapons.ts';
+
+const player = (slot: Slot = 0): PlayerState => {
+  const p = freshPlayer(MAP.spawns[0]);
+  return Object.assign(p, { slot });
+};
+const floorOnly = { ...MAP, solids: MAP.solids.filter((s) => s.id === 'floor') };
+const step = (p: PlayerState, buttons: number, seed = 1): Shot | null => stepPlayer(MAP, p, buttons, 0, 0, seed, 0);
+const run = (p: PlayerState, buttons: number, ticks: number): Shot[] => {
+  const out: Shot[] = [];
+  for (let i = 0; i < ticks; i++) {
+    const s = step(p, buttons);
+    if (s) out.push(s);
+  }
+  return out;
+};
+
+describe('fire rate and ammunition', () => {
+  it.each([[0, 620], [1, 380]] as const)('weapon %i fires at %i rounds per minute', (slot, rpm) => {
+    const p = player(slot);
+    let shots = 0;
+    for (let i = 0; i < TICK_RATE * 600; i++) {
+      p.mags[slot] = 10;
+      p.triggerUsed = false;
+      if (step(p, BTN.fire)) shots++;
+    }
+    expect(shots / 10).toBeGreaterThan(rpm - 0.5);
+    expect(shots / 10).toBeLessThan(rpm + 0.5);
+  });
+
+  it('holding the trigger fires the rifle on, but the pistol only once', () => {
+    expect(run(player(0), BTN.fire, 60).length).toBeGreaterThan(9);
+    expect(run(player(1), BTN.fire, 60)).toHaveLength(1);
+  });
+
+  it('waiting does not save up extra shots', () => {
+    const p = player(0);
+    run(p, 0, 600);
+    expect(run(p, BTN.fire, 5).length).toBe(1);
+  });
+
+  it.each([0, 1] as const)('weapon %i empties its magazine, then reloads by itself', (slot) => {
+    const p = player(slot);
+    let shots = 0;
+    while (p.mags[slot] > 0) {
+      p.triggerUsed = false;
+      if (step(p, BTN.fire)) shots++;
+    }
+    expect(shots).toBe(WEAPONS[slot].magazine);
+    while (p.action === ACTION.none) step(p, 0);
+    expect(run(p, BTN.fire, reloadTicks(slot) - 1)).toHaveLength(0);
+    expect(p.mags[slot]).toBe(0);
+    step(p, 0);
+    expect(p.mags[slot]).toBe(WEAPONS[slot].magazine);
+  });
+
+  it('switching weapons cancels a reload and blocks firing until the weapon is up', () => {
+    const p = player(0);
+    run(p, BTN.fire, 20);
+    const left = p.mags[0];
+    run(p, BTN.reload, 30);
+    expect(p.action).toBe(ACTION.reload);
+    step(p, BTN.slot2);
+    expect([p.slot, p.action]).toEqual([1, ACTION.deploy]);
+    const ticks = Math.round(WEAPONS[1].deploySeconds * TICK_RATE);
+    expect(run(p, BTN.fire, ticks - 1)).toHaveLength(0);
+    expect(run(p, BTN.fire, 1)).toHaveLength(1);
+    expect(p.mags[0]).toBe(left);
+  });
+});
+
+describe('recoil and accuracy', () => {
+  it('has a pattern entry for every bullet, in the shape described in the docs', () => {
+    const rifle = SPRAY[0];
+    expect(rifle).toHaveLength(WEAPONS[0].magazine);
+    expect(SPRAY[1]).toHaveLength(WEAPONS[1].magazine);
+    expect(rifle[0]).toEqual([0, 0]);
+    expect(rifle[7]![0]).toBeCloseTo(6, 5);
+    expect(Math.max(...rifle.slice(0, 8).map((r) => Math.abs(r[1])))).toBeLessThan(0.5);
+    expect(rifle[15]![1] - rifle[7]![1]).toBeCloseTo(2.5, 1);
+    expect(rifle[23]![1] - rifle[15]![1]).toBeCloseTo(-4, 1);
+  });
+
+  it('repeats the same spray on a wall, with only the random cone on top', () => {
+    const spray = (seed: number): { aim: [number, number]; off: number; cone: number }[] => {
+      const p = player(0);
+      const out = [];
+      while (p.mags[0] > 0) {
+        const before = structuredClone(p);
+        const s = step(p, BTN.fire, seed);
+        if (!s) continue;
+        // The step updates the timers before it fires, so rebuild the state it fired from.
+        before.recoil = p.recoil >= 29_000 && out.length >= 29 ? 29_000 : p.recoil - 1000;
+        before.flinchUp = before.flinchRight = 0;
+        const { yaw, pitch } = aimAngles(before, 0, 0);
+        const centre = [-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)];
+        const cos = centre.reduce((n, c, i) => n + c * s.dir[i]!, 0);
+        out.push({ aim: [pitch, yaw] as [number, number], off: Math.acos(Math.min(1, cos)), cone: coneOf(before) });
+      }
+      return out;
+    };
+    const [a, b] = [spray(11), spray(99)];
+    expect(a.map((s) => s.aim)).toEqual(b.map((s) => s.aim));
+    expect(a.map((s) => s.off)).not.toEqual(b.map((s) => s.off));
+    for (const s of [...a, ...b]) expect(s.off).toBeLessThanOrEqual(s.cone + 1e-6);
+  });
+
+  it('resets the spray about 0.4 s after the last shot', () => {
+    for (const shots of [3, 10, 29]) {
+      const p = player(0);
+      for (let n = 0; n < shots;) if (step(p, BTN.fire)) n++;
+      let ticks = 0;
+      while (p.recoil > 0) {
+        step(p, 0);
+        ticks++;
+      }
+      expect(ticks / TICK_RATE).toBeGreaterThan(0.15);
+      expect(ticks / TICK_RATE).toBeLessThan(0.45);
+    }
+  });
+
+  /** Share of first shots that hit a head whose centre is under the crosshair. */
+  const headshots = (p: PlayerState, metres: number): number => {
+    let hits = 0;
+    const n = 4000;
+    for (let i = 0; i < n; i++) {
+      const s = stepPlayer(floorOnly, Object.assign(structuredClone(p), { shotNumber: i }), BTN.fire, 0, 0, 7, 0)!;
+      const t = metres / -s.dir[2];
+      if (Math.hypot(s.dir[0] * t, s.dir[1] * t) < 0.12) hits++;
+    }
+    return hits / n;
+  };
+
+  it('standing first shots hit a head at 25 m about 80% of the time', () => {
+    expect(headshots(player(0), 25)).toBeGreaterThan(0.77);
+    expect(headshots(player(0), 25)).toBeLessThan(0.83);
+  });
+
+  it('running ruins the rifle but only bothers the pistol', () => {
+    const cone = (slot: Slot, speed: number): number => coneOf(Object.assign(player(slot), { vx: WEAPONS[slot].runSpeed * speed })) * 1000;
+    expect(cone(0, 1)).toBeCloseTo(160, 3);
+    expect(cone(1, 1)).toBeCloseTo(20, 3);
+    expect(cone(0, 0.33)).toBeCloseTo(6, 3);
+    expect(cone(0, 0.5)).toBeGreaterThan(30);
+    expect(cone(0, 0)).toBeCloseTo(6, 3);
+    expect(coneOf(Object.assign(player(0), { crouch: BODY.crouchTicks })) * 1000).toBeCloseTo(4.5, 3);
+    expect(coneOf(Object.assign(player(0), { grounded: false })) * 1000).toBeCloseTo(140, 3);
+  });
+
+  it('landing spoils accuracy for a moment', () => {
+    const p = player(0);
+    step(p, BTN.jump);
+    while (!p.grounded) step(p, 0);
+    expect(coneOf(p) * 1000).toBeGreaterThan(40);
+    run(p, 0, 45);
+    expect(coneOf(p) * 1000).toBeLessThan(7);
+  });
+});
+
+describe('hitboxes', () => {
+  const pose = (crouch = 0): Pose => ({ x: 0, y: 0, z: 0, yaw: 0, crouch });
+
+  it('stay inside the height used for collision', () => {
+    for (let c = 0; c <= BODY.crouchTicks; c++) {
+      const tops = localHitboxes(c).map((h) => Math.max(h.a[1], h.b[1]) + h.r);
+      const lows = localHitboxes(c).map((h) => Math.min(h.a[1], h.b[1]) - h.r);
+      expect(Math.max(...tops)).toBeLessThanOrEqual(bodyHeight(c));
+      expect(Math.min(...lows)).toBeGreaterThanOrEqual(-1e-9);
+    }
+  });
+
+  it.each([
+    ['head', 0, 1.68], ['chest', 0, 1.38], ['stomach', 0, 1.02], ['legs', 0.12, 0.4],
+  ] as const)('a level shot at the %s hits the %s', (part, x, y) => {
+    for (const yaw of [0, Math.PI]) {
+      const from = [x, y, yaw === 0 ? 10 : -10] as const;
+      const dir = [0, 0, yaw === 0 ? -1 : 1] as const;
+      expect(hitPlayer(from, dir, { ...pose(), yaw: Math.PI }, 100)?.part).toBe(part);
+    }
+  });
+
+  it('crouching moves the head down', () => {
+    const at = (y: number, crouch: number): string | undefined => hitPlayer([0, y, 10], [0, 0, -1], pose(crouch), 100)?.part;
+    expect(at(1.68, BODY.crouchTicks)).toBeUndefined();
+    expect(at(1.22, BODY.crouchTicks)).toBe('head');
+    expect(eyeHeight(BODY.crouchTicks)).toBeCloseTo(1.17, 5);
+  });
+
+  it('misses beside, above, behind and out of range', () => {
+    expect(hitPlayer([0.6, 1.3, 10], [0, 0, -1], pose(), 100)).toBeNull();
+    expect(hitPlayer([0, 1.85, 10], [0, 0, -1], pose(), 100)).toBeNull();
+    expect(hitPlayer([0, 1.3, 10], [0, 0, 1], pose(), 100)).toBeNull();
+    expect(hitPlayer([0, 1.3, 10], [0, 0, -1], pose(), 9)).toBeNull();
+  });
+
+  it('a shot fired from inside the other player hits, whichever way it points', () => {
+    // Players can walk through each other, so the shooter\'s eye can end up inside a body.
+    for (const c of hitboxes(pose())) {
+      const middle = c.a.map((v, k) => (v + c.b[k]!) / 2) as [number, number, number];
+      for (const start of [c.a, c.b, middle]) {
+        for (const d of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const) {
+          expect(hitPlayer(start, d, pose(), 100)).toMatchObject({ dist: 0 });
+        }
+      }
+    }
+  });
+
+  it('the quick reject never hides a real hit', () => {
+    let hits = 0;
+    for (let i = 0; i < 700; i++) {
+      const r = (): number => Math.random() * 2 - 1;
+      const o = [r() * 4, 1 + r(), r() * 4] as const;
+      const to = [r() * 0.7, 1 + r(), r() * 0.7];
+      const len = Math.hypot(...to.map((t, k) => t - o[k]!));
+      const d = to.map((t, k) => (t - o[k]!) / len) as [number, number, number];
+      const p = { ...pose(Math.random() * 9), yaw: r() * 4 };
+      const slow = hitboxes(p).some((c) => {
+        for (let t = 0; t < len + 1.5; t += 0.02) {
+          const q = o.map((v, k) => v + d[k]! * t);
+          const ab = c.b.map((v, k) => v - c.a[k]!);
+          const l2 = ab.reduce((n, v) => n + v * v, 0);
+          const f = l2 ? Math.max(0, Math.min(1, ab.reduce((n, v, k) => n + v * (q[k]! - c.a[k]!), 0) / l2)) : 0;
+          if (Math.hypot(...q.map((v, k) => v - c.a[k]! - ab[k]! * f)) < c.r - 0.008) return true;
+        }
+        return false;
+      });
+      if (slow) {
+        hits++;
+        expect(hitPlayer(o, d, p, 100), JSON.stringify({ o, d, p })).not.toBeNull();
+      }
+    }
+    expect(hits).toBeGreaterThan(100);
+  });
+});
+
+describe('damage', () => {
+  // Point-blank values worked out by hand from the table in docs/02.
+  it.each([
+    [0, 'head', 140, 105], [0, 'chest', 35, 26], [0, 'stomach', 43, 32], [0, 'legs', 26, 26],
+    [1, 'head', 128, 66], [1, 'chest', 32, 16], [1, 'stomach', 40, 20], [1, 'legs', 24, 24],
+  ] as const)('weapon %i to the %s: %i bare, %i armoured', (slot, part, bare, armoured) => {
+    expect(damageFor(slot, part, 0, 0, false).hp).toBe(bare);
+    expect(damageFor(slot, part, 0, 100, true).hp).toBe(armoured);
+  });
+
+  it('covers every body part', () => expect(Object.keys(COMBAT.bodyPart).sort()).toEqual([...PARTS].sort()));
+
+  it('a rifle headshot kills through a helmet at 30 m but not at 35 m', () => {
+    expect(damageFor(0, 'head', 30, 100, true).hp).toBeGreaterThanOrEqual(100);
+    expect(damageFor(0, 'head', 35, 100, true).hp).toBeLessThan(100);
+  });
+
+  it('falls with distance, much faster for the pistol', () => {
+    expect(damageFor(0, 'chest', 25.4, 0, false).hp).toBe(Math.floor(35 * 0.98 ** 2));
+    expect(damageFor(1, 'chest', 25.4, 0, false).hp).toBe(Math.floor(32 * 0.81));
+  });
+
+  it('armour wears out and then stops only what it still can', () => {
+    const fresh = damageFor(0, 'chest', 0, 100, true);
+    expect(fresh.armour).toBe(5);
+    expect(damageFor(0, 'chest', 0, 2, true)).toEqual({ hp: 31, armour: 2, armoured: true });
+    expect(damageFor(0, 'head', 0, 100, false).armoured).toBe(false);
+  });
+});
+
+describe('being hit', () => {
+  it('caps speed at once and gives it back over about half a second', () => {
+    const p = player(0);
+    const go = (n: number): void => {
+      for (let i = 0; i < n; i++) stepPlayer(floorOnly, p, BTN.forward, packYaw(-Math.PI / 2), packPitch(0), 1, 0);
+    };
+    go(60);
+    const speed = (): number => Math.hypot(p.vx, p.vz) / WEAPONS[0].runSpeed;
+    expect(speed()).toBeGreaterThan(0.99);
+    p.slow = Math.round(1000 * (1 - WEAPONS[0].tagSpeed));
+    go(1);
+    expect(speed()).toBeLessThanOrEqual(0.451);
+    go(15);
+    expect(speed()).toBeLessThan(0.75);
+    go(25);
+    expect(p.slow).toBe(0);
+    expect(speed()).toBeGreaterThan(0.93);
+  });
+});

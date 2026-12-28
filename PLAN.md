@@ -1,0 +1,572 @@
+# PLAN: online 1v1 duel FPS
+
+Written 28 December 2026. **All five phases are live at https://duel-fps.duel-fps.workers.dev and tested there.** Since 29 December the two licensed guns replace our stand-ins. What nobody has tested yet is listed at the end of the phase 5 results.
+
+This is an original game. CS:GO is only the reference for how movement and shooting feel. The name, map, weapon names, spray pattern, models and sounds are our own or properly licensed.
+
+Contents: [1. Decisions I need from you](#1-decisions-i-need-from-you) · [2. Changes to your docs](#2-changes-to-your-docs) · [3. Versions and tools](#3-versions-and-tools) · [4. File list](#4-file-list) · [5. Message formats](#5-message-formats) · [6. How the netcode works](#6-how-the-netcode-works) · [7. Phases and tests](#7-phases-and-tests) · [8. Risks](#8-risks) · [9. Files to download](#9-files-to-download)
+
+---
+
+## 1. Decisions I need from you
+
+Decided on 28 December 2026: the box guns, stand-in player and grey map stay through phase 3. All real visuals come in phase 4. For phase 4 you approved downloading the free files in section 9 and the graphics tools.
+
+| # | Question | My recommendation |
+|---|---|---|
+| 1 | Which country does your friend play from? | Only matters if it is outside Southeast Asia. The location hint can be changed later, and new rooms then use it |
+| 2 | Which opponent character? | Microsoft Rocketbox soldier. Its MIT licence is clear. Adobe's Mixamo pages do not mention browser games. **Used in phase 4** |
+
+---
+
+## 2. Changes to your docs
+
+Accepted on 28 December 2026 and applied to the docs.
+
+### A. Hosting
+
+| # | Doc says | Change to | Why |
+|---|---|---|---|
+| A1 | Install `@cloudflare/vite-plugin` | Pin `1.72.4` | A plain install now gets version 2, which does not read `wrangler.jsonc` |
+| A2 | Location hint `apac-se`, fixed | Keep `apac-se`, but make it one config value and compare it with no hint in phase 1 | A third-party tracker shows `apac-se` landing 64% in Singapore and 36% in Hong Kong, and no hint landing in Singapore from Kuala Lumpur. Its delay figures are nearly the same (17 to 18 ms), so we should measure before changing it |
+| A3 | 40 messages/s, burst 20 | Burst 90. Drop the excess, never disconnect | After a 1 s network stall, about 30 messages arrive at once. A separate command budget stops speed hacks |
+| A4 | Check free-plan use in the dashboard | Run a real test | The dashboard shows raw message counts, so it cannot answer the question (risk R1) |
+| A5 | Compatibility date `2026-12-28` | `2026-12-17` | That is the date of the runtime inside the current Wrangler |
+
+### B. Netcode and gunplay
+
+| # | Doc says | Change to | Why |
+|---|---|---|---|
+| B1 | Rewind cap 250 ms | **400 ms** | With 150 ms added delay, the rewind needed is about 270 to 375 ms. At 250 ms your own hit test would sometimes fail. The cost: a player on a slow connection can hit you up to 0.4 s after you reach cover |
+| B2 | Fire rates 620 and 380 RPM | Carry the leftover time to the next shot | 60 steps per second does not divide evenly. The simple method gives 600 and 360 RPM |
+| B3 | Crouch height, no rule for the air | Crouching in the air does not lift the feet, and there is no step-up while airborne | Otherwise players can climb the head-peek cover, and possibly the 1.83 m full cover |
+| B4 | Jump about 1.4 m | Apply gravity in two half steps | One full step per tick gives only 1.32 m. Two half steps give the intended 1.385 m, just under the 1.42 m cover |
+| B5 | "Cannot stand on roofs" check | Test every surface reachable by chained jumps | From a 1.1 m box, a jump reaches about 2.5 m, which is above "full" cover |
+| B6 | Equal HP replays the round | Also replay if both die on the same tick. End the match after 3 replays in a row with no input | Otherwise two idle players keep the server running for ever |
+| B7 | No spare ammunition stated | Rifle 90, pistol 39, refilled every round [start] | The docs do not give a value |
+
+### C. Graphics
+
+| # | Doc says | Change to | Why |
+|---|---|---|---|
+| C1 | Bloom, tone mapping and SMAA in one `EffectPass` | Bloom and tone mapping, then SMAA in its own pass | The library reorders effects inside one pass, so SMAA would run first |
+| C2 | `renderer.compileAsync()` before the round | Set `composer.inputBuffer` as the render target first, and also draw 2 or 3 hidden frames | Otherwise it prepares the wrong shaders and the first shot can still stutter |
+| C3 | Bake Diffuse, "then denoise" | Denoise as a separate step and save the EXR from Python | Blender silently skips denoising for Diffuse bakes |
+| C4 | One `gltf-transform optimize` command for the map | `optimize --compress false --instance false`, then `meshopt --quantize-texcoord 16`. Merge meshes by material in Blender | The default rounds lightmap positions to half a texel, and `--join-named false` stops meshes merging |
+| C5 | `powerPreference: 'high-performance'` | Keep it, but show the GPU name in the game | Chrome on Windows may still use the slower Intel GPU (risk R4) |
+
+### D. Assets
+
+| # | Doc says | Correction |
+|---|---|---|
+| D1 | `reinforced_concrete_02` is a wall texture | It is an HDRI. Use `concrete_wall_008` |
+| D2 | `industrial_pipe_and_valve_01` is a prop | It is an HDRI. Use `modular_industrial_pipes_01` |
+| D3 | Sound library tags mention only pump and bolt action | Its tags also include automatic rifle and pistol. The files still need a listen |
+| D4 | Keep originals in `assets-src/` in the repo | Store the 194 MB sound archive with Git LFS. GitHub refuses files over 100 MiB. (First left out. Added on 29 December, when you asked for everything to be in the repo) |
+
+### Your numbers that hold up
+
+Calculated at 60 steps per second from the values in `02-gunplay-map.md`.
+
+| Check | Result |
+|---|---|
+| Counter-strafe to below 34% speed | 83 ms (target 70 to 90). Releasing the key only: 200 ms |
+| Standing rifle, first shot aimed at the exact head centre, 25 m | 80% hit. Running: 3% |
+| Rifle headshot through a helmet at 30 m | 100.1 damage: kills. At 31 m: 99.9, does not |
+| Rifle chest shots to kill, with armour | 4 |
+| Longest match, 13 rounds | About 14 minutes, plus any replayed rounds |
+
+---
+
+## 3. Versions and tools
+
+Pinned exactly, checked on npm on 28 December 2026.
+
+| Package | Version | Note |
+|---|---|---|
+| `three` / `postprocessing` / `n8ao` | 0.187.0 / 6.39.6 / 2.1.2 | Your pins. `postprocessing` does not accept three 0.188 |
+| `vite` / `typescript` | 8.4.6 / 7.1.2 | |
+| `wrangler` | 4.177.0 | Needs Node 22.19 or newer. This laptop has 24.11.1 |
+| `@cloudflare/vite-plugin` | 1.72.4 | See A1 |
+| `vitest` / `@cloudflare/vitest-plugin` | 5.1.2 / 1.13.2 | The second was called `vitest-pool-workers` |
+| `@playwright/test` | 1.66.1 | Two-browser tests |
+| `@gltf-transform/cli` | 4.5.1 | Phase 4 |
+
+**Test laptop:** Core i7-13620H, Intel UHD Graphics and RTX 4050 Laptop GPU, Windows 11.
+
+**Graphics tools, in the `Tools` folder of your user folder:** Blender 5.2.6 LTS (portable, used without a window) and KTX-Software 4.4.2. The KTX installer was not run, because its Windows approval prompt was cancelled. I unpacked the same checked file instead, so nothing was installed in Windows.
+
+**ffmpeg was not needed.** Blender also reads and writes sound files, so it cuts and packs the recordings.
+
+---
+
+## 4. File list
+
+The number is the phase in which the file first appears.
+
+```
+CLAUDE.md  PROMPT.md  PLAN.md  docs/        your documents
+README.md  .gitattributes              5    setup, how to play, tech stack. Pictures in docs/images/
+CREDITS.md                             1    source, author, licence of every asset
+package.json  tsconfig.json            1
+vite.config.ts  vitest.config.ts       1
+playwright.config.ts                   1
+wrangler.jsonc                         1    Worker, Durable Object, rate limit, assets
+index.html                             1
+
+src/shared/          no DOM and no three.js in here
+  config.ts          1    every tuning value
+  math.ts            1    vectors, angle rounding
+  protocol.ts        1    message types, encode, decode, validation
+  movement.ts        1    one 1/60 s movement step
+  collision.ts       1    upright cylinder against boxes and ramps
+  map.json           1    collision shapes and spawns. The visual map is built from it
+  map.ts             1    loads map.json, mirrors it, hashes it (both sides must match)
+  rng.ts             2    seeded random numbers for spread
+  weapons.ts         2    fire timing, recoil, inaccuracy, reload
+  sprayPattern.ts    2    our own hand-written pattern
+  hitboxes.ts        2    head sphere and capsules, posed from network state
+  damage.ts          2    body parts, armour, distance
+  sounds.ts          5    when a step, jump or landing makes a noise, and what walls block
+  player.ts          2    everything about one player, and one 1/60 s step of it
+  match.ts           3    rules of a round and a match: phases, score, sides, draws, pauses
+
+src/server/
+  index.ts           1    routes, Origin check, room-creation limit
+  MatchRoom.ts       1    Durable Object: seats, sockets, storage, alarm
+  ids.ts             1    random room IDs and reconnect tokens
+  tickLoop.ts        1    fixed-step loop with capped catch-up
+  inputQueue.ts      1    command queue and speed-hack budget
+  simulation.ts      1    server world: players, weapons, rounds
+  lagComp.ts         2    1 s history and rewind
+  audibility.ts      5    which sounds each player may hear
+
+src/client/
+  main.ts            1    start-up and screen flow
+  game.ts            1    one player's connection, prediction and frame update
+  net/transport.ts   1    Transport interface, WebSocket version
+  net/clock.ts       1    server time estimate, ping
+  net/prediction.ts  1    local prediction and replay
+  net/interpolation.ts  1 opponent smoothing
+  net/download.ts    5    the big files, two at a time, behind everything urgent
+  combat.ts          2    turns shots and hits into flashes, sounds and camera movement
+  input/mouse.ts     1    pointer lock, raw input, spike filter
+  input/keyboard.ts  1
+  render/renderer.ts 1    renderer and frame loop
+  render/world.ts    1    the finished map with its baked light
+  render/opponent.ts 1    animated soldier: legs from clips, arms on the gun, falling
+  render/viewmodel.ts  2  own arms and gun, reload movement
+  render/gun.ts      4    one gun: muzzle, grips, bolt and magazine
+  render/ik.ts       4    makes an arm or leg reach a point, bends fingers
+  render/effects.ts  2    tracers, flash, bullet marks, shells, sparks, smoke (pooled)
+  render/post.ts     2    N8AO, bloom, AgX, SMAA
+  render/lighting.ts 4    probe grid, shadow light, shader patch
+  render/lamps.json  4    where the lamps are, written by the map build
+  render/warmup.ts   4    hidden frames before the round
+  render/assets.ts   4    GLB, KTX2 and EXR loading
+  render/exrWorker.ts  5  unpacks the baked light away from the page
+  render/reload.ts   5    hand and gun movement of a reload, for both players
+  audio/engine.ts    5    layers, HRTF, reverb, wall muffling
+  audio/mix.ts       5    the sums behind it: loudness, distance, muffling
+  audio/clips.json   5    where each clip is in sounds.flac, written by tools/audio/pack.py
+  ui/screens.ts      1    home, invite, lobby, room full, reconnect, result
+  ui/hud.ts          2    health, ammo, crosshair, hit marker, score, clock, reveal marker
+  ui/roundText.ts    3    clock and messages of a round
+  ui/settings.ts     1    sensitivity, volume, headphones or speakers, graphics, crosshair colour, calm mode
+  ui/debug.ts        1    ping, snapshot gaps, corrections, draw calls, aim overlay
+  ui/credits.ts      4    credits page, with its list in creditsData.ts
+
+tests/unit/          1+   movement, collision, protocol, weapons, damage, match, map
+tests/room/          1+   seats, reconnect, expiry, restart (Cloudflare test plugin)
+tests/e2e/           1+   two real browsers in one room
+tools/delay-proxy.mjs     1  adds delay, jitter, stalls and a slow line between client and server
+tools/bots.ts             1  scripted clients for netcode and quota tests
+tools/assets/download.mjs 4  downloads the free files again and checks them
+tools/bake/build_map.py   4  builds the visual map from map.json and bakes light
+tools/bake/build_soldier.py  4  soldier, animation clips, first-person arms and gloves
+tools/import-guns.mjs     5  turns the two downloaded guns into the game's own parts and points
+tools/bake/bake.sh        4  runs the builds. lib.py, room.py, preview.sh and check/ belong to it
+tools/look/               4  takes pictures, measures brightness and speed without a match
+tools/optimise-assets.mjs 4  compresses models and textures
+tools/audio/pack.py       5  cuts, layers and packs the sounds (runs in Blender)
+public/              only optimised assets
+assets-src/          original downloads, never published
+```
+
+---
+
+## 5. Message formats
+
+### HTTP
+
+| Request | Result |
+|---|---|
+| `POST /api/rooms` | `201 { id, path: "/r/<id>" }`. `429` if too many rooms are created. The ID is 128 random bits |
+| `GET /api/rooms/:id` | `{ status: "open" \| "full" \| "expired" }`. Never takes a seat, so chat link previews are safe |
+| `GET /api/rooms/:id/ws` | WebSocket upgrade. `403` for a wrong `Origin`, `404` for a room that was never created |
+
+### Lobby and match messages: JSON text
+
+| From client | Fields |
+|---|---|
+| `join` | `protocol, name (max 16), mapHash, reconnectToken?` |
+| `ready` | `value`. After a match it means "rematch" |
+| `leave` | none |
+
+| From server | Fields |
+|---|---|
+| `welcome` | `seat, reconnectToken, view: { yaw, pitch, life }, colo` |
+| `refused` | `code`: `full`, `expired`, `version`, `map` |
+| `room` | `phase, players: [{ name, connected, ready }], score, round: { number, liveTicks, result: { winner, reason, hp } }, match, seed, holdMs, end`. `phase` is `lobby`, `freeze`, `live`, `roundEnd`, `paused` or `ended`. `seed` changes every match and decides the random spread. Side and pistol round follow from the round number. Sent whenever anything in the room changes, so also at every change of round |
+| `loop` | `p50, p95, max`: server timer gaps in ms, and `rewindMs`: the furthest rewind, every 5 s |
+
+### Game messages: binary, little-endian
+
+**INPUT, client to server, 30 per second, 32 bytes with 2 commands**
+
+| Field | Type | Meaning |
+|---|---|---|
+| type, count | u8, u8 | Message type, number of commands |
+| firstSeq | u32 | Number of the first command. Must increase |
+| lastTick | u32 | Newest snapshot received |
+| pingStamp | u16 | Client clock in ms, echoed back for the ping display |
+| *per command:* buttons | u16 | W A S D, jump, crouch, walk, fire, reload, slot 1, slot 2 |
+| yaw, pitch | u16, i16 | Rounded angles. The client predicts with the same rounded values |
+| viewTime | u32 | Opponent time shown on screen, in 1/256 tick |
+
+The client never sends a position, a hit or damage.
+
+**SNAPSHOT, server to client, 30 per second, 87 bytes plus events** (protocol version 4, since phase 5)
+
+| Block | Fields | Bytes |
+|---|---|---|
+| Header | type u8, flags u8, tick u32, ackSeq u32, queueDepth u8, pingEcho u16, pingHold u8, phase u8, phaseEndTick u32 | 19 |
+| You | position, velocity, stance, health, armour, weapon, magazines, reload or draw time left, time to the next shot, recoil position, bloom, flinch, slowdown, shot number, life number | 49 |
+| Opponent | position 3×i16 (mm), velocity 3×i16 (mm/s), yaw u16, pitch i16, crouch u8, flags u8 (on the ground, alive, weapon) | 18 |
+| Events | count u8, then the list below | 1 + n |
+
+| Event | Sent to | Fields |
+|---|---|---|
+| SHOT (10 bytes) | both | shooter, weapon, shot number, end point, what it met |
+| HIT (4) | shooter only | body part, damage, armour and kill flags |
+| DAMAGED (5) | victim only | damage, direction, body part |
+| KILL (4) | both | killer, weapon, headshot |
+| NOISE (8 bytes) | only the opponent, and only if they could hear it | step, jump, landing, reload or gun change, and the position |
+
+After a stall, the client uses only the newest snapshot for positions, but it still reads the events in every snapshot.
+
+**Validation:** reject messages over 256 bytes, wrong lengths, unknown types and NaN or Infinity. Clamp pitch. Escape names when showing them. Any change to these formats raises the protocol version.
+
+---
+
+## 6. How the netcode works
+
+- **Server loop:** wakes about every 8 ms, runs the 1/60 s steps that are owed, and drops anything beyond 10. It starts at countdown and stops when a match ends, pauses or empties.
+- **Your movement:** applied at once on your screen. When a snapshot arrives, unconfirmed commands are replayed on top of it. Errors over 2 cm are eased out over 100 ms, and errors over 1 m snap.
+- **Commands on the server:** one per tick from a queue of about 2. Catching up costs budget: 1 per tick, at most 16 saved, so a pause of up to 267 ms loses no shots. Older commands are dropped. If the queue is empty, the player waits, which rebuilds the queue without causing a correction. After 250 ms with no commands the server lets them fall and stop. A shot is never repeated.
+- **The opponent:** drawn 66 to 100 ms in the past, depending on measured jitter.
+- **Shots:** the client sends the opponent time it was showing. The server rejects impossible times, rewinds the hitboxes by up to 400 ms, checks walls, and uses its own record of your position, ammunition, recoil and spread.
+- **Three separate states:** recoil and flinch move bullets, camera shake moves only the picture, and inaccuracy is the random cone. The camera shows 45% of the recoil, so later bullets land above the crosshair.
+- **Weapon timers** count down in the player's own commands, not in server time, so both sides fire on exactly the same command.
+- **Reconnect:** the match pauses, the seat is held for 30 s, and play resumes after a 3 s countdown with the time that was left in the round. If the server object restarts, seats and score are restored and the current round restarts.
+- **Rounds:** the server saves score and round at every change of round, never per tick. Each round counts as a new life, so no shot, rewind or replay reaches across rounds.
+
+---
+
+## 7. Phases and tests
+
+I stop after each phase and wait for your OK. Every phase runs the unit tests and a two-browser test at 0 ms and 150 ms added delay, and ends with a list of what was tested, what failed and what I could not test.
+
+Chrome's built-in network delay does **not** slow WebSocket messages (measured here: 0.3 ms instead of 150). Tests use our own small delay proxy instead, which measured 164 ms for a nominal 150.
+
+| Phase | You get | You test | Main automated checks |
+|---|---|---|---|
+| 1. Online greybox | Invite link, lobby, two capsules moving in a grey map, reconnect, live site | Open the link with your friend. Refresh in the middle. Try a third browser | Counter-strafe 70 to 90 ms. Third client refused. Same seat after refresh. Loop stops when both leave |
+| 2. Gunplay | Both weapons, damage, hit markers, stand-in gun. Also an early FPS test of the graphics effects on the grey map | Spray at a wall. Counter-strafe and shoot. Tell me what feels wrong | Shots at a strafing target hit, shots 2 m ahead miss. 620 and 380 RPM exact. Damage table for every body part |
+| 3. Match | Rounds, timer, spawn swap, score, rematch | Play a full match to 7 | Every state change, draw, forfeit, server restart. Map reach, sightline and travel-time checks |
+| 4. Visuals | First one small room baked in Blender as a test. Then the final map, baked light, arms, guns, character, effects | Compare the look and check that FPS stays at 60 | Lightmap brightness against a white plane. Draw calls, triangles and memory against the limits |
+| 5. Sound and polish | Layered shots, footsteps, settings, presets | Headphones on, eyes closed: where is the enemy? | Only audible sounds are sent. First-shot stutter. FPS on both GPUs in this laptop |
+
+**Before phase 1 is deployed** you create a free Cloudflare account and run `npx wrangler login` yourself. I never need your password.
+
+---
+
+### Phase 1 results on this laptop (two runs)
+
+| Check | 0 ms added | 150 ms added |
+|---|---|---|
+| Key press to own movement | 7 and 5 ms | 6 and 2 ms |
+| Ping shown in the game | 5 to 9 ms | 168 to 172 ms |
+| Position corrections over 2 cm, both players, 12 scripted moves | 0 and 0 | 0 and 0 |
+| Largest jump seen in the opponent | 1.7 and 0.5 cm | 3.3 and **17.9 cm** |
+| Snapshot gap: median / 95th percentile / worst, run 1 | 33 / 50 / 468 ms | 34 / 54 / 90 ms |
+| Snapshot gap, run 2 | 34 / 50 / 141 ms | 34 / 63 / 139 ms |
+
+The 17.9 cm jump probably came from the 139 ms gap in that run, which is longer than the smoothing covers. If live matches show such gaps, the opponent needs easing after a stall.
+
+### Phase 1 results on the live site
+
+Both browsers ran on this laptop, so both players shared one internet connection.
+
+| Check | 0 ms added | 150 ms added |
+|---|---|---|
+| Key press to own movement | 7 ms | 3 ms |
+| Ping shown in the game | 27 to 29 ms | 183 to 190 ms |
+| Position corrections over 2 cm, both players, 12 scripted moves | 0 | 0 |
+| Largest jump seen in the opponent | 0.0 cm | 2.1 cm |
+| Snapshot gap: median / 95th percentile / worst | 33 / 49 / 98 ms | 33 / 49 / 79 ms |
+
+- One minute of scripted play without browsers: ping median 25 to 28 ms, worst 102 ms; snapshot gap median 33 ms, 95th percentile 42 ms, worst 109 ms.
+- The server reports 8 ms between every timer call. Cloudflare may hold its clock still while code runs, so trust the snapshot gaps measured by the players instead.
+- The first live run, with 4 tests at once, failed or timed out because the laptop was overloaded. Run one or two at a time, all 8 pass.
+- Server location: all 12 rooms created with the `apac-se` hint and all 12 without it landed in Singapore. The hint makes no difference from here, so it stays.
+- Not tested: two players on different internet connections, and the free daily message limit (R1).
+
+### Phase 2 results
+
+Both browsers ran on this laptop. "Live" is the public site.
+
+| Check | Local, 0 ms | Local, +150 ms | Live, 0 ms | Live, +150 ms |
+|---|---|---|---|---|
+| Pistol shots aimed at a strafing player | 7 of 7 hit | 7 of 7 | 7 of 7 | 7 of 7 |
+| Pistol shots aimed 2 m ahead of that player | 0 of 8 hit | 0 of 8 | 0 of 8 | 0 of 8 |
+| Largest distance between a bullet drawn by the browser and the server's, 45 bullets | 0.1 cm | 0.1 cm | 0.1 cm | 0.1 cm |
+| Ping shown in the game | 6 ms | 161 ms | 28 ms | 186 ms |
+| Largest jump seen in the opponent | 2.4 cm | 0.9 cm | 0.6 cm | 2.8 cm |
+| Snapshot gap during play: 95th percentile / worst | 47 / 55 ms | 47 / 61 ms | 43 / 94 ms | 49 / 91 ms |
+
+- **Automated tests:** 79 unit tests and 17 room tests pass. They cover 620 and 380 RPM, the damage table for every body part, first shots (77 to 83% head hits at 25 m), running inaccuracy, recoil reset, reloading and the 400 ms rewind limit.
+- **Virtual match, 81 rifle shots per run:** all hit at 0, 30 and 150 ms delay.
+- **Live for one minute with two scripted players:** ping median 19 ms, worst 60 ms. Snapshot gap worst 74 ms.
+
+Faults found and fixed:
+
+- A pause of 150 to 200 ms made the server throw away 3 or 4 of about 80 shots that the shooter had already seen. All of them now count.
+- A shot fired from inside the other player's body could miss. Players can walk through each other.
+- The local test server recorded a trace of every message and slowed down to seconds of delay. Tracing is now off. The live site never had this.
+
+Still open:
+
+- One local run showed the opponent jumping 28 cm. I did not find the cause. Phase 3 has a likely one, see its results.
+- The page pauses for 0.3 to 0.45 s once or twice while a match loads, before play starts.
+
+**Graphics effects at 1920×1080 on the grey map, RTX 4050, milliseconds per frame.** 60 FPS allows 16.7.
+
+| Effects | Time |
+|---|---|
+| Off | 5.4 to 7.3 |
+| Medium | 10.2 to 14.9 |
+| High | 12.7 to 15.9 |
+
+This was a headless browser on a busy laptop, so treat it as a rough guide. The grey map is much simpler than the final one, so High has little room to spare. The Intel GPU was not measured: Chrome kept using the RTX 4050.
+
+### Phase 3 results
+
+Both browsers ran on this laptop. "Live" is the public site.
+
+| Check | Local, 0 ms | Local, +150 ms | Live, 0 ms | Live, +150 ms |
+|---|---|---|---|---|
+| Full match, 7 : 2 in 9 rounds, then a rematch from 0 : 0 | passed | passed | passed | passed on the second try |
+| Refresh in the middle: same seat, view and position | passed | passed | passed on the second try | passed on the second try |
+| Dropped connection comes back by itself | passed | passed | passed | passed |
+| Pistol shots aimed at a strafing player | 7 of 7 hit | 7 of 7 | 7 of 7 | 7 of 7 |
+| Largest jump seen in the opponent | 0.8 cm | 1.6 cm | 3.3 cm | 2.0 cm |
+
+- **A round that runs out of time** (local and live): no marker before 45 s, markers on both screens from 45 s, and the player with more health wins at 60 s.
+- **Automated tests:** 102 unit tests and 23 room tests pass. They cover every way a round can end, the spawn swap, pistol rounds 1 and 7, draws, four idle rounds, pausing, leaving, a server crash in the middle of a round, and the rematch.
+- **Map:** both players need the same time to every crossing. No chain of jumps leads out of the map or higher than a crate, checked from 3,321 places.
+- **Live for one minute with two scripted players:** ping median 20 to 25 ms, worst 85 ms. Snapshot gap worst 93 ms.
+
+Faults found and fixed:
+
+- **The map let players see each other after 2.2 s** through both crossings, and your rule is 3 to 5 s. I added a pillar in the centre, moved the two low crates outward and made the spawn walls 0.7 m longer at each end. First sight is now 3.0 s at rifle speed, and about 2.7 s in the two pistol rounds, because players run faster with the pistol.
+- The clock stopped at 0:01 instead of 0:00 when time ran out.
+- The first full live run had 3 failures out of 13. The test setup left the browsers of finished tests open until the laptop was overloaded. They are now closed after every test. The three failed tests were run again on the live site.
+
+Still open:
+
+- One local run showed the opponent jumping 23.6 cm, in a run with a 201 ms gap between snapshots. The larger jumps in phases 1 and 2 may have the same cause. All of them came from runs on a busy laptop. If you see it in a real match, the opponent needs easing after a stall.
+- Not tested: a real mouse and hand, two separate internet connections, browsers other than Chrome, the free daily limit (R1), and the Intel GPU.
+
+### Phase 4 results
+
+Speed and pictures were measured on this laptop in Chrome without a window, on the RTX 4050 at 1920×1080, with the opponent close and the muzzle flash on.
+
+| Graphics level (F4) | Time per frame | Draw calls | Triangles |
+|---|---|---|---|
+| Low | 4.2 to 4.8 ms | 74 | 139,000 |
+| Medium | 9.5 to 10.1 ms | 96 | 167,000 |
+| High | 12.8 to 13.2 ms | 95 | 167,000 |
+| Limit | 16.7 ms for 60 FPS | 300 | 700,000 |
+
+- **Memory and download:** pictures use 162 MB on the graphics chip (target 200). The files are 38 MB (target 25, limit 50).
+- **Brightness against Blender:** in the test room the middle value is 1.00 times Blender's picture. In the final map, with dirt and corner darkening left out because Blender's picture has neither, it is 0.99 in the middle route and 0.90 in the side lane. As played it is 0.83 and 0.77, because the dirt and dark corners are added on purpose.
+- **Gun:** it is drawn after the room, so it stays whole with your face against a wall. In a dark corner the rifle has 47% and the hands 41% of their brightness under the skylight.
+- **Opponent:** 16 poses were laid over the hitboxes. Standing, crouching and walking line up. Feet stay within 2 mm of the floor.
+- **Automated tests:** 130 unit and room tests pass.
+- **Two-browser tests on this laptop:** all 15 pass, including full matches to 7 with a rematch at 0 and 150 ms added delay.
+- **First shot:** no material is prepared late. The longest frame with the first shots was 17 to 50 ms, against 17 to 34 ms standing still, with four game windows running on this laptop at once.
+- **Live site:** pistol shots at a strafing player hit 7 of 7 at 0 and 150 ms added delay, the graphics test passes, and movement at 150 ms passes. Full matches were not repeated live. Ping for two scripted players: median 18 and 25 ms, worst 57 ms.
+
+| Opponent movement with the new graphics | Local, 0 ms | Local, +150 ms | Live, +150 ms |
+|---|---|---|---|
+| Snapshot gap: 95th percentile / worst | 57 / 84 ms | 49 / 149 ms | 48 / 133 ms |
+| Largest jump seen in the opponent | 5.1 cm | 6.3 cm | 2.7 cm |
+
+Faults found and fixed:
+
+- **Guns, hands and opponent were too bright**, because bounced light was counted twice. The shader now counts it once.
+- **Bare metal was too dark**, for example the ceiling and the shutter doors. Reflections were scaled by one fixed number for the whole map. They now follow the light that reaches each surface.
+- **The "map could not be loaded" message did not appear** when one file failed while others were still loading.
+- A fallen opponent lay up to 10 cm inside the floor.
+- White wall letters could not be seen on pale walls, and one door photograph had a cartoon figure on it. I changed the letters to dark ink and use only clean doors.
+
+Still open:
+
+- Both guns are stand-ins of our own design, until the two Sketchfab files are here (section 9). *Done on 29 December, see "The two guns".*
+- The shutter doors are darker than in Blender when you stand right next to them, at about 40% in the worst places. The game has one captured reflection for the whole map, and Blender calculates it for every point.
+- The opponent's reload is not shown, because the server does not send it.
+- **One local test run was paused in the middle of the round** and continued by itself about a second later ("Round 1 continues"). I did not find the cause. It did not come back in 16 more runs. The tests now report every closed connection, so a next time will show whether the connection or the server stopped.
+- For a few seconds after a deploy, the old version can still answer and refuse players. Loading the page again solves it.
+- On a slow connection the lobby opens later, because the graphics download uses the same connection. With 150 ms added delay it once took more than 5 seconds.
+- Not tested: the Intel GPU (Chrome kept using the RTX 4050), FPS in a normal window, a real mouse and hand, two separate connections, and other browsers.
+
+### Phase 5 results
+
+**Sound.** All sounds are now real recordings (121 clips in one file of 1.3 MB), except four signal tones, the deep thump in shots and the echo of the hall, which our own code makes. I cannot hear. The sounds were chosen and checked by their shape, their frequencies and their loudness at each ear, so how good they sound is yours to judge.
+
+| What reaches the ears, from the game's own sound engine | Measured |
+|---|---|
+| Opponent on the right or left, 2.4 m away: nearer ear louder by | about 4 dB for steps and shots |
+| Loudness lost between 2 and 20 m | shots 5 dB, steps 13 dB |
+| Behind a wall instead of in the open | steps 6 to 7 dB quieter, shots about 6 dB, and duller |
+| Running opponent, 13 m away | 5 steps heard, at most 18 cm from where the opponent is drawn |
+| Walking opponent, or running 33 m away behind walls | nothing is sent |
+
+- **The server sends a step, jump, landing, reload or gun change only to the player who could hear it.** A changed client therefore cannot listen through the whole map.
+- **The opponent's reload is now visible**, because the server sends its sound.
+- **Settings**, on the first page, in the lobby and on the pause screen: sensitivity as a slider or an exact number, volume, headphones or speakers, graphics level, crosshair colour, less shake and flash. They are kept in the browser.
+
+**Speed** at 1920×1080 in Chrome without a window, milliseconds per frame. 60 FPS allows 16.7.
+
+| Graphics level | RTX 4050 | Intel UHD |
+|---|---|---|
+| Low | 4.3 to 6.0 | 12.4 to 15.6 |
+| Medium | 9.7 to 10.1 | 32 to 35 |
+| High | 13.0 to 13.6 | 38 to 41 |
+
+The game starts on Low when it finds an Intel chip, and on Medium otherwise.
+
+**Loading.** The files are 24.7 MB instead of 38 (target 25). In the same five views the pictures differ by less than 1 step out of 255 on average. The page no longer freezes for 0.6 to 0.8 s while it loads: the longest pause is about 0.15 s, and up to 0.8 s when a browser opens the game for the first time.
+
+| Test | Result |
+|---|---|
+| Unit and room tests | 127 and 23 pass |
+| Two-browser tests on this laptop, 0 and 150 ms added delay | all 20 pass, including full matches to 7 with a rematch |
+| Live site, 150 ms added delay | shooting (7 of 7 hits), footsteps, settings and the graphics test pass. Full matches were not repeated live |
+| Longest frame with the first shots | 33 and 34 ms on this laptop, 17 ms in the live test |
+
+| Opponent movement in the last run | Local, 0 ms | Local, +150 ms |
+|---|---|---|
+| Snapshot gap: median / 95th percentile / worst | 32 / 46 / 77 ms | 33 / 53 / 60 ms |
+| Largest jump seen in the opponent | 3.6 cm | 2.2 cm |
+
+Faults found and fixed:
+
+- **"Create battle" could wait behind the graphics download.** On a slow line it took more than 5 s with nothing on screen. The big files now load two at a time with low priority, and are tried again if one fails. At 6 Mbit/s a battle now opens in about 1.5 s. A new test covers this.
+- **The Play button was below the edge of a small window** while the countdown was already running. It is now at the top.
+- The speed test for the Intel chip had silently used the RTX 4050 in every earlier phase.
+- One full match failed in a test because the test looked in the few milliseconds before the round title disappears. The game was right, and the test now waits for the title.
+
+Decided not to do:
+
+- **Easing the opponent after a network stall.** Shots are judged by the position on your screen. Easing would draw the opponent where they are not.
+
+Still open:
+
+- **Ping on the live site was uneven this evening.** In the quiet runs the median was 19 to 21 ms. In three other runs of 30 to 60 s, one or both scripted players had a median of 229 to 573 ms, with peaks up to 2.1 s. When I measured it side by side, unrelated websites and the Wi-Fi router were slow at the same moments, so I suspect the connection of this laptop (Wi-Fi signal 55%). After a forced stall of 1.2 s the game is back to normal within a second.
+- In an earlier run in this phase the opponent once jumped 17.6 cm, after a gap of 165 ms between snapshots. The laptop's lid was closed and it went to sleep during that run, so I do not count it.
+- Not tested: how the sounds feel to a person, FPS in a normal window (F3), a real mouse and hand, two separate connections, other browsers, and the free daily limit (R1).
+
+### The two guns (29 December 2026)
+
+The rifle and pistol from Sketchfab replace our stand-ins. Both download pages and both original mesh pages say CC BY 4.0. The authors (FJH, TORI106 and LokitoBlu) are named in the game's credits.
+
+- **What we use:** only the guns. Their arms have no named author, so our hands are still those of the Rocketbox soldier. The animations are not used either: our reload follows the server's clock.
+- **What was changed:** the pistol was tilted by 6.7 degrees in its file and is now straight. Its invented model names are painted out. The rifle has no maker's mark, only a serial number, the letters of the selector and the distances of the sight.
+- **Reload:** the rifle's magazine now rocks forward out of the gun, and the left hand comes over the top to pull the charging handle on the right. The pistol's magazine follows the slope of its grip. The opponent does the same. An empty rifle closes, an empty pistol stays open.
+- **Damage, recoil, spread and timing did not change.** The guns only look different.
+
+| | Stand-ins | Now | Limit |
+|---|---|---|---|
+| Files of both guns | 6.2 MB | 5.3 MB | |
+| All files together | 24.7 MB | 23.8 MB | 25 MB |
+| Triangles, Medium | 139k to 167k | 183k | 300k |
+| Draw calls, Medium | 74 to 97 | 94 | 150 |
+| Pictures on the graphics chip | 162 MB | 156 MB | 200 MB |
+| RTX 4050, Low / Medium / High | see phase 5 | 3.4 to 6.0 / 5.2 to 6.1 / 6.6 to 7.7 ms | 16.7 ms |
+| Intel UHD, Low / Medium / High | see phase 5 | 12.7 to 13.6 / 39 to 46 / 42 to 48 ms | 16.7 ms |
+
+The RTX 4050 was faster than in phase 5 with more triangles, so the laptop itself was in a faster state. Do not read that as a gain from the guns.
+
+**Tests:** types, 128 unit tests, 23 room tests and all 20 two-browser tests passed before deploying, including full matches at +0 and +150 ms. On the live site (version `56e0d801`), all 13 files were the same as here and 4 of 4 browser tests passed: at +150 ms, 7 of 7 shots on target hit and 0 of 8 shots aimed 2 m ahead did.
+
+**Seen on the live site:** one gap of 794 ms between snapshots during the shooting test, and one scripted player with an uneven ping (median 34 ms, 95% under 223 ms) while the other had 19 ms. The same unevenness was there in phase 5, before the guns. The longest frame was 28 ms, against 7 ms in the local test.
+
+**Looked at in pictures only, not in play by a person:** both reloads, the empty pistol, the moving parts and flash while firing, and the opponent with both guns. While the rifle's handle is pulled, the left arm covers part of the middle of the screen for about half a second.
+
+---
+
+## 8. Risks
+
+| # | Risk | Effect | What I will do |
+|---|---|---|---|
+| R1 | **Free daily limit is unclear.** Cloudflare counts 20 messages as 1 for billing, but does not say this applies to the free 100,000 a day | About 9 match-hours a day if it does, about **28 minutes** if it does not | Phase 1: send just over 100,000 messages in one day. This can block the site until 08:00 Malaysia time, so I will ask first. If it fails: send fewer, larger packets (more delay), or you decide on the paid plan |
+| R2 | Server stalls. Another project on this setup saw one 2.3 s gap in 10 minutes | A visible freeze | Hold briefly, then jump to the newest state. Record median, 95th percentile and worst gap |
+| R3 | WebSocket delays everything after a lost packet | Stutter on poor Wi-Fi | Adaptive smoothing. Consider WebRTC only if real matches show it is needed |
+| R4 | Chrome uses the Intel GPU instead of the RTX 4050 | Low FPS that looks like a game fault | The game then starts on Low, which takes 12 to 16 ms per frame there (phase 5). It also shows the GPU name and the Windows setting: Display > Graphics > browser > High performance |
+| R5 | 60 FPS is unproven in a normal game window | Target missed | Measured without a window: Medium about 10 ms on the RTX 4050, Low 12 to 16 ms on the Intel GPU. If play is slower than 50 FPS, the pause screen suggests a lower level |
+| R6 | The map looks like plain boxes | Not realistic | Closed in phase 4: bevels, trims, props, dirt and baked light. You decide if it is good enough |
+| R7 | The author of the arms in the two gun files is not named | A licence question on a public site | Closed in phase 4: the arms come from the Rocketbox soldier (MIT). Only the gun meshes of those files are used |
+| R8 | Free animation pack may lack rifle, crouch or death clips | Opponent looks wrong | Closed in phase 4: Rocketbox has its own idle, walk, run and crouch clips. Aiming and falling are made by our code |
+| R9 | Deploying during a match can drop players | Lost match | Do not deploy while playing |
+| R10 | A modified client could predict spread or read the opponent's position | Cheating is possible | Accepted for a game between friends. The server still decides every hit |
+
+---
+
+## 9. Files to download
+
+**Files 1 and 2 are here since 28 December 2026** and are in the game. You signed in to Sketchfab and saved them. Files 3 and 4 are no longer needed: the free packs below had good enough recordings.
+
+I read each licence on its page or through the site's public data. This is not legal advice.
+
+### You download these (login needed)
+
+| # | File | Licence | Folder |
+|---|---|---|---|
+| 1 | [AK-74M Animations](https://sketchfab.com/3d-models/ak-74m-animations-blender-effd52406532433eaac9454740572c57): GLB (55.7 MB) and the original .blend (54.9 MB) | CC BY 4.0. Credit LokitoBlu and FJH. [FJH's original](https://sketchfab.com/3d-models/ak-74m-assault-rifle-9084c3bae8224d338103997bc3101480) is also CC BY | `assets-src/rifle/` |
+| 2 | [Pistol Animations](https://sketchfab.com/3d-models/pistol-animations-blender-93e5143258aa48b4a20c836177969f34): GLB (34 MB) and the original (61.3 MB) | CC BY 4.0. Credit LokitoBlu and TORI106. The [original](https://sketchfab.com/3d-models/9mm-pistol-43bc09f5aace4346a8a2b6e1580fc03f) is also CC BY (checked 29 December: it has the same lettering) | `assets-src/pistol/` |
+| 3 | Concrete footsteps: [six steps](https://freesound.org/people/SiriusS19YT/sounds/868548/), [slab](https://freesound.org/people/SecureSubset/sounds/813622/) | CC0 | `assets-src/audio/` |
+| 4 | [Shell casings](https://freesound.org/people/GrayJoy/sounds/210102/), [bullet on metal](https://freesound.org/people/martian/sounds/182240/), [ricochets](https://freesound.org/people/aust_paul/sounds/30932/), [headshot](https://freesound.org/people/MadPanCake/sounds/660769/) | CC0 | `assets-src/audio/` |
+
+You no longer need to ask the uploader about the arms in those files. We use the arms of the Rocketbox soldier.
+
+The weapons get invented names in the game, and any maker logos are removed.
+
+### No login
+
+Downloaded with your OK in phase 4: 5, 7, 8 and 9, and also [corrugated_iron](https://polyhaven.com/a/corrugated_iron) and [wood_planks](https://polyhaven.com/a/wood_planks) (both CC0). 6 was not needed.
+
+Downloaded with your OK in phase 5, 201 MB from opengameart.org: 10, 11 without the Kenney pack, and also [footsteps on different surfaces](https://opengameart.org/content/footsteps-on-different-surfaces) (CC BY 3.0) and [20 recorded sounds by DailySounds](https://opengameart.org/content/real-foley-sfx-20-recorded-sounds) (CC BY 4.0). `CREDITS.md` names every author.
+
+| # | File | Licence | Folder |
+|---|---|---|---|
+| 5 | [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox): one `Military_Male` avatar only, not the whole repository | MIT, keep the notice | `assets-src/opponent/` |
+| 6 | [Universal Animation Library](https://opengameart.org/content/universal-animation-library), free version, 14.5 MB | CC0 | `assets-src/opponent/` |
+| 7 | [Empty Warehouse 01](https://polyhaven.com/a/empty_warehouse_01) HDRI, 1K | CC0 | `assets-src/hdri/` |
+| 8 | Surfaces, 2K: [concrete_floor_03](https://polyhaven.com/a/concrete_floor_03), [concrete_wall_008](https://polyhaven.com/a/concrete_wall_008), [painted_concrete_02](https://polyhaven.com/a/painted_concrete_02), [painted_plaster_wall](https://polyhaven.com/a/painted_plaster_wall), [rusty_painted_metal](https://polyhaven.com/a/rusty_painted_metal), [metal_plate](https://polyhaven.com/a/metal_plate) | CC0 | `assets-src/textures/` |
+| 9 | Props, 2K glTF: [wooden_crate_02](https://polyhaven.com/a/wooden_crate_02), [wooden_military_crate](https://polyhaven.com/a/wooden_military_crate), [Barrel_02](https://polyhaven.com/a/Barrel_02), [barrel_03](https://polyhaven.com/a/barrel_03), [steel_frame_shelves_01](https://polyhaven.com/a/steel_frame_shelves_01), [concrete_road_barrier_02](https://polyhaven.com/a/concrete_road_barrier_02), [rollershutter_door](https://polyhaven.com/a/rollershutter_door), [modular_industrial_pipes_01](https://polyhaven.com/a/modular_industrial_pipes_01) | CC0 | `assets-src/props/` |
+| 10 | [Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library), 194 MB | CC0 | `assets-src/audio/` |
+| 11 | [Gun reload sounds](https://opengameart.org/content/gun-reload-sounds), [handgun reload](https://opengameart.org/content/handgun-reload-sound-effect), [click](https://opengameart.org/content/gun-reload-lock-or-click-sound), [metal impacts](https://opengameart.org/content/metal-impact-sounds), [body hits](https://opengameart.org/content/thwack-sounds), [general impacts](https://kenney.nl/assets/impact-sounds) | CC0 | `assets-src/audio/` |
+
+**Still open:** I found no dedicated recording of a bullet hitting concrete, so that sound is layered from a hard knock, dust and falling gravel. Neither CC0 site has a pallet, so I would build one from boxes. The road barrier is too detailed (42,578 polygons) and will be simplified.

@@ -1,0 +1,165 @@
+# Graphics, performance, collision, sound and mouse
+
+Labels: **[read]** checked in research, **[seen]** search only, **[tested]** code ran during research, **[start]** project starting value to tune. Tests used a software GPU, so they prove compatibility, **not frame rate**.
+
+**Main idea:** realism comes from baked light, texture detail, roughness variation, bevels and decals. More post effects will not fix a flat scene.
+
+## Versions
+
+Pin `three@0.187.0`, `postprocessing@6.39.6`, `n8ao@2.1.2`. They were tested together. three r188 is newer, but `postprocessing` does not declare support for it, and [r188 removed](https://github.com/mrdoob/three.js/releases/tag/r188) [read] several passes that tutorials still use.
+
+Use `WebGLRenderer`. The [official manual](https://threejs.org/manual/en/webgpurenderer) [read] still calls `WebGPURenderer` experimental, and it does not support `EffectComposer` or `ShaderMaterial`.
+
+Old tutorials will mislead you: `RGBELoader` is now `HDRLoader`, `Clock` is now `Timer`, and `LightProbeGrid` is `LightProbeGridWebGL` for WebGL. See the [migration guide](https://github.com/mrdoob/three.js/wiki/Migration-Guide) [read].
+
+```js
+const renderer = new THREE.WebGLRenderer({
+  antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' });
+renderer.toneMapping = THREE.NoToneMapping;   // tone map once, in the post stack
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+```
+
+Chrome on Windows may ignore `powerPreference` and use the integrated GPU, so show the GPU name in the game.
+
+## Lighting
+
+1. **Static map:** lightmap baked in Blender.
+2. **Characters and weapon:** `LightProbeGridWebGL` plus an indoor environment map through `PMREMGenerator`.
+3. **One** shadow-casting light, for characters and props. Do not count it twice with the bake.
+4. **Muzzle flash:** 1 or 2 pooled point lights that always exist at intensity 0, so shaders do not recompile mid-fight.
+
+### Blender bake [start]
+
+1. Apply transforms. Add a second UV map with no overlaps and at least 4 texels of padding.
+2. Cycles, bake type Diffuse, Direct and Indirect on, **Color off**, 32-bit float, 512+ samples. Cycles silently skips denoising for Diffuse bakes, so save the EXR from Python and denoise it as a separate step.
+3. One or two 2048² atlases, 20 to 40 texels per metre.
+4. Export EXR or HDR and load it separately, because core glTF has no lightmap slot.
+5. Set `texture.channel = 1`, match `flipY`, use linear colour, and start at `lightMapIntensity = Math.PI`. Calibrate against a white plane.
+
+If Blender is not available in the session, say so and ask the user. Do not silently replace the bake with real-time lights.
+
+### Fix for double brightness [tested on r187]
+
+three.js adds environment and probe light on top of lightmaps, so baked walls look too bright. Run this before any material compiles, and assert that both replacements happened:
+
+```js
+const C = THREE.ShaderChunk;
+C.lights_fragment_begin = C.lights_fragment_begin.replace(
+  '#if NUM_LIGHT_PROBE_GRIDS > 0', '#if NUM_LIGHT_PROBE_GRIDS > 0 && ! defined( USE_LIGHTMAP )');
+C.lights_fragment_maps = C.lights_fragment_maps.replace(
+  /(?:iblI|i)rradiance \+= getIBLIrradiance\( geometryNormal \);/,
+  m => `\n#ifndef USE_LIGHTMAP\n${m}\n#endif\n`);
+```
+
+Colour textures use `SRGBColorSpace`. Normal, roughness, metalness, AO and lightmaps are linear.
+
+More: [realistic rendering lesson](https://threejs-journey.com/lessons/realistic-render) [seen], [tone mapping compared](https://discourse.threejs.org/t/tone-mapping-overview/75204) [seen], [N8AO settings](https://github.com/N8python/n8ao) [read].
+
+## Post-processing order [tested]
+
+```js
+const composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType, multisampling: 0 });
+composer.addPass(new RenderPass(world, camera));
+const ao = new N8AOPostPass(world, camera, w, h);
+ao.setQualityMode('Low'); ao.configuration.halfRes = true;
+composer.addPass(ao);
+
+const viewmodelPass = new RenderPass(viewScene, viewCamera);   // arms and gun
+viewmodelPass.clearPass.setClearFlags(false, true, false);     // clear depth only
+viewmodelPass.ignoreBackground = true;
+viewmodelPass.skipShadowMapUpdate = true;
+composer.addPass(viewmodelPass);
+
+composer.addPass(new EffectPass(camera,
+  new BloomEffect({ mipmapBlur: true, luminanceThreshold: 1 }),
+  new ToneMappingEffect({ mode: ToneMappingMode.AGX })));
+// Its own pass: EffectPass reorders effects, so SMAA would run before tone mapping
+composer.addPass(new EffectPass(camera, new SMAAEffect({ preset: SMAAPreset.MEDIUM })));
+```
+
+Use SMAA because N8AO does not work with hardware anti-aliasing. Avoid TAA, motion blur, depth of field and heavy chromatic aberration: they make enemies harder to track.
+
+## First-person arms and weapon
+
+- Separate scene and camera, drawn after clearing depth, so the gun never clips into walls. Background: [forum thread](https://discourse.threejs.org/t/rendering-a-gun-on-another-layer/80805) [read].
+- World camera: vertical FOV **73.7** (three.js uses vertical FOV), near 0.05, far 100. Weapon camera: vertical FOV about 54, near 0.01, far 5.
+- Share the environment map. Copy the main light relative to the camera, and dim it when the player stands in shadow, or the gun looks pasted on.
+- Bake AO into the weapon texture, because screen-space AO skips it.
+- The bullet ray starts at the **eye**. The tracer starts at the muzzle, converted between the two cameras.
+
+## Performance [start]
+
+| Item | Target | Limit |
+|---|---|---|
+| Draw calls | 150 | 300 |
+| Visible triangles | 300k | 700k |
+| Arms and weapon | 25k to 40k | 60k |
+| Opponent | 15k to 25k | 40k |
+| Texture memory | 200 MB | 350 MB |
+| First download | 25 MB | 50 MB |
+
+- **Low:** no AO, 0.7 render scale, no dynamic shadow. **Medium:** the stack above. **High:** full-resolution AO, 2048² shadow, pixel ratio up to 1.5.
+- Pool shells, decals and smoke. No allocation in the frame loop.
+- Before the round starts, call `renderer.setRenderTarget(composer.inputBuffer)`, then `renderer.compileAsync()`, then reset the target (otherwise it compiles the wrong shader versions), and render one hidden frame with flash, smoke and decals, to avoid a stutter on the first shot.
+
+### Asset compression
+
+[glTF Transform CLI](https://gltf-transform.dev/cli) [read]. KTX2 output also needs [KTX-Software](https://github.com/KhronosGroup/KTX-Software) [seen].
+
+```bash
+# Map. --prune-attributes false is essential: the default deletes the lightmap UVs
+gltf-transform optimize map.glb map.tmp.glb --compress false --texture-compress ktx2 \
+  --texture-size 2048 --simplify false --palette false --instance false --prune-attributes false
+# 16 bits: the default 12 rounds lightmap UVs to half a texel
+gltf-transform meshopt map.tmp.glb map.opt.glb --quantize-texcoord 16
+
+# Weapons and characters: keep the hierarchy for animation
+gltf-transform optimize gun.glb gun.opt.glb --compress meshopt --texture-compress ktx2 \
+  --simplify false --flatten false --join false --palette false
+```
+
+The flags were checked in the source, but these full commands were not run.
+
+## Collision
+
+- One shared module: upright player cylinder against boxes and ramps. Export simple collision shapes from Blender to JSON, and use the same JSON in the browser and the Worker. Compare its hash when a player joins.
+- Player and movement sizes are in `02-gunplay-map.md`.
+- Fallback for complex shapes: three.js `Octree` and `Capsule`, which run in the Workers runtime [tested].
+- `rapier3d-compat` **fails** there: "Wasm code generation disallowed by embedder" [tested].
+- Exact determinism is not needed, because the server corrects the client. Use the same fixed step and rounded angles on both sides.
+
+## Sound [start]
+
+Background: [how to design a weapon sound](https://splice.com/blog/design-weapon-sound-video-games/) [seen], [five gunshot layers](https://www.liortega.com/post/first-person-shooter-gun-sound-design) [seen], [MDN panning models](https://developer.mozilla.org/en-US/docs/Web/API/PannerNode/panningModel) [read].
+
+- **Layers:** crack (0 to 30 ms), body (50 to 200 ms), mechanical click (own gun only), low thump, room tail (0.4 to 1.2 s). At least 4 variations with 3% pitch change.
+- **Own weapon:** normal stereo. **Enemy shots and footsteps:** `HRTF` panner.
+- **Distance:** the crack fades first, the tail grows.
+- **Behind walls:** ray-cast about 10 times a second; if blocked, low-pass at 700 to 1200 Hz and lower by 6 to 9 dB, smoothly.
+- **Reverb:** one short room impulse response. A generated one avoids licence questions.
+- **Footsteps** decide duels: clear when running, silent when walking or crouching. The server sends only sounds the player could hear.
+
+## Mouse
+
+```js
+async function lockPointer(el) {
+  try { await el.requestPointerLock({ unadjustedMovement: true }); }
+  catch (e) {
+    if (e.name === 'NotSupportedError') await el.requestPointerLock();
+    else showClickToResume();
+  }
+}
+```
+
+- This turns off operating system mouse acceleration where supported: [web.dev](https://web.dev/articles/disable-mouse-acceleration) [read], [MDN](https://developer.mozilla.org/en-US/docs/Web/API/Element/requestPointerLock) [read].
+- Sensitivity: `yaw -= movementX * sens * 0.022 * PI / 180`. Apply it every frame, with no smoothing and no delta time.
+- After Esc, show "Click to resume"; the browser refuses an immediate re-lock. Clear all held keys when the window loses focus.
+
+## Done when
+
+- [ ] Real laptop: 60 FPS on Medium, with GPU, resolution and settings recorded. *Phase 4: about 10 ms per frame at 1920×1080 on the RTX 4050, measured in Chrome without a window. Phase 5: the Intel GPU takes 12 to 16 ms on Low and 32 to 35 on Medium. Still to do: the FPS number (F3) in a normal window*
+- [x] Baked walls match the Blender render in brightness (test room within 1.2%, final map in `PLAN.md`)
+- [x] The gun never clips into walls and darkens in shadow
+- [x] No stutter on the first shot (nothing is prepared late; longest frame 17 to 50 ms with four game windows on one laptop)
+- [ ] With eyes closed and headphones on, you can tell where the enemy is walking

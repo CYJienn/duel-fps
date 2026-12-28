@@ -1,0 +1,262 @@
+// Every tuning value lives here. Units: metres, seconds, radians unless the name says otherwise.
+
+export const PROTOCOL_VERSION = 4;
+
+export const TICK_RATE = 60;
+export const DT = 1 / TICK_RATE;
+export const TICK_MS = 1000 / TICK_RATE;
+
+export const NET = {
+  commandsPerPacket: 2,
+  ticksPerSnapshot: 2,
+  /** Server timer period. Steps come from an accumulator, never one per callback. */
+  loopIntervalMs: 8,
+  maxCatchUpSteps: 10,
+
+  interpMinMs: 66,
+  interpMaxMs: 100,
+  extrapolateMs: 100,
+
+  /** Corrections above this are counted; every correction is eased out. */
+  correctionCountM: 0.02,
+  correctionSnapM: 1,
+  correctionEaseMs: 100,
+  /** Stop predicting when this many commands are unconfirmed (2 s). */
+  maxPendingCommands: 120,
+
+  queueTarget: 2,
+  /** Commands that may wait on top of the ticks a player has saved up. Anything older is dropped. */
+  queueMax: 8,
+  /** Ticks saved while a player's commands were late, so a pause up to 267 ms loses no shots. */
+  commandBudgetMax: 16,
+  /** After this many ticks without commands the server lets the player fall and stop. */
+  starvedTicksBeforeIdle: 15,
+
+  /** A shot is judged against where the target was on the shooter's screen, up to this far back. */
+  rewindMaxMs: 400,
+  historyTicks: 60,
+
+  maxMessageBytes: 256,
+  messagesPerSecond: 40,
+  messageBurst: 90,
+  maxSocketsPerRoom: 8,
+} as const;
+
+export const ROOM = {
+  seatHoldMs: 30_000,
+  expiryMs: 60 * 60_000,
+  maxNameLength: 16,
+} as const;
+
+export const MOVE = {
+  /** Speeds with the rifle. Other weapons scale all three by their own run speed. */
+  runSpeed: 5.46,
+  walkSpeed: 2.84,
+  crouchSpeed: 1.85,
+  friction: 5.2,
+  accel: 5.5,
+  stopSpeed: 2.03,
+  /** Slow stances accelerate as if aiming for this speed; otherwise friction wins and crouching crawls at 0.7 m/s. */
+  accelFloorSpeed: 2.84,
+  airAccel: 12,
+  airWishCap: 0.76,
+  gravity: 20.3,
+  jumpSpeed: 7.5,
+} as const;
+
+export const BODY = {
+  radius: 0.4,
+  standHeight: 1.83,
+  crouchHeight: 1.37,
+  standEye: 1.63,
+  crouchEye: 1.17,
+  stepHeight: 0.46,
+  /** Ticks to go from standing to fully crouched. */
+  crouchTicks: 9,
+} as const;
+
+export const VIEW = {
+  fovVertical: 73.7,
+  near: 0.05,
+  far: 100,
+  maxPitch: (89 * Math.PI) / 180,
+  /** Degrees per mouse count at sensitivity 1. */
+  degreesPerCount: 0.022,
+  defaultSensitivity: 2,
+} as const;
+
+/** Cones are in milliradians and are totals, not additions. */
+export interface WeaponSpec {
+  name: string;
+  damage: number;
+  /** Share of the damage that gets through armour. */
+  armourRatio: number;
+  /** Damage kept for every 12.7 m of distance. */
+  rangeKeep: number;
+  rpm: number;
+  auto: boolean;
+  magazine: number;
+  spare: number;
+  reloadSeconds: number;
+  deploySeconds: number;
+  runSpeed: number;
+  cone: { crouch: number; stand: number; run: number; jump: number };
+  /** Added to the cone by every shot, falling to 10% after coneRecovery seconds. */
+  conePerShot: number;
+  coneRecovery: number;
+  coneLanding: number;
+  /** Speed left right after hitting somebody with this weapon. */
+  tagSpeed: number;
+}
+
+export type Slot = 0 | 1;
+
+export const WEAPONS: readonly [WeaponSpec, WeaponSpec] = [
+  {
+    name: 'Rifle', damage: 35, armourRatio: 0.75, rangeKeep: 0.98, rpm: 620, auto: true,
+    magazine: 30, spare: 90, reloadSeconds: 2.5, deploySeconds: 0.7, runSpeed: 5.46,
+    cone: { crouch: 4.5, stand: 6, run: 160, jump: 140 },
+    conePerShot: 7, coneRecovery: 0.36, coneLanding: 40, tagSpeed: 0.45,
+  },
+  {
+    name: 'Pistol', damage: 32, armourRatio: 0.52, rangeKeep: 0.9, rpm: 380, auto: false,
+    magazine: 13, spare: 39, reloadSeconds: 2.1, deploySeconds: 0.45, runSpeed: 6.1,
+    cone: { crouch: 5, stand: 6.5, run: 20, jump: 100 },
+    conePerShot: 40, coneRecovery: 0.3, coneLanding: 20, tagSpeed: 0.55,
+  },
+];
+
+export const COMBAT = {
+  hp: 100,
+  armour: 100,
+  /** Armour lost for each point of damage it absorbs. */
+  armourWear: 0.5,
+  bodyPart: { head: 4, chest: 1, stomach: 1.25, legs: 0.75 },
+  rangeStepM: 12.7,
+  bulletRangeM: 100,
+  /** Below this share of run speed a moving player shoots as if standing still. */
+  accurateSpeed: 0.34,
+  /** After firing stops the spray position falls by this share per tick, and by at least recoilMinStep shots. */
+  recoilDecay: 0.2,
+  recoilMinStep: 0.25,
+  /** Speed regained per tick after being hit, in thousandths. 550 lost takes 0.5 s. */
+  tagRecovery: 18,
+  /** Upward aim kick when hit, in degrees. */
+  flinch: { bare: 1.7, armoured: 0.5 },
+  flinchKeep: 0.86,
+} as const;
+
+export const MATCH = {
+  roundsToWin: 7,
+  /** Players stand still at the start of a round, and again after a pause. */
+  freezeMs: 3000,
+  roundMs: 60_000,
+  resultMs: 3000,
+  /** After this long both players see where the other one is. */
+  revealAfterMs: 45_000,
+  /** Pistol only, without helmets. */
+  pistolRounds: [1, 7] as readonly number[],
+  /** After this many replays in a row without any input the match ends, so the server can stop. */
+  idleReplays: 3,
+} as const;
+
+export const SOUND = {
+  /** Distance between two footsteps, about 0.32 s at a run. */
+  strideM: 1.75,
+  /** Below this share of run speed feet make no sound. Walking is 0.52, crouching 0.34. */
+  loudShare: 0.62,
+  /** Falling slower than this is silent, in m/s. */
+  landSpeed: 3,
+  /** Furthest away each noise can be heard. Shots are heard everywhere. */
+  range: { step: 24, jump: 14, land: 26, reload: 16, deploy: 10 },
+  /** Share of the range that is left behind a wall. */
+  wallRangeShare: 0.75,
+  /** Height of a player's noises above the feet, and how far beside them we listen for a gap in a wall. */
+  sourceHeight: 1.2,
+  sourceHalfWidth: 0.6,
+  wallChecksPerSecond: 10,
+  wallLowpassHz: 900,
+  wallLossDb: 7.5,
+  wallEaseSeconds: 0.06,
+  /** Air swallows high tones with distance. */
+  airLowpassHz: { near: 20_000, far: 3500, perM: 1 / 14 },
+  /** Distance at which each layer of a shot, or another noise, has half its volume. */
+  halfAtM: { crack: 11, body: 14, noise: 7, impact: 7 },
+  /** The echo of a shot is quiet up close and takes over far away. */
+  tailNear: 0.3,
+  tailFullAtM: 26,
+  /** One room echo for everything. */
+  roomSeconds: 0.9,
+  /** Volume of each kind, 0 to 1, for the player's own sounds and for the opponent's. */
+  level: {
+    own: { crack: 0.5, body: 0.72, mech: 0.28, tail: 0.2, step: 0.2, jump: 0.14, land: 0.26, reload: 0.22, deploy: 0.2, shell: 0.1 },
+    other: { crack: 0.9, body: 1, tail: 0.36, step: 0.95, jump: 0.5, land: 1, reload: 0.7, deploy: 0.55 },
+    impact: 0.9, hit: 0.6, kill: 0.4, hurt: 0.5, signal: 0.22,
+  },
+  /** Share of each sound that also goes into the room echo. */
+  send: { own: 0.16, shot: 0.32, noise: 0.1 },
+  /** Every repeat is played at a slightly different speed. */
+  pitchSpread: 0.03,
+  /** More positioned sounds than this at once push out the oldest. */
+  maxVoices: 20,
+  defaultVolume: 0.7,
+} as const;
+
+/** When each part of a reload is heard, as a share of its time. Matches the hands in viewmodel.ts. */
+export const RELOAD_SOUNDS: readonly [readonly (readonly [number, string])[], readonly (readonly [number, string])[]] = [
+  [[0.17, 'rifle-mag-out'], [0.6, 'rifle-mag-in'], [0.745, 'rifle-bolt']],
+  [[0.09, 'pistol-mag-out'], [0.555, 'pistol-mag-in'], [0.71, 'pistol-slide']],
+];
+
+/** How the map's light reaches players and guns. The map itself is baked: see tools/bake. */
+export const LIGHT = {
+  /** Samples of bounced light along x, y and z, about two metres apart. */
+  probes: [18, 2, 12],
+  lampRangeM: 14,
+  /** Seconds for the light on the gun to follow a change. */
+  adaptSeconds: 0.12,
+  /** Where the reflections are captured, and how bright that place is. */
+  reflectionPoint: [-2.2, 1.9, 0],
+  reflectionBounce: 1.2, gunFill: 0.15,
+  /** Darkness of a player's shadow on the floor, 0 to 1. */
+  shadowStrength: 0.75,
+} as const;
+
+/** Graphics levels. Low has no corner shading and no moving shadows. */
+export const QUALITY = {
+  low: { renderScale: 0.7, maxPixelRatio: 1, shadowMap: 0 },
+  medium: { renderScale: 1, maxPixelRatio: 1, shadowMap: 1024 },
+  high: { renderScale: 1, maxPixelRatio: 1.5, shadowMap: 2048 },
+} as const;
+export type Quality = keyof typeof QUALITY;
+
+/** Looks only. Nothing here can change where a bullet goes. */
+export const FX = {
+  /** Share of the recoil shown by the camera, so later bullets land above the crosshair. */
+  cameraRecoil: 0.45,
+  recoilRiseMs: 28,
+  recoilReturnMs: { up: 90, side: 60 },
+  shakeDeg: 0.3,
+  shakeMs: 100,
+  flashMs: 40,
+  flashLight: 15,
+  kickBackM: 0.03,
+  kickUpDeg: 2.2,
+  kickPeakMs: 30,
+  kickSettleMs: 150,
+  bobM: 0.007,
+  swayDeg: 2,
+  tracerEvery: 3,
+  tracerSpeed: 260,
+  tracerLengthM: 3,
+  smokeSeconds: 0.6,
+  dustSeconds: 0.9,
+  shellSeconds: 2.5,
+  /** Light on smoke and dust where no lamp reaches directly. */
+  smokeAmbient: 0.12,
+  /** Bullet marks kept for each kind of surface. */
+  decals: 64,
+  hitMarkerMs: 130,
+  damageArrowMs: 900,
+  viewmodelFov: 54,
+} as const;

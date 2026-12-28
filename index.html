@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <meta name="referrer" content="same-origin" />
+    <meta property="og:title" content="Duel" />
+    <meta property="og:description" content="You have been invited to a 1v1 duel." />
+    <title>Duel</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%2314171a'/><path d='M8 2v4M8 10v4M2 8h4M10 8h4' stroke='%23e8b04b' stroke-width='1.6'/></svg>" />
+  </head>
+  <body>
+    <canvas id="view" tabindex="-1"></canvas>
+    <div id="hud" hidden>
+      <div id="red"></div>
+      <div id="crosshair"></div>
+      <div id="aim" hidden></div>
+      <div id="hitmarker" hidden></div>
+      <div id="hurt" hidden></div>
+      <div id="score"><span id="us"></span><b id="our-score"></b><b id="clock"></b><b id="their-score"></b><span id="them"></span></div>
+      <div id="enemy" hidden></div>
+      <div id="note" hidden></div>
+      <div id="health"><span>Health</span> <b id="hp"></b> <span>Armour</span> <b id="armour"></b></div>
+      <div id="gun"><span id="weapon"></span> <b id="ammo"></b> <span id="spare"></span></div>
+      <div id="ping"></div>
+      <div id="middle"><div id="banner"></div><div id="detail"></div></div>
+      <pre id="debug" hidden></pre>
+    </div>
+    <main id="screen"></main>
+    <script type="module" src="/src/client/main.ts"></script>
+  </body>
+</html>

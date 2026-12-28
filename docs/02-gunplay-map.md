@@ -1,0 +1,144 @@
+# Gunplay, movement, map and rounds
+
+Labels: **[read]** checked in research, **[seen]** search only, **[start]** project starting value to tune.
+
+CS:GO numbers here are **targets for feel**. Ship original weapon names, spray pattern, map, models and sounds.
+
+## Best sources
+
+- [How CS:GO spray works](https://mr-aleks.github.io/spray.html) [read]: recoil and inaccuracy as two systems
+- [CS:GO Mapper's Reference](https://developer.valvesoftware.com/wiki/CS:GO_Mapper%27s_Reference) [read]: player size, jump height, cover sizes
+- [Making a gun come to life](https://www.theastronauts.com/2019/03/making-gun-come-to-life/) [read]: gun feel
+- [splewis multi-1v1](https://github.com/splewis/csgo-multi-1v1) [read] and [Mapcore: how to make 1v1 maps](https://www.mapcore.org/forums/thread/19395-how-to-make-1v1-maps/) [read]: duel maps
+- [Community weapon sheet, 2019](https://docs.google.com/spreadsheets/d/1WiQCyE3wmlMrDZzJoPGcN_0A-2nO5e3JyTG762RCouc/export?format=pdf) [read]: per-weapon data. It does not state its game version and has some internal conflicts
+- [AK-47 page](https://counterstrike.fandom.com/wiki/AK-47) [read]: speeds and damage by body part
+- [How inaccuracy works in CS:GO](https://cs.money/blog/esports/how-inaccuracy-works-in-csgo) [seen]
+
+## Movement
+
+Scale: 1 Source unit = 0.0254 m, chosen so the player is human-sized.
+
+| Value | Use |
+|---|---|
+| Run with rifle / pistol | 5.46 / 6.10 m/s |
+| Walk / crouch (rifle) | 2.84 / 1.85 m/s |
+| Collision shape | upright cylinder, radius 0.40 m, height 1.83 m standing, 1.37 m crouched. Flat-bottomed, so a rounded base cannot slide up onto cover |
+| Eye height | 1.63 m standing, 1.17 m crouched |
+| Step height | 0.46 m, on the ground only. No stepping while airborne |
+| Crouching in the air | does not lift the feet, or players could climb head-peek cover |
+| Gravity / jump speed | 20.3 m/s² / 7.5 m/s (jump about 1.4 m) |
+| Friction / acceleration / stop speed | 5.2 / 5.5 / 2.03 m/s |
+| Lowest speed used in the acceleration line | 2.84 m/s. With the crouch speed itself, friction wins and a crouched player only reaches 0.74 m/s |
+
+Gravity is about twice real life on purpose; real gravity feels floaty. Apply half before the move and half after: one full step gives a 1.32 m jump instead of 1.385 m. Sources disagree slightly on acceleration (5 to 5.6) and friction ([5.2](https://developer.valvesoftware.com/wiki/Sv_friction) [read], or 5 in a [2018 settings dump](https://gist.github.com/mumixam/3111f1cfd453b23d519b) [read]).
+
+Ground movement, every fixed step (standard Quake/Source form):
+
+```
+speed = |v|                      // skip friction when speed is 0
+drop  = max(speed, stopSpeed) * friction * dt
+v    *= max(speed - drop, 0) / speed
+add   = wishSpeed - dot(v, wishDir)
+if add > 0: v += wishDir * min(accel * dt * wishSpeed, add)
+```
+
+In the air: no friction, acceleration 12, and wish speed capped at about 0.76 m/s in the `add` line.
+
+**Counter-strafe unit test:** pressing the opposite key takes rifle speed below 34% in **70 to 90 ms**. Only releasing the key takes about 200 ms. This is the most important movement test.
+
+## Shooting
+
+**Recoil** is the same pattern every time and can be learned. **Inaccuracy** is a random cone on top, depending on movement, stance and fire rate. Combine them only when making the bullet direction:
+
+```
+aim  = viewAngles + recoilPattern[shotIndex]
+cone = base + stance + moving + air + landing + recentShots
+dir  = aim direction, offset by r = cone * rand(), angle = 2π * rand()
+```
+
+- `moving` is 0 below 34% of max speed, then ramps up.
+- Recovery: `inaccuracy * 0.1^(time / recoveryTime)`.
+- Next shot: `next = max(next, now - tick) + cycle`. Using `now + cycle` turns 620 RPM into 600 and 380 into 360.
+- The shot index decays back to 0 after firing stops; full reset at about 0.4 s for the rifle.
+- Show about 45 to 50% of recoil as camera kick, so later bullets land above the crosshair [start].
+- Add a debug overlay with view direction, bullet direction and cone.
+
+### Weapons [start]
+
+| | Rifle | Pistol |
+|---|---|---|
+| Damage / armour multiplier | 35 / 0.75 | 32 / 0.52 |
+| Damage kept per 12.7 m | 0.98 | 0.90 |
+| Fire rate | 620 RPM auto | 380 RPM semi-auto |
+| Magazine / reload | 30 / 2.5 s | 13 / 2.1 s |
+| Cone crouch / stand / run / jump (mrad) | 4.5 / 6 / 160 / 140 | 5 / 6.5 / 20 / 100 |
+| Added per shot / recovery time | 7 mrad / 0.36 s | 40 mrad / 0.30 s |
+
+A rifle headshot kills through a helmet out to 30 m. The rifle is useless while running, while the pistol is only mildly affected. That contrast is a large part of the CS feel.
+
+**Original spray pattern:** shots 1 to 8 climb about 6° with under 0.5° sideways; 9 to 16 drift one way about 2.5°; 17 to 24 swing back about 4°; 25 to 30 return slightly. Write it by hand; do not trace a CS pattern.
+
+### Damage
+
+| Head | Chest, arms | Stomach | Legs |
+|---|---|---|---|
+| x4 | x1 | x1.25 | x0.75, armour ignored |
+
+- Hitboxes: head sphere (about 0.12 m radius) plus capsules, posed from networked state on the server, not from the rendered animation.
+- **Tagging** [start]: a hit caps the target's speed at 45% (rifle) or 55% (pistol), recovering over 0.5 s. Send it to the victim for prediction, or it looks like lag.
+
+## Gun feel
+
+Everything starts on the same frame as the click. All values are [start].
+
+| Effect | Value |
+|---|---|
+| Muzzle flash | 30 to 50 ms, 3 to 4 random shapes, plus one pooled light |
+| Muzzle smoke | 0.4 to 0.8 s, faint |
+| Weapon kick | 2 to 4 cm back, 1.5 to 3° up; peak at 30 ms, settle in 120 to 180 ms |
+| Camera shake | 0.2 to 0.4°, gone in 100 ms |
+| Recoil return | horizontal about 1.5x faster than vertical |
+| Shell casing | thrown right and up, 2 s life, pooled |
+| Impact | decal, dust 0.6 to 1.2 s, sparks on metal |
+| Hit marker | 100 to 150 ms; different sounds for head, armour and kill |
+| Taking damage | direction indicator, 1 to 2° aim punch, less with armour |
+| Bob / sway | 0.5 to 1 cm / lags the mouse 1 to 3° |
+| Tracer | every 2nd or 3rd rifle shot, visual only |
+
+Add a "reduce shake and flash" setting.
+
+## Map
+
+Sourced rules: spawns cannot see each other, no easy hiding spots, every position covers more than one angle, compact and simple, no mazes.
+
+Layout [start]:
+- 36 x 24 m indoor arena with 180° rotational symmetry, so both sides are identical.
+- Spawns at opposite short ends, each behind a full-height wall. First sight after 3 to 5 s.
+- Three lanes: middle (one 25 to 28 m sightline), close (8 to 12 m fights), and a flank with a 0.9 to 1.2 m platform. Two crossings connect them.
+- No sightline over 30 m. Lanes 3 to 5 m wide, doorways at least 1.3 m.
+- 8 to 12 cover pieces.
+- Plain, evenly lit walls behind common head positions, so players are easy to see.
+
+| Cover | Height |
+|---|---|
+| Full | 1.83 m or more |
+| Head-peek (only the head shows) | 1.42 to 1.52 m |
+| Crouch or vault | up to 1.12 m |
+
+**Automated checks:** spawn-to-spawn ray is blocked; travel time from each spawn to each crossing matches within 0.1 s; players cannot leave the map or stand on roofs, tested over every surface reachable by chained jumps.
+
+## Match [start]
+
+- First to 7. 3 s freeze, 60 s round, 3 s result screen. Spawns swap every round.
+- 100 HP, armour and helmet, rifle and pistol, spare ammunition 90 and 39 [start]. Rounds 1 and 7 are pistol only without helmets.
+- From 45 s, reveal both positions. At 60 s the higher HP wins; equal HP, or both dying on the same tick, replays the round. After 3 replays in a row with no input, end the match.
+- States: waiting, ready, freeze, live, round end, match end, rematch.
+- Controls: WASD, Shift walk, **C crouch** (Ctrl+W would close the tab), Space jump, R reload, 1 and 2 weapons.
+
+## Done when
+
+- [x] The counter-strafe test passes
+- [x] Standing first shots aimed at a head hit about 80% of the time at 25 m; running rifle shots mostly miss
+- [x] The same spray on a wall repeats its overall shape every time
+- [x] Damage matches the table for every body part, with and without armour
+- [x] Map checks pass

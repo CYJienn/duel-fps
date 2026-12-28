@@ -1,0 +1,162 @@
+import { describe, expect, it } from 'vitest';
+import { BODY, MOVE } from '../../src/shared/config.ts';
+import { fits, raycast } from '../../src/shared/collision.ts';
+import { MAP } from '../../src/shared/map.ts';
+import { packYaw } from '../../src/shared/math.ts';
+import { BTN, spawnState, stepMovement } from '../../src/shared/movement.ts';
+
+const EYE = BODY.standEye;
+const clear = (a: readonly number[], b: readonly number[]): boolean => {
+  const d = [b[0]! - a[0]!, b[1]! - a[1]!, b[2]! - a[2]!];
+  return raycast(MAP.solids, a, d) >= 1;
+};
+
+describe('map', () => {
+  it('is identical after a half turn', () => {
+    const key = (min: readonly number[], max: readonly number[]): string =>
+      [...min, ...max].map((n) => (n === 0 ? 0 : n).toFixed(4)).join();
+    const here = MAP.solids.map((s) => key(s.min, s.max)).sort();
+    const turned = MAP.solids
+      .map((s) => key([-s.max[0], s.min[1], -s.max[2]], [-s.min[0], s.max[1], -s.min[2]]))
+      .sort();
+    expect(turned).toEqual(here);
+  });
+
+  it('has clear spawns that cannot see each other from anywhere nearby', () => {
+    const [a, b] = MAP.spawns;
+    for (const s of [a, b]) expect(fits(MAP.solids, s.x, s.y, s.z, BODY.standHeight)).toBe(true);
+    for (let da = -3; da <= 3; da++) {
+      for (let db = -3; db <= 3; db++) {
+        expect(clear([a.x, EYE, a.z + da], [b.x, EYE, b.z + db])).toBe(false);
+      }
+    }
+  });
+
+  it('has a middle sightline of 25 to 28 m and nothing over 30 m', () => {
+    const points: number[][] = [];
+    for (let x = -17.5; x <= 17.5; x += 0.5) {
+      for (let z = -11.5; z <= 11.5; z += 0.5) {
+        if (fits(MAP.solids, x, 0, z, BODY.standHeight)) points.push([x, EYE, z]);
+      }
+    }
+    let longest = 0;
+    let middle = 0;
+    let worst: number[][] = [];
+    for (const p of points) {
+      for (const q of points) {
+        const d = Math.hypot(p[0]! - q[0]!, p[2]! - q[2]!);
+        if (q[0]! <= p[0]! || d <= Math.min(longest, 24)) continue;
+        if (!clear(p, q)) continue;
+        if (d > longest) [longest, worst] = [d, [p, q]];
+        if (Math.abs(p[2]!) < 2.5 && Math.abs(q[2]!) < 2.5) middle = Math.max(middle, d);
+      }
+    }
+    expect(middle).toBeGreaterThan(24);
+    expect(middle).toBeLessThanOrEqual(28);
+    expect(longest, JSON.stringify(worst)).toBeLessThanOrEqual(30);
+  });
+});
+
+describe('fairness and reach', () => {
+  const STEP = 0.25;
+  const free = (x: number, z: number): boolean => fits(MAP.solids, x, 0, z, BODY.standHeight);
+
+  /** Seconds to run from a spawn to every free floor position, by the shortest way around walls. */
+  function times(from: { x: number; z: number }): Map<string, { x: number; z: number; t: number }> {
+    const key = (i: number, j: number): string => `${i},${j}`;
+    const done = new Map<string, { x: number; z: number; t: number }>();
+    const buckets: [number, number][][] = [[[Math.round(from.x / STEP), Math.round(from.z / STEP)]]];
+    const moves: [number, number][] = [];
+    for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) if (Math.abs(i) + Math.abs(j) > 0) moves.push([i, j]);
+    const cost = new Map<string, number>([[key(...buckets[0]![0]!), 0]]);
+    for (let b = 0; b < buckets.length; b++) {
+      for (const [i, j] of buckets[b] ?? []) {
+        const k = key(i, j);
+        const t = cost.get(k)!;
+        if (done.has(k)) continue;
+        done.set(k, { x: i * STEP, z: j * STEP, t });
+        for (const [di, dj] of moves) {
+          const [ni, nj] = [i + di, j + dj];
+          const next = key(ni, nj);
+          const nt = t + (Math.hypot(di, dj) * STEP) / MOVE.runSpeed;
+          if (done.has(next) || nt >= (cost.get(next) ?? Infinity)) continue;
+          if (!free(ni * STEP, nj * STEP) || !free((i + di / 2) * STEP, (j + dj / 2) * STEP)) continue;
+          cost.set(next, nt);
+          (buckets[Math.floor(nt * 100)] ??= []).push([ni, nj]);
+        }
+      }
+    }
+    return done;
+  }
+
+  it('gives both players the same way to every crossing, and first sight after 3 to 5 s', () => {
+    const [a, b] = MAP.spawns.map(times) as [ReturnType<typeof times>, ReturnType<typeof times>];
+    const at = (m: typeof a, x: number, z: number): number => m.get(`${x / STEP},${z / STEP}`)!.t;
+    for (const [x, z] of [[-5.75, 3], [5.75, 3], [-5.75, -3], [5.75, -3], [0, 1.75], [0, -1.75], [-8.75, 9], [8.75, -9]] as const) {
+      expect(Math.abs(at(a, x, z) - at(b, -x, -z)), `${x}, ${z}`).toBeLessThan(0.1);
+    }
+
+    // The earliest moment at which two players running flat out can see each other.
+    const all = [...[...a.values()].map((p) => ({ ...p, side: 0 })), ...[...b.values()].map((p) => ({ ...p, side: 1 }))].sort((p, q) => p.t - q.t);
+    const seen: (typeof all)[] = [[], []];
+    const walls = MAP.solids.filter((s) => s.min[1] < EYE && s.max[1] > EYE);
+    // Neighbouring lines are mostly blocked by the same wall, so that one is tried first.
+    let last = walls[0]!;
+    type Spot = { x: number; z: number };
+    const blocks = (w: typeof last, p: Spot, q: Spot): boolean => raycast([w], [p.x, EYE, p.z], [q.x - p.x, 0, q.z - p.z]) < 1;
+    const sees = (p: Spot, q: Spot): boolean => {
+      if (blocks(last, p, q)) return false;
+      const wall = walls.find((w) => blocks(w, p, q));
+      if (wall) last = wall;
+      return !wall;
+    };
+    const first = all.find((p) => {
+      seen[p.side]!.push(p);
+      return seen[1 - p.side]!.some((q) => sees(p, q));
+    })!;
+    console.log(`first sight after ${first.t.toFixed(2)} s; spawn to the middle ${at(a, 0, 1.75).toFixed(1)} s`);
+    expect(first.t).toBeGreaterThanOrEqual(3);
+    expect(first.t).toBeLessThan(5);
+  });
+
+  it('no chain of jumps leads onto a wall or out of the map', () => {
+    // From every place a player can stand, run and jump in 8 directions at full speed, using the real movement code.
+    const CELL = 0.5;
+    const seen = new Map<string, { x: number; y: number; z: number }>();
+    const queue: { x: number; y: number; z: number }[] = [];
+    const visit = (p: { x: number; y: number; z: number }): void => {
+      const key = [Math.round(p.x / CELL), Math.round(p.y * 20), Math.round(p.z / CELL)].join();
+      if (seen.has(key)) return;
+      const place = { x: p.x, y: p.y, z: p.z };
+      seen.set(key, place);
+      queue.push(place);
+    };
+    for (const s of MAP.spawns) visit(s);
+    for (let from = queue.pop(); from; from = queue.pop()) {
+      for (let d = 0; d < 8; d++) {
+        const yaw = packYaw((d * Math.PI) / 4);
+        const [vx, vz] = [-Math.sin((d * Math.PI) / 4) * 6.1, -Math.cos((d * Math.PI) / 4) * 6.1];
+        for (const jump of [0, BTN.jump]) {
+          const s = { ...spawnState({ ...from, yaw: 0 }), ...from, vx, vz };
+          for (let i = 0; i < (jump ? 60 : 6); i++) {
+            stepMovement(MAP, s, BTN.forward | (i === 0 ? jump : 0), yaw, 6.1);
+            if (s.grounded && i > 0) break;
+          }
+          if (s.grounded) visit(s);
+        }
+      }
+    }
+    const places = [...seen.values()];
+    const heights = [...new Set(places.map((p) => p.y.toFixed(2)))].map(Number).sort((p, q) => p - q);
+    console.log(`${places.length} reachable places; highest ${heights.at(-1)} m`);
+    expect(places.length).toBeGreaterThan(1500);
+    for (const p of places) {
+      expect(Math.abs(p.x)).toBeLessThan(18);
+      expect(Math.abs(p.z)).toBeLessThan(12);
+      expect(fits(MAP.solids, p.x, p.y, p.z, BODY.standHeight)).toBe(true);
+    }
+    // Crates may be climbed. Walls reach the ceiling, so nothing higher than a crate can be stood on.
+    const crate = Math.max(...MAP.solids.filter((s) => s.mat === 'cover').map((s) => s.max[1]));
+    expect(heights.at(-1)!).toBeLessThanOrEqual(crate + 0.01);
+  }, 30_000);
+});

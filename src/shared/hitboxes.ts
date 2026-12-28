@@ -1,0 +1,110 @@
+import { BODY } from './config.ts';
+import { lerp } from './math.ts';
+import type { Vec3 } from './map.ts';
+
+export const PARTS = ['head', 'chest', 'stomach', 'legs'] as const;
+export type Part = (typeof PARTS)[number];
+
+/** What the server needs to know to place a player's hitboxes. */
+export interface Pose {
+  x: number;
+  y: number;
+  z: number;
+  /** Radians. */
+  yaw: number;
+  /** Ticks into the crouch, fractions allowed. */
+  crouch: number;
+}
+
+/** A line with a radius. The head uses the same point twice, which makes a sphere. */
+export interface Capsule {
+  part: Part;
+  a: Vec3;
+  b: Vec3;
+  r: number;
+}
+
+/** [part, radius, standing a, standing b, crouched a, crouched b]. Points are right, up, forward in metres. */
+type Bone = readonly [Part, number, Vec3, Vec3, Vec3, Vec3];
+const mirrored = (b: Bone): Bone[] => {
+  const flip = (v: Vec3): Vec3 => [-v[0], v[1], v[2]];
+  return [b, [b[0], b[1], flip(b[2]), flip(b[3]), flip(b[4]), flip(b[5])]];
+};
+
+const BONES: readonly Bone[] = [
+  ['head', 0.12, [0, 1.68, 0.04], [0, 1.68, 0.04], [0, 1.22, 0.1], [0, 1.22, 0.1]],
+  ['chest', 0.06, [0, 1.48, 0], [0, 1.56, 0.02], [0, 1.03, 0.05], [0, 1.1, 0.08]],
+  ['chest', 0.16, [-0.09, 1.35, 0], [0.09, 1.35, 0], [-0.09, 0.91, 0.02], [0.09, 0.91, 0.02]],
+  ['stomach', 0.15, [-0.06, 1.08, 0], [0.06, 1.08, 0], [-0.06, 0.65, -0.06], [0.06, 0.65, -0.06]],
+  // Arms count as chest. They hold a weapon in front of the body.
+  ['chest', 0.055, [0.24, 1.42, 0], [0.28, 1.17, 0.1], [0.24, 0.98, 0.02], [0.28, 0.75, 0.14]],
+  ['chest', 0.045, [0.28, 1.17, 0.1], [0.08, 1.28, 0.3], [0.28, 0.75, 0.14], [0.08, 0.86, 0.32]],
+  ['chest', 0.055, [-0.24, 1.42, 0], [-0.22, 1.18, 0.18], [-0.24, 0.98, 0.02], [-0.22, 0.76, 0.2]],
+  ['chest', 0.045, [-0.22, 1.18, 0.18], [0, 1.31, 0.42], [-0.22, 0.76, 0.2], [0, 0.89, 0.42]],
+  ...mirrored(['legs', 0.085, [0.1, 0.92, 0], [0.12, 0.5, 0.03], [0.1, 0.52, -0.06], [0.16, 0.42, 0.3]]),
+  ...mirrored(['legs', 0.06, [0.12, 0.5, 0.03], [0.13, 0.07, -0.02], [0.16, 0.42, 0.3], [0.15, 0.07, 0.04]]),
+];
+
+/** Capsules in local space (right, up, forward) for one stance. */
+export function localHitboxes(crouch: number): Capsule[] {
+  const t = crouch / BODY.crouchTicks;
+  const mix = (s: Vec3, c: Vec3): Vec3 => [lerp(s[0], c[0], t), lerp(s[1], c[1], t), lerp(s[2], c[2], t)];
+  return BONES.map(([part, r, sa, sb, ca, cb]) => ({ part, r, a: mix(sa, ca), b: mix(sb, cb) }));
+}
+
+export function hitboxes(p: Pose): Capsule[] {
+  const sin = Math.sin(p.yaw);
+  const cos = Math.cos(p.yaw);
+  const place = ([right, up, fwd]: Vec3): Vec3 => [p.x + cos * right - sin * fwd, p.y + up, p.z - sin * right - cos * fwd];
+  return localHitboxes(p.crouch).map((c) => ({ ...c, a: place(c.a), b: place(c.b) }));
+}
+
+/** Distance along a unit ray to a sphere, or Infinity. A ray that starts inside hits at once: players can overlap. */
+function raySphere(o: Vec3, d: Vec3, c: Vec3, r: number): number {
+  const [x, y, z] = [o[0] - c[0], o[1] - c[1], o[2] - c[2]];
+  const outside = x * x + y * y + z * z - r * r;
+  if (outside <= 0) return 0;
+  const b = x * d[0] + y * d[1] + z * d[2];
+  const h = b * b - outside;
+  if (h < 0) return Infinity;
+  const t = -b - Math.sqrt(h);
+  return t >= 0 ? t : Infinity;
+}
+
+/** Distance along a unit ray to a capsule, or Infinity. 0 when it starts inside. */
+export function rayCapsule(o: Vec3, d: Vec3, c: Capsule): number {
+  const { a, b, r } = c;
+  const [bx, by, bz] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const bb = bx * bx + by * by + bz * bz;
+  if (bb < 1e-12) return raySphere(o, d, a, r);
+  const [ox, oy, oz] = [o[0] - a[0], o[1] - a[1], o[2] - a[2]];
+  const bd = bx * d[0] + by * d[1] + bz * d[2];
+  const bo = bx * ox + by * oy + bz * oz;
+  const od = ox * d[0] + oy * d[1] + oz * d[2];
+  const oo = ox * ox + oy * oy + oz * oz;
+  if (bo > 0 && bo < bb && oo - (bo * bo) / bb <= r * r) return 0;
+  const qa = bb - bd * bd;
+  const qb = bb * od - bo * bd;
+  const qc = bb * oo - bo * bo - r * r * bb;
+  const h = qb * qb - qa * qc;
+  if (qa > 1e-9 && h >= 0) {
+    const t = (-qb - Math.sqrt(h)) / qa;
+    const along = bo + t * bd;
+    if (t >= 0 && along > 0 && along < bb) return t;
+  }
+  return Math.min(raySphere(o, d, a, r), raySphere(o, d, b, r));
+}
+
+/** The first body part a unit ray meets within range. */
+export function hitPlayer(o: Vec3, d: Vec3, pose: Pose, range: number): { part: Part; dist: number } | null {
+  // Quick reject: nothing sticks out further than 0.6 m sideways from the player's axis.
+  const [dx, dz] = [pose.x - o[0], pose.z - o[2]];
+  const flat = Math.hypot(d[0], d[2]);
+  if (flat > 1e-6 && Math.abs(dx * d[2] - dz * d[0]) / flat > 0.6) return null;
+  let best: { part: Part; dist: number } | null = null;
+  for (const c of hitboxes(pose)) {
+    const dist = rayCapsule(o, d, c);
+    if (dist < (best?.dist ?? range)) best = { part: c.part, dist };
+  }
+  return best;
+}
