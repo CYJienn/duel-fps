@@ -112,6 +112,12 @@ export async function accept(page: Page, link: string, name: string, open = true
   await expect(page.getByText('Ready up')).toBeVisible({ timeout: JOIN_MS });
 }
 
+/** Clicks Ready and skips the guide that follows the first time. */
+export async function ready(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Ready', exact: true }).click();
+  await page.getByRole('button', { name: 'Skip' }).click();
+}
+
 /** Two players in a running match with the mouse captured. */
 export async function duel(browser: Browser, proxy: Proxy): Promise<{ a: Page; b: Page; link: string; errors: string[] }> {
   const errors: string[] = [];
@@ -119,8 +125,8 @@ export async function duel(browser: Browser, proxy: Proxy): Promise<{ a: Page; b
   const [a, b] = [pa.page, pb.page];
   const link = await create(a, proxy, 'Ann');
   await accept(b, link, 'Ben');
-  await a.getByRole('button', { name: 'Ready', exact: true }).click();
-  await b.getByRole('button', { name: 'Ready', exact: true }).click();
+  await ready(a);
+  await ready(b);
   for (const p of [a, b]) {
     await p.getByRole('button', { name: 'Play' }).click();
     await expect.poll(async () => (await look(p)).locked).toBe(true);

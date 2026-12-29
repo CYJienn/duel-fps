@@ -1,0 +1,180 @@
+import { TICK_RATE } from '../../src/shared/config.ts';
+import type { Vec3 } from '../../src/shared/map.ts';
+import { newMatch } from '../../src/shared/match.ts';
+import { packPitch, packYaw } from '../../src/shared/math.ts';
+import { BTN, eyeHeight } from '../../src/shared/movement.ts';
+import { findPath } from '../../src/shared/nav.ts';
+import type { Command } from '../../src/shared/protocol.ts';
+import { recoilOffset } from '../../src/shared/weapons.ts';
+import { Simulation } from '../../src/server/simulation.ts';
+import { DEMO } from '../../src/client/ui/demo.ts';
+
+/*
+ * The match that the demo video shows. The rules, the guns and every hit are the real ones: only the
+ * hands of both players follow a script. It always plays out in the same way.
+ */
+
+const SEED = 20;
+/** Seconds into the last fight at which the opponent steps out. */
+const OUT = 2.6;
+const turn = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
+const RAD = Math.PI / 180;
+
+/** Presses the keys and moves the mouse of one player, as smoothly as a hand would. */
+class Hands {
+  yaw: number;
+  pitch = 0;
+  buttons = 0;
+  /** Walk to this place, wherever the view points. */
+  goal: readonly [number, number] | null = null;
+  /** Look at this point, or along this direction when it is an angle. */
+  look: Vec3 | number;
+  /** How quickly the view follows. */
+  speed = 9;
+  /** Pull the mouse down against the climbing gun: 0 not at all, 1 completely. */
+  pull = 0;
+  private turning = { yaw: 0, pitch: 0 };
+  readonly seat: 0 | 1;
+  private seq = 0;
+
+  constructor(seat: 0 | 1, yaw: number) {
+    this.seat = seat;
+    this.yaw = this.look = yaw;
+  }
+
+  arrived(sim: Simulation, within = 0.35): boolean {
+    const { x, z } = sim.players[this.seat].state;
+    return !this.goal || Math.hypot(this.goal[0] - x, this.goal[1] - z) < within;
+  }
+
+  command(sim: Simulation): Command {
+    const s = sim.players[this.seat].state;
+    let [yaw, pitch] = [this.look as number, 0];
+    if (typeof this.look !== 'number') {
+      const [x, y, z] = [this.look[0] - s.x, this.look[1] - s.y - eyeHeight(s.crouch), this.look[2] - s.z];
+      [yaw, pitch] = [Math.atan2(-x, -z), Math.atan2(y, Math.hypot(x, z))];
+    }
+    const kick = recoilOffset(s);
+    // A spring without any overshoot.
+    const [w, dt] = [this.speed, 1 / TICK_RATE];
+    const follow = (key: 'yaw' | 'pitch', off: number): number => {
+      this.turning[key] += (off * w * w - 2 * w * this.turning[key]) * dt;
+      return this.turning[key] * dt;
+    };
+    this.yaw += follow('yaw', turn(yaw + kick.right * this.pull - this.yaw));
+    this.pitch += follow('pitch', pitch - kick.up * this.pull - this.pitch);
+
+    let b = this.buttons;
+    if (this.goal && !this.arrived(sim, 0.15)) {
+      const way = turn(Math.atan2(s.x - this.goal[0], s.z - this.goal[1]) - this.yaw);
+      if (Math.cos(way) > 0.38) b |= BTN.forward;
+      if (Math.cos(way) < -0.38) b |= BTN.back;
+      if (Math.sin(way) > 0.38) b |= BTN.left;
+      if (Math.sin(way) < -0.38) b |= BTN.right;
+    }
+    return { seq: ++this.seq, buttons: b, yaw: packYaw(this.yaw), pitch: packPitch(this.pitch), viewTime: sim.tick * 256 };
+  }
+}
+
+export interface Take {
+  sim: Simulation;
+  seed: number;
+  /** What our player pressed in the last tick, for drawing. */
+  last: Command | null;
+  seconds: number;
+  step(): void;
+}
+
+export function demo(): Take {
+  // Round 11 at 6 to 4: whoever wins this one wins the match if it is us.
+  const sim = new Simulation(SEED, { tick: 0, match: { ...newMatch(0), round: 11, score: [6, 4] }, players: null });
+  const me = new Hands(0, -90 * RAD);
+  const them = new Hands(1, 90 * RAD);
+  const tick = (commands: [Command, Command]): void => {
+    commands.forEach((c, i) => sim.players[i as 0 | 1].queue.push([c]));
+    sim.step();
+  };
+  while (sim.match.phase === 'freeze') tick([me.command(sim), them.command(sim)]);
+  sim.players[0].events = [];
+
+  const starts = DEMO.map((_, i) => DEMO.slice(0, i).reduce((sum, s) => sum + s.seconds, 0));
+  const at = Object.fromEntries(DEMO.map((s, i) => [s.id, starts[i]!]));
+  const way: (readonly [number, number])[] = [[-16.2, -8.6], [-13.4, -10.1], [-7.4, -9.9], [-5.6, -8.4]];
+  const wall: Vec3 = [-2.6, 1.55, -3.3];
+  const corner: Vec3 = [-1.5, 1.45, -4.3];
+  /** Behind the pillar, out of our sight. */
+  const hidden: Vec3 = [1.4, 0, -4.1];
+  const theirWay = findPath([16.5, 0, 0], hidden)!.map(([x, , z]) => [x, z] as const);
+  let step = 0;
+  let t = 0;
+  /** Between two moments of the current scene. */
+  const during = (scene: string, from: number, to: number): boolean => t >= at[scene]! + from && t < at[scene]! + to;
+  const after = (scene: string, from = 0): boolean => t >= at[scene]! + from;
+
+  const direct = (): void => {
+    const s = sim.players[0].state;
+    const foe = sim.players[1].state;
+    me.buttons = 0;
+    if (!after('spray')) {
+      if (me.arrived(sim, 1.1) && step < way.length) me.goal = way[step++]!;
+      const [x, z] = me.goal!;
+      // The eyes lead the way: a little past the next corner.
+      const next = way[step] ?? [wall[0], wall[2]];
+      const near = Math.max(0, 1 - Math.hypot(x - s.x, z - s.z) / 3.5);
+      me.look = [x + (next[0] - x) * near, 1.55, z + (next[1] - z) * near];
+      me.speed = 6;
+      if (during('move', 2.35, 2.45)) me.buttons |= BTN.jump;
+      if (during('move', 3.2, 5)) me.buttons |= BTN.walk;
+    } else if (!after('reload')) {
+      me.goal = null;
+      me.look = wall;
+      me.speed = 7;
+      me.pull = during('spray', 0.9, 2.2) ? 0.35 : 1;
+      if (during('spray', 0.75, 1.95) || during('spray', 2.75, 2.98) || during('spray', 3.45, 3.68)) me.buttons |= BTN.fire;
+    } else if (!after('aim')) {
+      me.pull = 0;
+      me.goal = during('reload', 0.1, 2.6) ? [-6.3, -7.6] : [-5.7, -8.3];
+      me.look = during('reload', 2.9, 4.4) ? wall : [-1.5, 1.45, -4.2];
+      me.speed = 5;
+      if (during('reload', 0.15, 0.25)) me.buttons |= BTN.reload;
+      if (during('reload', 2.75, 2.85)) me.buttons |= BTN.slot2;
+      if (during('reload', 3.5, 3.55) || during('reload', 3.85, 3.9)) me.buttons |= BTN.fire;
+      if (during('reload', 4.35, 4.45)) me.buttons |= BTN.slot1;
+    } else {
+      const seen = foe.hp > 0 && foe.x < -0.7;
+      me.goal = after('aim', 2.9) ? null : [-4.9, -7.5];
+      me.look = seen ? [foe.x, foe.y + (after('aim', 4) ? 1.68 : 1.25), foe.z] : foe.hp > 0 ? corner : [foe.x, 0.7, foe.z];
+      me.speed = seen ? 11 : 6;
+      me.pull = 1;
+      if (!after('aim', 2.9)) me.buttons |= BTN.walk;
+      if (after('aim', 3.7) && foe.hp > 0) me.buttons |= BTN.crouch;
+      if (seen && (during('aim', 3.45, 3.62) || (after('aim', 4.65) && foe.hp > 0))) me.buttons |= BTN.fire;
+    }
+    // The opponent waits behind the corner, steps out, shoots and steps back and forth.
+    them.buttons = 0;
+    them.speed = 8;
+    if (!after('aim', OUT)) {
+      if (theirWay.length > 1 && them.arrived(sim)) theirWay.shift();
+      them.goal = theirWay[0]!;
+      them.look = [them.goal[0], 1.6, them.goal[1]];
+      if (after('aim', OUT - 1)) them.look = [s.x, 1.7, s.z];
+    } else {
+      them.goal = !after('aim', OUT + 0.95) ? [-2.8, -5] : [-2.2, -4.8];
+      them.look = [s.x, s.y + (after('aim', 3.55) ? 0.75 : 2.1), s.z];
+    }
+    if (during('aim', 3.2, 3.5) || during('aim', 4.2, 4.4)) them.buttons |= BTN.fire;
+  };
+
+  const take: Take = {
+    sim, seed: SEED, last: null, seconds: 0,
+    step: () => {
+      direct();
+      take.last = me.command(sim);
+      // The match ends after its last result. The picture stays.
+      if (sim.change !== 'over') tick([take.last, them.command(sim)]);
+      t += 1 / TICK_RATE;
+      take.seconds = t;
+    },
+  };
+  return take;
+}

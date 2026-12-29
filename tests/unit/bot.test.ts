@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Bot } from '../../src/server/bot/bot.ts';
-import { clearView, findPath, reachable, walkable } from '../../src/server/bot/nav.ts';
+import { clearView, findPath, reachable, walkable } from '../../src/shared/nav.ts';
 import { Simulation } from '../../src/server/simulation.ts';
 import { BODY, BOT, BOT_LEVELS, TICK_RATE } from '../../src/shared/config.ts';
 import { MAP, type Vec3 } from '../../src/shared/map.ts';

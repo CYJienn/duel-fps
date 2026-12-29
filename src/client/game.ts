@@ -23,7 +23,8 @@ export interface GameFeedback {
   fired(shot: Shot): void;
   /** Our own body after each new 1/60 s step, never for steps that are only replayed. */
   stepped(me: PlayerState): void;
-  event(e: GameEvent): void;
+  /** hit is the body that a hit belongs to, when it is not simply the opponent's. */
+  event(e: GameEvent, hit?: OpponentView): void;
   /** We are back at a spawn, at the start of a round. */
   spawned(): void;
 }
@@ -50,7 +51,7 @@ export class Game {
   viewTick = 0;
 
   readonly stats = {
-    pings: [] as number[], gaps: [] as number[], queueDepth: 0, frames: 0, stalledTicks: 0,
+    pings: [] as number[], gaps: [] as number[], queueDepth: 0, stalledTicks: 0,
     loop: null as { p50: number; p95: number; max: number; rewindMs: number } | null,
     /** Distance between where we drew each of our bullets and where the server put it. */
     shotErrors: [] as number[],
@@ -273,7 +274,6 @@ export class Game {
 
   /** Returns the camera position, or null when there is nothing to show yet. */
   frame(now: number, frameMs: number): { x: number; y: number; z: number } | null {
-    this.stats.frames++;
     if (!this.playing) return null;
     // A connection can die without closing. During play the server is never silent this long.
     if (this.lastSnapshotAt > 0 && now - this.lastSnapshotAt > 5000) {

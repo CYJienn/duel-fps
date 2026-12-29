@@ -13,6 +13,7 @@ export class World {
   private readonly aim = newKeyLight();
   private readonly now = newKeyLight();
   private placed = false;
+  private covered = 0;
 
   constructor() {
     this.scene.background = new THREE.Color(0x050607);
@@ -23,7 +24,7 @@ export class World {
     key.shadow.bias = -0.0008;
     key.shadow.radius = 3;
     key.shadow.intensity = LIGHT.shadowStrength;
-    Object.assign(key.shadow.camera, { left: -1.9, right: 1.9, top: 1.9, bottom: -1.9, near: 0.1, far: 9 });
+    this.cover(1.9);
     this.scene.add(key, key.target);
   }
 
@@ -68,9 +69,44 @@ export class World {
     this.probes = await captureProbes(gl, this.scene, lamps);
   }
 
+  /** The shadow picture covers this many metres to each side. */
+  private cover(m: number): void {
+    if (this.covered === m) return;
+    this.covered = m;
+    const { shadow } = this.key;
+    Object.assign(shadow.camera, { left: -m, right: m, top: m, bottom: -m, near: 0.1, far: m < 5 ? 9 : 4 * m });
+    shadow.camera.updateProjectionMatrix();
+    // One dot of a larger picture is wider, so a surface needs more distance from its own shadow.
+    shadow.normalBias = m < 5 ? 0.012 : 0.05;
+    this.placed = false;
+  }
+
+  /** One light for a whole group: from above, as bright as the lamps are where they stand. */
+  lightAll(group: readonly { x: number; y: number; z: number; alive: boolean }[], seconds: number): void {
+    const { key, now, aim } = this;
+    this.cover(LIGHT.groupM);
+    const colour = new THREE.Color(0, 0, 0);
+    let n = 0;
+    for (const p of group) {
+      if (!p.alive) continue;
+      colour.add(lampLight(p.x, p.y + 1.3, p.z, aim).colour);
+      n++;
+    }
+    if (n > 0) now.colour.lerp(colour.multiplyScalar(1 / n), this.placed ? 1 - Math.exp(-seconds / 0.5) : 1);
+    this.placed = true;
+    // It hangs over the middle of the map and never moves, or every shadow would crawl.
+    key.target.position.set(0, 0, 0);
+    key.position.set(0.3, 1, 0.2).normalize().multiplyScalar(LIGHT.groupM * 1.6);
+    key.color.copy(now.colour);
+    key.intensity = 1;
+    key.updateMatrixWorld();
+    key.target.updateMatrixWorld();
+  }
+
   /** Points the player light at the opponent from the nearest lamps. */
   light(at: { x: number; y: number; z: number } | null, seconds: number): void {
     const { key } = this;
+    this.cover(1.9);
     if (!at) {
       key.intensity = 0;
       this.placed = false;

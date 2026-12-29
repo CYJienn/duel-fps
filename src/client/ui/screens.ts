@@ -1,8 +1,12 @@
 import { MATCH, type BotLevel } from '../../shared/config.ts';
 import type { Game, Link } from '../game.ts';
+import type { Keys } from '../input/keys.ts';
+import { accuracy, type Practice } from '../practice/practice.ts';
 import { creditsList } from './credits.ts';
+import { keysLine } from './keysControl.ts';
 import { byId, h } from './dom.ts';
-import { botControl, loadBotLevel, loadName, saveName } from './settings.ts';
+import { guideParts } from './guide.ts';
+import { botControl, loadBotLevel, loadName, practiceControls, saveName, type PracticeChoice } from './settings.ts';
 
 const screen = byId<HTMLElement>('screen');
 
@@ -29,7 +33,14 @@ function nameField(): { row: HTMLElement; read: () => string } {
 /** Without a level the battle is for a friend. */
 export type Create = (name: string, bot: BotLevel | null) => Promise<string | null>;
 
-export function home(create: Create, settings: () => void): void {
+/** The other pages that the start page leads to. */
+export interface Ways {
+  practice: () => void;
+  guide: () => void;
+  settings: () => void;
+}
+
+export function home(create: Create, ways: Ways): void {
   const name = nameField();
   const error = h('p', { cls: 'bad' });
   let level = loadBotLevel();
@@ -52,8 +63,30 @@ export function home(create: Create, settings: () => void): void {
     h('div', { cls: 'alone' }, botControl(level, (l) => (level = l)),
       h('div', { cls: 'row' }, start('Play against the bot', 'grow', () => level))),
     error,
-    h('p', { cls: 'keys links' }, h('button', { cls: 'link', onclick: settings }, 'Settings'),
-      h('button', { cls: 'link', onclick: () => credits(() => home(create, settings)) }, 'Credits')));
+    h('div', { cls: 'row alone' }, h('button', { cls: 'grow', onclick: ways.practice }, 'Practice'),
+      h('button', { cls: 'grow', onclick: ways.guide }, 'How to play')),
+    h('p', { cls: 'keys links' }, h('button', { cls: 'link', onclick: ways.settings }, 'Settings'),
+      h('button', { cls: 'link', onclick: () => credits(() => home(create, ways)) }, 'Credits')));
+}
+
+function showGuide(keys: Keys, onEnd: (() => void) | null, ...foot: HTMLElement[]): void {
+  show('solid', h('h2', {}, 'How to play'), ...guideParts(keys, onEnd), h('div', { cls: 'row foot' }, ...foot));
+  screen.firstElementChild!.classList.add('guide');
+}
+
+/** On the start page. */
+export const guide = (keys: Keys, back: () => void, practice: () => void): void =>
+  showGuide(keys, null, h('button', { onclick: practice }, 'Try it in practice'), h('button', { cls: 'primary', onclick: back }, 'Back'));
+
+/** The same before a duel. done is called when the video has ended or the player skips it. */
+export const briefing = (keys: Keys, done: () => void): void =>
+  showGuide(keys, done, h('p', { id: 'briefing' }), h('button', { cls: 'primary', onclick: done }, 'Skip'));
+
+/** Says what the opponent is doing meanwhile. */
+export function briefingNews(game: Game): void {
+  const line = document.getElementById('briefing');
+  const them = game.room?.players[1 - game.seat];
+  if (line) line.textContent = `${!them ? 'Your opponent left.' : them.ready ? `${them.name} is ready.` : ''} After this you are ready as well.`.trim();
 }
 
 const credits = (back: () => void): void =>
@@ -69,7 +102,7 @@ export function invite(join: (name: string) => void): void {
 }
 
 const NOTICES: Partial<Record<Link | 'offline' | 'files', [string, string]>> = {
-  files: ['The map could not be loaded', 'Check your connection and reload the page. Your seat is held for 30 seconds.'],
+  files: ['The map could not be loaded', 'Check your connection and reload the page.'],
   full: ['Room full', 'Two players are already in this duel. Ask your friend for a new link, or create your own battle.'],
   expired: ['This battle is over', 'The link is not valid any more. Rooms close after an hour without use.'],
   version: ['The game was updated', 'Reload the page to get the new version.'],
@@ -111,7 +144,7 @@ export function showLoading(now: number): void {
 }
 export const loading = (): void => show('solid', h('h2', { cls: 'loading' }, percent()));
 
-export function lobby(game: Game, leave: () => void, settings: () => void, mapReady: boolean): void {
+export function lobby(game: Game, ready: () => void, leave: () => void, settings: () => void, mapReady: boolean): void {
   const room = game.room!;
   const me = room.players[game.seat]!;
   const alone = room.players.some((p) => p === null);
@@ -130,7 +163,7 @@ export function lobby(game: Game, leave: () => void, settings: () => void, mapRe
   const field = h('input', { id: 'link', type: 'text', readOnly: true, value: link });
 
   let title = alone ? 'Waiting for your opponent' : bot ? `You against ${room.players[1 - game.seat]!.name}` : 'Ready up';
-  let text = alone ? 'Send this link to one friend.' : `First to ${MATCH.roundsToWin} rounds. The duel starts when both players are ready.`;
+  let text = alone ? 'Send this link to one friend.' : `First to ${MATCH.roundsToWin} rounds. The duel starts when both players are ready. Before your first one you see a short guide.`;
   if (bot) text = `First to ${MATCH.roundsToWin} rounds. You can change the level between matches.`;
   if (room.phase === 'ended' && room.end) {
     const { winner, reason } = room.end;
@@ -148,7 +181,7 @@ export function lobby(game: Game, leave: () => void, settings: () => void, mapRe
     !bot && h('ul', { cls: 'players' }, playerRow(game, 0), playerRow(game, 1)),
     bot && botControl(bot, (l) => game.setBot(l)),
     h('div', { cls: 'row' },
-      h('button', { cls: mapReady ? 'primary grow' : 'primary grow loading', id: 'ready', disabled: !mapReady, onclick: () => game.ready(!me.ready) },
+      h('button', { cls: mapReady ? 'primary grow' : 'primary grow loading', id: 'ready', disabled: !mapReady, onclick: ready },
         !mapReady ? percent() : bot ? (room.phase === 'ended' ? 'Play again' : 'Start') : readyLabel(room.phase === 'ended' && !alone, me.ready)),
       alone && copy,
       h('button', { onclick: leave }, 'Leave')),
@@ -156,14 +189,56 @@ export function lobby(game: Game, leave: () => void, settings: () => void, mapRe
   if (choosing) screen.querySelector<HTMLInputElement>('input[name=bot]:checked')?.focus();
 }
 
-export function clickToPlay(play: () => void, leave: () => void, settings: HTMLElement[], hints: (string | null)[]): void {
+const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+export interface PracticeView {
+  choice: PracticeChoice;
+  /** The best score with these bots, and whether this round has set it. */
+  best: number;
+  isBest: boolean;
+  mapReady: boolean;
+  start: () => void;
+  resume: () => void;
+  again: () => void;
+  leave: () => void;
+  settings: HTMLElement[];
+  hints: (string | null)[];
+  keys: Keys;
+}
+
+/** Before, between and during rounds: what to shoot at, the result, and every setting. */
+export function practice({ phase, score, left }: Practice, v: PracticeView): void {
+  const { points, kills, heads } = score;
+  const result = `${plural(points, 'point')}. ${plural(kills, 'kill')}, ${heads} with a headshot. ${accuracy(score)}% of your shots hit.`;
+  const paused = phase === 'playing';
+  const button = (text: string, onclick: () => void, cls = ''): HTMLElement => h('button', { cls, onclick }, text);
+  const title = paused ? 'Practice paused' : phase === 'over' ? `${points} points` : 'Practice';
+  const about = paused ? `${result}${left === null ? '' : ' The clock has stopped.'}`
+    : phase === 'over' ? `${result} ${v.isBest ? 'This is your best score with these bots.' : `Your best with these bots is ${v.best}.`}`
+      : 'Bots that never shoot back. Change the sensitivity and the keys here until they feel right: every duel uses them too.';
+  show('dim', h('h2', {}, title), h('p', {}, about),
+    ...(paused ? [] : practiceControls(v.choice)),
+    paused
+      ? h('div', { cls: 'row' }, button('Continue', v.resume, 'primary grow'), button('New round', v.again), button('Leave practice', v.leave))
+      : h('div', { cls: 'row' }, h('button', { cls: v.mapReady ? 'primary grow' : 'primary grow loading', disabled: !v.mapReady, onclick: v.start },
+        !v.mapReady ? percent() : phase === 'over' ? 'Practise again' : 'Start'), button('Main menu', v.leave)),
+    h('div', { cls: 'settings' }, ...v.settings),
+    ...v.hints.map((t) => t !== null && h('p', { cls: 'keys bad' }, t)),
+    keysLine(v.keys),
+    h('p', { cls: 'keys' }, 'Esc stops the clock and opens this page again.'));
+  screen.onclick = (e) => {
+    if (e.target === screen && paused) v.resume();
+  };
+}
+
+export function clickToPlay(play: () => void, leave: () => void, settings: HTMLElement[], hints: (string | null)[], keys: Keys): void {
   show('dim', h('h2', {}, 'Click to play'),
     h('p', {}, 'The mouse is captured until you press Esc.'),
     h('div', { cls: 'row' }, h('button', { cls: 'primary grow', id: 'play', onclick: play }, 'Play'),
       h('button', { onclick: leave }, 'Leave duel')),
     h('div', { cls: 'settings' }, ...settings),
     ...hints.map((t) => t !== null && h('p', { cls: 'keys bad' }, t)),
-    h('p', { cls: 'keys' }, 'WASD move · Shift walk · C crouch · Space jump · Left click fire · R reload · 1 rifle · 2 pistol'),
+    keysLine(keys),
     h('p', { cls: 'keys' }, 'F3 network details and bullet cone · F4 graphics level'));
   // A click beside the panel, on the game itself, plays as well.
   screen.onclick = (e) => {

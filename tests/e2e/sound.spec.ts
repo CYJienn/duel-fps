@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { accept, create, duel, look, newPlayer, openProxy, originOf, test, walk } from './helpers.ts';
+import { accept, create, duel, look, newPlayer, openProxy, originOf, ready, test, walk } from './helpers.ts';
 
 /** Notes every noise of the opponent, and how far it was from the opponent on screen. */
 const record = (page: Page): Promise<void> => page.evaluate(() => {
@@ -151,10 +151,10 @@ test('settings are kept, and the start of the match closes them', async ({ brows
   await accept(b, link, 'Ben');
   // Ben arriving does not close Ann's settings.
   await expect(a.getByRole('heading', { name: 'Settings' })).toBeVisible();
-  await a.getByRole('button', { name: 'Back' }).click();
-  await a.getByRole('button', { name: 'Ready', exact: true }).click();
+  await a.getByRole('button', { name: 'Back', exact: true }).click();
+  await ready(a);
   await a.getByRole('button', { name: 'Settings' }).click();
-  await b.getByRole('button', { name: 'Ready', exact: true }).click();
+  await ready(b);
   await expect(a.getByRole('heading', { name: 'Click to play' })).toBeVisible({ timeout: 10_000 });
   await a.screenshot({ path: 'test-results/click-to-play.png' });
   // The countdown is running, so the button must be in view without scrolling, even in a small window.

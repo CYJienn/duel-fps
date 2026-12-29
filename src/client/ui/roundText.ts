@@ -15,12 +15,16 @@ export interface RoundView {
 
 const seconds = (ticks: number): number => Math.max(0, Math.ceil(ticks / TICK_RATE));
 
+export const minutes = (ticks: number): string => {
+  const s = seconds(ticks);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
 /** The round clock. It stands still before the start and after the end. */
 export function clockText(v: RoundView, frozenTicks: number): string {
   const reason = v.round.result?.reason;
   const stopped = reason === 'time' || reason === 'equal' ? 0 : frozenTicks;
-  const s = seconds(v.phase === 'freeze' ? v.round.liveTicks : v.phase === 'live' ? v.ticksLeft : stopped);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  return minutes(v.phase === 'freeze' ? v.round.liveTicks : v.phase === 'live' ? v.ticksLeft : stopped);
 }
 
 function resultDetail({ round, seat, opponent }: RoundView): string {

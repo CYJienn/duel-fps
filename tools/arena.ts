@@ -2,7 +2,7 @@
 //   node tools/arena.ts [rounds for each pair]   bots play whole matches against each other
 //   node tools/arena.ts range [tries]            one bot meets a player who does not shoot back
 import { Bot } from '../src/server/bot/bot.ts';
-import { clearView, reachable, walkable } from '../src/server/bot/nav.ts';
+import { clearView, reachable, walkable } from '../src/shared/nav.ts';
 import { Simulation } from '../src/server/simulation.ts';
 import { BOT_LEVELS, TICK_RATE, type BotLevel } from '../src/shared/config.ts';
 import { MAP } from '../src/shared/map.ts';

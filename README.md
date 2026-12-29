@@ -1,6 +1,6 @@
 # Duel FPS
 
-A 1v1 tactical shooter that runs in the browser. Send a link to a friend and duel online, or play alone against a bot with four levels: easy, medium, hard and expert. No account, no install.
+A 1v1 tactical shooter that runs in the browser. Send a link to a friend and duel online, or play alone against a bot with four levels: easy, medium, hard and expert. A practice mode with standing and moving bots helps you find your sensitivity. No account, no install.
 
 **Play it now: https://duel-fps.duel-fps.workers.dev**
 
@@ -20,12 +20,15 @@ CS:GO is only the reference for how movement and shooting *feel*. The map, spray
 
 You need a computer with a keyboard and mouse, and a recent version of Chrome. Phones are not supported. Other browsers are untested.
 
+**New here?** Click **How to play** on the first page: a 22-second demo video, how to win and the keys.
+
 ### Online, with a friend
 
 1. Open https://duel-fps.duel-fps.workers.dev, type your name and click **Create battle**.
 2. Click **Copy link** and send it to one friend.
 3. Your friend opens the link and clicks **Join duel**.
-4. Both click **Ready**, then click **Play**. The mouse is captured until you press **Esc**.
+4. Both click **Ready**. The first time, each of you sees the demo video and the rules. When it has ended, or you click **Skip** at the bottom right, you are ready.
+5. When both are ready, click **Play**. The mouse is captured until you press **Esc**.
 
 If somebody loses the connection, their seat is held for 30 seconds. Refreshing the page brings you back to the same seat. A room closes after an hour without use.
 
@@ -44,6 +47,22 @@ If somebody loses the connection, their seat is held for 30 seconds. Refreshing 
 The rules are the same as against a friend. After a match you can choose another level and click **Play again**. **Esc** does not pause the round, so find a quiet moment.
 
 The bot does not cheat. It presses the same keys as you, with the same guns, recoil and speed. It does not know where you are until it sees or hears you, or until both positions are shown after 45 seconds. Walking silently works against it too.
+
+### Practice
+
+Click **Practice** on the first page. Four bots stand or run in front of you and never shoot. After each kill a new one appears somewhere else.
+
+1. Choose the bots: **Standing**, **Moving** or **Both**.
+2. Choose the time: **60 seconds**, starting with your first shot, or **No limit**.
+3. Click **Start**. Press **Esc** to stop the clock and change the sensitivity or the keys, then **Continue**.
+
+| | Points |
+|---|---|
+| Kill | 100 |
+| The last bullet hit the head | 50 more |
+| The bot was moving | 50 more |
+
+At the end you see your points, headshots and accuracy. Your best timed score for each kind of bot is kept in your browser. Guns, recoil, damage and speed are the same as in a match, except that you always have another magazine. Sensitivity and keys stay changed for every match.
 
 ### On your own computer
 
@@ -69,16 +88,18 @@ Run `npm run preview`, open http://localhost:4173 and play against the bot.
 
 ### Controls
 
+These are the normal keys. You can change those marked with * in **Settings**, in practice and on the **Esc** screen: click an action, then press a key, a mouse button or turn the wheel. If the key was taken, the two actions swap. Ctrl, Alt, Tab and the F keys cannot be used, because the browser needs them.
+
 | Key | Action |
 |---|---|
-| W A S D or arrow keys | Move |
+| W A S D * or arrow keys | Move |
 | Mouse | Look |
-| Left click | Fire (hold for the rifle) |
-| R | Reload |
-| 1 / 2 | Rifle / pistol |
-| Shift | Walk: slower and silent |
-| C | Crouch |
-| Space | Jump |
+| Left click * | Fire (hold for the rifle) |
+| R * | Reload |
+| 1 / 2 * | Rifle / pistol |
+| Shift * | Walk: slower and silent |
+| C * | Crouch |
+| Space * | Jump |
 | Esc | Free the mouse and open the settings |
 | F3 | Ping, frame rate, network details and bullet cone |
 | F4 | Next graphics level |
@@ -114,7 +135,7 @@ Damage is multiplied by 4 for the head, 1.25 for the stomach and 0.75 for the le
 
 ### Settings
 
-Mouse sensitivity, volume, headphones or speakers, graphics (Low, Medium, High), crosshair colour, and less shake and flash. They are on the first page, in the lobby and on the **Esc** screen, and are kept in your browser.
+Mouse sensitivity, keys, volume, headphones or speakers, graphics (Low, Medium, High), crosshair colour, and less shake and flash. They are on the first page, in practice, in the lobby and on the **Esc** screen, and are kept in your browser.
 
 ---
 
@@ -240,7 +261,7 @@ All values for movement, weapons, rounds, bots, sound and light are in [src/shar
 src/client/       graphics, input, sound and menus
 src/server/       Worker, the MatchRoom Durable Object and the bot
 src/shared/       movement, collision, weapons, rules and messages, used by both sides
-public/assets/    the finished files the game loads (24 MB)
+public/assets/    the finished files the game loads (24 MB, and 2.6 MB for the demo video)
 assets-src/       original downloads. Keep this repo private because of them
 tests/            unit, room and two-browser tests
 tools/            art and sound pipeline, scripted players, delay simulator, picture tool
@@ -258,9 +279,9 @@ CREDITS.md        source, author and licence of every asset
 
 | Kind | Command | What it covers |
 |---|---|---|
-| Unit | `npm run test:unit` | Movement, collision, weapons, damage, rules, map, bots, sounds, file sizes, credits |
+| Unit | `npm run test:unit` | Movement, collision, weapons, damage, rules, map, bots, practice, keys, sounds, file sizes, credits |
 | Room | `npm run test:room` | The real server code: seats, reconnecting, invite links, rounds, bots |
-| Browser | `npm run test:e2e` | Shooting, moving, whole matches and rematch, with 0 and 150 ms of added delay. Playing alone against a bot |
+| Browser | `npm run test:e2e` | Shooting, moving, whole matches and rematch, with 0 and 150 ms of added delay. Playing alone against a bot. Practice, own keys and the guide before a duel |
 
 The browser tests use the Chrome on your computer. Close other heavy programs first.
 
@@ -277,6 +298,7 @@ Useful tools:
 | `node tools/bots.ts --url <site> --seconds 40` | Two scripted players measure ping and stability |
 | `node tools/arena.ts` | Bots of all levels play each other. Add `range` to measure how fast each level shoots and hits |
 | `node tools/look/run.mjs <shots.json> <folder>` | Takes pictures of the graphics without a match |
+| `node tools/demo/record.mjs <folder>` | Films the demo video again, for example after a change of the map or the guns. Blender then turns the pictures into `public/assets/demo.mp4`. The commands are at the top of the file |
 
 ---
 
@@ -311,13 +333,15 @@ Run these in Git Bash, from the project folder. `<work>` is the full path of an 
 | "Room full" | Two players are already in. Create a new battle |
 | "The game was updated" | Reload the page |
 | No sound | Click into the game once. Browsers only allow sound after a click |
-| The mouse is not captured right after Esc | Wait a second and click **Play** again. Chrome blocks it briefly |
+| The mouse is not captured right after Esc | Wait a second and click **Play** or **Continue** again. Chrome blocks it briefly |
+| You no longer know your keys | Open **Settings** and click **Reset keys** |
 
 ---
 
 ## What is not proven yet
 
-- How it feels with a real mouse, and how the sounds feel to a person.
+- How it feels with a real mouse, also in practice, and how the sounds feel to a person.
+- Changed keys on a real keyboard and mouse with side buttons. The tests press them by program.
 - The frame rate in a normal game window. Measured without a window on an RTX 4050, a frame takes 3 to 8 ms. On Intel UHD graphics it takes about 13 ms on Low, and too long for 60 FPS on Medium and High.
 - How hard the four bot levels feel to a person. They were set by measuring, not by people playing against them.
 - Two players on different internet connections.

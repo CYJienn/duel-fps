@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { trace } from '../shared/collision.ts';
-import { COMBAT, FX, SOUND } from '../shared/config.ts';
+import { COMBAT, FX, SOUND, TICK_RATE } from '../shared/config.ts';
 import { hitPlayer } from '../shared/hitboxes.ts';
 import { MAP, type Vec3 } from '../shared/map.ts';
 import { isRevealed } from '../shared/match.ts';
@@ -10,19 +10,23 @@ import type { GameEvent } from '../shared/protocol.ts';
 import { groundAt, NoiseMaker, surfaceOf } from '../shared/sounds.ts';
 import { recoilOffset, type Shot } from '../shared/weapons.ts';
 import type { AudioEngine } from './audio/engine.ts';
-import type { Game, GameFeedback } from './game.ts';
+import type { Game } from './game.ts';
 import type { Mouse } from './input/mouse.ts';
+import type { OpponentView } from './net/interpolation.ts';
+import { accuracy, type Practice, type PracticeFeedback } from './practice/practice.ts';
 import type { Renderer } from './render/renderer.ts';
 import type { Hud } from './ui/hud.ts';
-import { clockText, type RoundView } from './ui/roundText.ts';
+import { clockText, minutes, type RoundView } from './ui/roundText.ts';
 
 const RAD = Math.PI / 180;
 
 /** Turns shots and hits into flashes, sounds and camera movement. It never changes a bullet's path. */
-export class Combat implements GameFeedback {
+export class Combat implements PracticeFeedback {
   /** Less shake, flash and weapon movement, for players who need it. */
   calm = false;
   game: Game | null = null;
+  /** Set instead of game while practising. */
+  practice: Practice | null = null;
   /** Counted for the automated tests. */
   readonly counts = { fired: 0, hits: 0, kills: 0, hurt: 0, enemyShots: 0 };
   private recoil = { up: 0, side: 0 };
@@ -45,6 +49,15 @@ export class Combat implements GameFeedback {
     this.mouse = mouse;
   }
 
+  private get me(): PlayerState | null {
+    return (this.game ?? this.practice)?.prediction.state ?? null;
+  }
+
+  /** Everybody who can be seen and hit: one opponent, or the bots of a practice round. */
+  private get foes(): readonly (OpponentView | null)[] {
+    return this.practice ? this.practice.views : [this.game?.opponentView ?? null];
+  }
+
   // ---- What happened
 
   fired(shot: Shot): void {
@@ -55,18 +68,17 @@ export class Combat implements GameFeedback {
     viewmodel.fired();
     effects.light(0, viewmodel.muzzle);
     effects.puff(viewmodel.muzzle, 0xcfd3d6, 0.22, FX.smokeSeconds, 0.12, 0.35);
-    effects.shell(viewmodel.port, this.mouse.yaw, this.game?.prediction.state?.y ?? 0);
+    effects.shell(viewmodel.port, this.mouse.yaw, this.me?.y ?? 0);
     const sign = Math.random() < 0.5 ? -1 : 1;
     this.shake = { pitch: FX.shakeDeg * RAD, yaw: FX.shakeDeg * 0.5 * sign * RAD, roll: FX.shakeDeg * sign * RAD, left: FX.shakeMs };
 
     const wall = trace(MAP.solids, shot.origin, shot.dir, COMBAT.bulletRangeM);
     const reach = wall?.dist ?? COMBAT.bulletRangeM;
-    const foe = this.game?.opponentView;
-    const body = foe?.alive ? hitPlayer(shot.origin, shot.dir, foe, reach) : null;
-    const end = shot.origin.map((o, i) => o + shot.dir[i]! * (body?.dist ?? reach)) as unknown as Vec3;
+    const bodies = this.foes.flatMap((foe) => (foe?.alive && hitPlayer(shot.origin, shot.dir, foe, reach)?.dist) || []);
+    const end = shot.origin.map((o, i) => o + shot.dir[i]! * Math.min(reach, ...bodies)) as unknown as Vec3;
     if (shot.slot === 0 && shot.number % FX.tracerEvery === 0) effects.tracer(viewmodel.muzzle, end);
-    // A bullet that seems to hit the opponent leaves no mark until the server confirms it.
-    if (wall && !body) {
+    // A bullet that seems to hit somebody leaves no mark until that is confirmed.
+    if (wall && bodies.length === 0) {
       effects.impact(shot.origin, end);
       this.audio.impact(surfaceOf(wall.solid.id), end);
     }
@@ -76,7 +88,7 @@ export class Combat implements GameFeedback {
     for (const noise of this.noises.after(me)) this.audio.noise(noise, me.slot, groundAt(MAP.solids, me.x, me.y, me.z), null);
   }
 
-  event(e: GameEvent): void {
+  event(e: GameEvent, hit?: OpponentView): void {
     const { effects, opponent } = this.renderer;
     switch (e.t) {
       case 'shot': {
@@ -107,7 +119,7 @@ export class Combat implements GameFeedback {
         }
         this.audio.hit(e.part === 'head' ? 'head' : e.armoured ? 'armour' : 'body');
         this.hud.hit(e.kill ? 'kill' : e.part === 'head' ? 'head' : 'body');
-        const foe = this.game?.opponentView;
+        const foe = hit ?? this.game?.opponentView;
         if (foe) effects.puff([foe.x, foe.y + (e.part === 'head' ? 1.65 : e.part === 'legs' ? 0.5 : 1.25), foe.z], 0x8c1f16, 0.3, 0.35, 0.6, 0);
         break;
       }
@@ -121,6 +133,10 @@ export class Combat implements GameFeedback {
         this.audio.stopHandling(e.seat === this.game?.seat);
         if (e.seat === this.game?.seat) this.hud.message(e.headshot ? 'Headshot kill' : 'Kill', 1500);
     }
+  }
+
+  scored(points: number, head: boolean): void {
+    this.hud.message(`+${points}${head ? '  Headshot' : ''}`, 1100);
   }
 
   spawned(): void {
@@ -157,6 +173,11 @@ export class Combat implements GameFeedback {
     this.hud.reveal(foe && this.onScreen(foe.x, foe.y + 2.05, foe.z));
   }
 
+  private showPractice({ score, left }: Practice): void {
+    this.hud.practice(score.points, left === null ? 'No limit' : minutes(left), left !== null && left <= 10 * TICK_RATE,
+      `${accuracy(score)}%`);
+  }
+
   /** Position from the screen centre, in half screens. Pulled to the edge when out of view. */
   private onScreen(x: number, y: number, z: number): { x: number; y: number } {
     const { camera } = this.renderer;
@@ -174,10 +195,9 @@ export class Combat implements GameFeedback {
   // ---- Every frame
 
   update(eye: { x: number; y: number; z: number }, frameMs: number, showAim: boolean): void {
-    const { game, mouse, renderer } = this;
-    const p = game?.prediction.state;
-    if (!game || !p) return;
-    const { camera, viewmodel, effects, opponent } = renderer;
+    const { game, mouse, renderer, me: p, foes } = this;
+    if (!p) return;
+    const { camera, viewmodel, effects } = renderer;
     effects.calm = this.calm;
 
     // The camera follows part of the recoil: quickly up, slowly back.
@@ -199,13 +219,15 @@ export class Combat implements GameFeedback {
       shake * this.shake.roll + fall * 0.5,
     );
     camera.updateMatrixWorld(true);
-    opponent.update(game.opponentView, frameMs / 1000);
-    renderer.world.light(game.opponentView, frameMs / 1000);
+    renderer.bodies.forEach((b, i) => b.update(foes[i] ?? null, frameMs / 1000));
+    if (this.practice) renderer.world.lightAll(this.practice.views, frameMs / 1000);
+    else renderer.world.light(foes[0] ?? null, frameMs / 1000);
     viewmodel.update(p, mouse.yaw, mouse.pitch, camera, frameMs, this.calm);
     effects.update(frameMs / 1000);
-    const foe = game.opponentView;
-    this.audio.update([eye.x, eye.y, eye.z], mouse.yaw, mouse.pitch, foe && [foe.x, foe.y + SOUND.sourceHeight, foe.z]);
+    const foe = game?.opponentView;
+    this.audio.update([eye.x, eye.y, eye.z], mouse.yaw, mouse.pitch, foe ? [foe.x, foe.y + SOUND.sourceHeight, foe.z] : null);
     this.hud.update(p, mouse.yaw, frameMs, showAim);
-    this.showRound(game);
+    if (game) this.showRound(game);
+    else if (this.practice) this.showPractice(this.practice);
   }
 }

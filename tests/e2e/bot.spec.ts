@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { clearView } from '../../src/server/bot/nav.ts';
+import { clearView } from '../../src/shared/nav.ts';
 import { aim, look, newPlayer, openProxy, originOf, phase, test } from './helpers.ts';
 
 const score = (page: Parameters<typeof look>[0]): Promise<string> => page.evaluate(() => (window as any).duel.game.room.score.join(':'));

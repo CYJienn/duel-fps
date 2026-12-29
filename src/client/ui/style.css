@@ -37,6 +37,7 @@ html, body { margin: 0; height: 100%; background: #101316; color: var(--ink); ov
 #score { position: absolute; left: 50%; top: 10px; translate: -50%; display: grid; grid-template-columns: minmax(0, 1fr) 40px 76px 40px minmax(0, 1fr);
   width: min(520px, 60vw); align-items: center; text-align: center; font-size: 15px; text-shadow: 0 1px 3px #000; }
 #score span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#score.wide { grid-template-columns: minmax(0, 1fr) 84px 96px 84px minmax(0, 1fr); }
 #us { text-align: right; }
 #them { text-align: left; }
 #score b { font-size: 24px; line-height: 34px; background: #0008; }
@@ -95,9 +96,10 @@ button:disabled { opacity: 0.5; cursor: default; }
 .pair input[type='number'] { width: 88px; padding: 7px 10px; }
 .links { display: flex; gap: 18px; }
 .alone { margin: 20px 0 14px; border-top: 1px solid var(--line); }
+.row.alone { padding-top: 20px; }
 .levels { margin: 16px 0 0; padding: 0; border: 0; min-width: 0; }
 .levels legend { padding: 0; margin-bottom: 6px; font-size: 14px; color: var(--dim); }
-.levels > div { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.levels > div { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
 .levels label { position: relative; margin: 0; font-size: 15px; color: var(--ink); text-align: center; cursor: pointer; }
 .levels label + label { border-left: 1px solid var(--line); }
 .levels input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
@@ -108,5 +110,26 @@ button:disabled { opacity: 0.5; cursor: default; }
 .levels .about { margin: 6px 0 0; font-size: 14px; min-height: 3em; }
 .levels + .row { margin-top: 10px; }
 @media (max-width: 460px) { .settings { grid-template-columns: 1fr; } }
+.keyset { grid-column: 1 / -1; margin-top: 18px; border-top: 1px solid var(--line); padding-top: 12px; }
+.keyset summary { cursor: pointer; font-weight: 600; }
+.keyset .about { margin: 10px 0 6px; font-size: 14px; min-height: 3em; }
+.keyset .link { font-size: 14px; }
+.keylist { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 20px; margin-top: 10px; }
+.keyrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; }
+.key { min-width: 96px; padding: 6px 8px; font-size: 14px; background: #0f1214; }
+.key.waiting { border-color: var(--accent); color: var(--accent); }
+/* The buttons stay in view while the text above them scrolls. */
+.panel.guide { width: min(980px, 100%); max-height: calc(100vh - 40px); overflow: auto; padding: 20px 24px 0; display: grid; grid-template-columns: 1.5fr 1fr; gap: 0 24px; }
+.guide > h2, .guide > .keyline, .guide > .foot { grid-column: 1 / -1; }
+.guide video, .novideo { display: block; width: 100%; aspect-ratio: 16 / 9; background: #0b0d0f; border-radius: 4px; }
+.novideo { display: grid; place-items: center; }
+.caption { margin: 10px 0 0; min-height: 3em; color: var(--ink); }
+.guide h3 { margin: 0 0 6px; font-size: 15px; }
+.guide ul { margin: 0 0 14px; padding-left: 18px; font-size: 14px; color: var(--dim); }
+.guide li { margin-bottom: 5px; }
+.guide .keyline { margin: 4px 0 0; }
+.guide .foot { position: sticky; bottom: 0; margin: 12px -24px 0; padding: 12px 24px; background: #1a1f23; border-top: 1px solid var(--line); justify-content: space-between; align-items: center; }
+.foot p { margin: 0; font-size: 14px; }
+@media (max-width: 720px) { .panel.guide { grid-template-columns: 1fr; } .film { margin-bottom: 14px; } }
 .check { display: flex; gap: 8px; align-items: center; }
 .check input { accent-color: var(--accent); }

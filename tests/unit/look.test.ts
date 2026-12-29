@@ -59,6 +59,8 @@ describe('art files', () => {
     // Cloudflare refuses files above 25 MiB. docs/03 aims at 25 MB for everything. The program itself adds about 0.6 MB.
     expect(Math.max(...sizes)).toBeLessThan(25 * 1024 * 1024);
     expect(sizes.reduce((a, b) => a + b)).toBeLessThan(26e6);
+    // The demo video comes on top, but only for those who open the guide.
+    expect(statSync('public/assets/demo.mp4').size).toBeLessThan(4e6);
     // The progress bar needs roughly the right sizes.
     for (const [file, mb] of Object.values(FILES)) expect(statSync(`public/assets/${file}`).size / 1e6 / mb, file).toBeCloseTo(1, 0.9);
   });

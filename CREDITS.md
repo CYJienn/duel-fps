@@ -6,6 +6,8 @@ Every asset needs an entry here before it is added to the game. The game shows t
 
 The map layout and building, the glove fabric, bullet marks, muzzle flash, smoke, chips, sparks, shell cases, page icon, the four signal tones, the deep thump in shots and the echo of the hall are made by our own code (`tools/bake/`, `tools/audio/`, `src/client/`). The letters on the walls were made with Blender's built-in font.
 
+The demo video (`public/assets/demo.mp4`) is our own recording of this game, made with `tools/demo/`. It shows the assets listed below and has no sound.
+
 ## Assets
 
 **Changes to the two guns:** only the guns themselves are used, not the arms or animations in those files. They were straightened, scaled, split into moving parts, given smaller textures, and the lettering on the pistol was removed (`tools/import-guns.mjs`). Licence: https://creativecommons.org/licenses/by/4.0/

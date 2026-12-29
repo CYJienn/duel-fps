@@ -1,6 +1,6 @@
 # PLAN: online 1v1 duel FPS
 
-Written 28 December 2026. **All five phases are live at https://duel-fps.duel-fps.workers.dev and tested there.** Since 29 December the two licensed guns replace our stand-ins. What nobody has tested yet is listed at the end of the phase 5 results. A single-player mode against a bot was added on 29 December, see [Single player](#single-player-against-a-bot-29-december-2026).
+Written 28 December 2026. **All five phases are live at https://duel-fps.duel-fps.workers.dev and tested there.** Since 29 December the two licensed guns replace our stand-ins. What nobody has tested yet is listed at the end of the phase 5 results. A single-player mode against a bot was added on 29 December, see [Single player](#single-player-against-a-bot-29-december-2026). Practice, own keys and a guide with a demo video followed on the same day, see [Practice](#practice-own-keys-and-the-guide-29-december-2026).
 
 This is an original game. CS:GO is only the reference for how movement and shooting feel. The name, map, weapon names, spray pattern, models and sounds are our own or properly licensed.
 
@@ -130,6 +130,7 @@ src/shared/          no DOM and no three.js in here
   sounds.ts          5    when a step, jump or landing makes a noise, and what walls block
   player.ts          2    everything about one player, and one 1/60 s step of it
   match.ts           3    rules of a round and a match: phases, score, sides, draws, pauses
+  nav.ts             6    where a player can walk on this map, shortest ways, cover
 
 src/server/
   index.ts           1    routes, Origin check, room-creation limit
@@ -141,7 +142,6 @@ src/server/
   lagComp.ts         2    1 s history and rewind
   audibility.ts      5    which sounds each player may hear
   bot/bot.ts         6    the bot: sees, hears, aims, decides, and presses buttons
-  bot/nav.ts         6    where a player can walk on this map, shortest ways, cover
 
 src/client/
   main.ts            1    start-up and screen flow
@@ -153,7 +153,10 @@ src/client/
   net/download.ts    5    the big files, two at a time, behind everything urgent
   combat.ts          2    turns shots and hits into flashes, sounds and camera movement
   input/mouse.ts     1    pointer lock, raw input, spike filter
-  input/keyboard.ts  1
+  input/keyboard.ts  1    keys, mouse buttons and wheel, only while the mouse is captured
+  input/keys.ts      7    which key does what, their names, and keeping them
+  practice/practice.ts  7 a practice round in this browser: clock, points, hits
+  practice/targets.ts   7 the bots of practice: where they stand and how they run
   render/renderer.ts 1    renderer and frame loop
   render/world.ts    1    the finished map with its baked light
   render/opponent.ts 1    animated soldier: legs from clips, arms on the gun, falling
@@ -177,6 +180,9 @@ src/client/
   ui/settings.ts     1    sensitivity, volume, headphones or speakers, graphics, crosshair colour, calm mode
   ui/debug.ts        1    ping, snapshot gaps, corrections, draw calls, aim overlay
   ui/credits.ts      4    credits page, with its list in creditsData.ts
+  ui/keysControl.ts  7    changing the keys
+  ui/guide.ts        7    how to win and how to play, on the first page and before a duel
+  ui/demo.ts         7    the scenes of the demo video and their text
 
 tests/unit/          1+   movement, collision, protocol, weapons, damage, match, map
 tests/room/          1+   seats, reconnect, expiry, restart (Cloudflare test plugin)
@@ -184,6 +190,7 @@ tests/e2e/           1+   two real browsers in one room
 tools/delay-proxy.mjs     1  adds delay, jitter, stalls and a slow line between client and server
 tools/bots.ts             1  scripted clients for netcode and quota tests
 tools/arena.ts            6  bots play each other faster than real time, to set their levels
+tools/demo/               7  plays a scripted match and films it for the demo video
 tools/assets/download.mjs 4  downloads the free files again and checks them
 tools/bake/build_map.py   4  builds the visual map from map.json and bakes light
 tools/bake/build_soldier.py  4  soldier, animation clips, first-person arms and gloves
@@ -549,6 +556,33 @@ With the pistol, the easy bot usually needs more than 10 s to kill a player who 
 **On the live site** (version `ff0bae15`): all 13 files are the same as here, and 6 of 6 browser tests passed. Both bot tests gave the same results as on this laptop. Between two players at +150 ms, 7 of 7 shots on target hit and 0 of 8 shots aimed 2 m ahead did. In one of the two bot rooms there was one gap of 799 ms between snapshots and an uneven ping (median 27 ms, 95% under 221 ms). The other room, at the same time, had a worst gap of 84 ms and a ping of 17 ms. The same unevenness was there before the bots.
 
 **Not tested:** how hard each level feels to a person. If one is too easy or too hard, tell me which, and whether it reacts too fast, aims too well or finds you too quickly.
+
+### Practice, own keys and the guide (29 December 2026)
+
+You asked for a practice mode with points against standing and moving bots, for changing the sensitivity and the keys there, and for instructions with a demo video, which also appear after the first Ready of a 1v1.
+
+**Practice runs in the browser only.** There is no opponent and nothing to win, so there is nobody to protect from cheating. Rule 1 (the server decides) still holds for every match, against a friend and against the bot. Practice uses the same code for movement, recoil, spread and damage, and it sends nothing to the server, so it does not use the free daily limit.
+
+- Four bots at a time, 5 to 21 m away, in full view, in front of the player and apart from each other. Moving bots run left and right on 3 to 7 m of level floor, turn round after a random time, and are as fast as a player with a rifle.
+- A shot is judged by the picture the player saw, like in a match.
+- All values are in `PRACTICE` in `src/shared/config.ts`: points, time, number of bots, distances.
+- For the four soldiers one shadow picture covers the whole hall. In a match it follows the opponent and is sharper.
+
+**Keys.** Every action has one key. A key that is already taken swaps with the old one, so no action can lose its key. Ctrl, Alt, Tab and the F keys are refused: Ctrl+W, for example, closes the browser tab.
+
+**The guide** has the demo video, how to win and the current keys. In a 1v1 it comes after the first Ready of every invite link. At its end, or with Skip at the bottom right, the player is ready. A rematch, and a match against the bot, start without it. If the video does not arrive, the text stays and the guide ends by itself after 28 seconds.
+
+**The video** is filmed from the game: the real rules and graphics, with a script pressing the keys of both players (`tools/demo/play.ts`). 22.5 s, 1280 x 720, 2.6 MB, no sound. It loads only for the guide, after the map. Its text is not in the picture, because it names the keys the player has chosen. A unit test plays the same script and fails when a change of the rules makes the video wrong.
+
+**Found and fixed while testing:** Cloudflare's file server does not send parts of a file, so the video stopped after one or two repeats. It is now loaded completely before it plays. Before this change, a connection that broke while somebody had the settings open in the lobby would have left them on the "Reconnecting" page. Now they come back to the lobby.
+
+**Tests on this laptop:** types, 159 unit tests (18 new), 31 room tests and all 26 browser tests (4 new) pass. In the full browser run 25 of 26 passed. The last one looked for a "Back" button and also found the new "Move back" key, so the test was corrected and passed when run again. An earlier run with two tests at once was stopped: only 0.7 GB of memory was free, and loading the map took longer than the 30 seconds a test waits.
+
+The new browser tests cover: a practice round with points and without any message to the server; changed keys and sensitivity that still work in a match after a new visit; the best score; a match straight after practice, with one opponent and the normal shadow; the guide on the first page; a duel in which one player skips the guide and the other watches to the end; and a lost connection while somebody reads.
+
+**Speed:** with four bots on the RTX 4050 at 1280 x 720 on Medium, a frame takes about 8 ms, measured without a window. Practice on Intel UHD graphics was not measured.
+
+**Not tested:** how practice feels with a real mouse, side buttons of a real mouse, and all of this on the live site.
 
 ---
 

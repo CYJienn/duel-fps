@@ -9,6 +9,7 @@ const set = (el: HTMLElement, text: string): void => {
 };
 
 export class Hud {
+  private readonly board = byId<HTMLElement>('score');
   private readonly hp = byId<HTMLElement>('hp');
   private readonly armour = byId<HTMLElement>('armour');
   private readonly weapon = byId<HTMLElement>('weapon');
@@ -54,11 +55,26 @@ export class Hud {
     set(this.title, title);
     set(this.detail, detail);
     set(this.clock, clock);
+    this.board.classList.remove('wide');
     this.clock.classList.toggle('low', revealed || (v.phase === 'live' && v.ticksLeft <= 10 * TICK_RATE));
     set(this.us, 'You');
     set(this.them, v.opponent);
     set(this.ourScore, String(v.score[v.seat as 0 | 1]));
     set(this.theirScore, String(v.score[(1 - v.seat) as 0 | 1]));
+  }
+
+  /** Points and accuracy instead of the two scores. */
+  practice(points: number, clock: string, low: boolean, hits: string): void {
+    set(this.title, '');
+    set(this.detail, '');
+    set(this.clock, clock);
+    this.board.classList.add('wide');
+    this.clock.classList.toggle('low', low);
+    set(this.us, 'Points');
+    set(this.them, 'Hits');
+    set(this.ourScore, String(points));
+    set(this.theirScore, hits);
+    this.enemy.hidden = true;
   }
 
   /** Marks the opponent through walls. at is in half screens from the centre. */

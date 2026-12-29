@@ -308,6 +308,8 @@ export const LIGHT = {
   reflectionBounce: 1.2, gunFill: 0.15,
   /** Darkness of a player's shadow on the floor, 0 to 1. */
   shadowStrength: 0.75,
+  /** In practice one shadow picture covers everybody: metres from the middle of the map to its edge. */
+  groupM: 19.5,
 } as const;
 
 /** Graphics levels. Low has no corner shading and no moving shadows. */
@@ -319,6 +321,30 @@ export const QUALITY = {
 export type Quality = keyof typeof QUALITY;
 
 /** Looks only. Nothing here can change where a bullet goes. */
+/** Practice against targets that never shoot. It runs in the browser only, so nothing here changes a match. */
+export const PRACTICE = {
+  /** A round is this long, and starts with the first shot. */
+  seconds: 60,
+  /** Bots on the map at the same time. */
+  targets: 4,
+  points: { kill: 100, head: 50, moving: 50 },
+  /** In the south-west corner, with most of the hall in front. */
+  start: { x: -16.25, y: 0, z: -11.25, yaw: (-140 * Math.PI) / 180 },
+  /** How far away a new bot may stand, and how far from the middle of the view. */
+  near: 5,
+  far: 21,
+  viewDeg: 38,
+  /** Space between two bots, in metres and as seen by the player. */
+  apartM: 2.2,
+  apartDeg: 7,
+  /** From a bot's fall until the next one stands somewhere else. */
+  againMs: 900,
+  /** A bot nobody can see from here moves to another place after this time. */
+  lostMs: 2000,
+  /** Moving bots run left and right on a line of this length, and turn round after a random time. */
+  track: { min: 3, max: 7 },
+  turnMs: { min: 450, max: 1700 },
+} as const;
 export const FX = {
   /** Share of the recoil shown by the camera, so later bullets land above the crosshair. */
   cameraRecoil: 0.45,

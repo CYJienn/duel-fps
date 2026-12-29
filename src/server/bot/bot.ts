@@ -8,7 +8,7 @@ import type { GameEvent } from '../../shared/protocol.ts';
 import { shotRandom } from '../../shared/rng.ts';
 import { ACTION, coneOf, recoilOffset } from '../../shared/weapons.ts';
 import type { Simulation } from '../simulation.ts';
-import { clearView, findCover, findPath, reachable, walkable } from './nav.ts';
+import { clearView, findCover, findPath, reachable, walkable } from '../../shared/nav.ts';
 
 type SeatNo = 0 | 1;
 const RAD = Math.PI / 180;

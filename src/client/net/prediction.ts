@@ -32,6 +32,18 @@ export class Prediction {
     this.stepOffset = 0;
   }
 
+  /** Without a server: this state is final, and so is everything that follows from it. */
+  place(p: PlayerState): void {
+    this.reset();
+    this.state = p;
+    this.previous = clonePlayer(p);
+  }
+
+  /** Nothing will ever confirm or correct the commands so far. */
+  settle(): void {
+    this.pending = [];
+  }
+
   get pendingCount(): number {
     return this.pending.length;
   }

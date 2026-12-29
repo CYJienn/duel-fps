@@ -1,10 +1,11 @@
-import { fits, supportHeight, trace } from '../../shared/collision.ts';
-import { BODY } from '../../shared/config.ts';
-import { MAP, type Vec3 } from '../../shared/map.ts';
+import { fits, supportHeight, trace } from './collision.ts';
+import { BODY } from './config.ts';
+import { MAP, type Vec3 } from './map.ts';
 
 /*
- * Where the bot can walk. The map is read once into a grid of places where a standing player fits.
- * Nothing here is written by hand, so a changed map needs no changed bot.
+ * Where somebody can walk, for the bot and for the targets in practice. The map is read once into a grid
+ * of places where a standing player fits.
+ * Nothing here is written by hand, so a changed map needs no other change.
  */
 
 const CELL = 0.5;

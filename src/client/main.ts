@@ -3,16 +3,20 @@ import { AudioEngine } from './audio/engine.ts';
 import { Combat } from './combat.ts';
 import { Game, hasSeat } from './game.ts';
 import { Keyboard } from './input/keyboard.ts';
+import { readLayout } from './input/keys.ts';
 import { Mouse } from './input/mouse.ts';
+import { Practice } from './practice/practice.ts';
 import { looksIntegrated, Renderer } from './render/renderer.ts';
 import { DebugOverlay } from './ui/debug.ts';
+import { loadDemo } from './ui/demo.ts';
 import { byId } from './ui/dom.ts';
 import { Hud } from './ui/hud.ts';
+import { keysControl } from './ui/keysControl.ts';
 import * as screens from './ui/screens.ts';
-import type { BotLevel, Quality } from '../shared/config.ts';
+import { PRACTICE, type BotLevel, type Quality } from '../shared/config.ts';
 import {
-  applyCrosshair, calmControl, crosshairControl, loadCalm, loadName, loadOutput, loadQuality, loadSensitivity, loadVolume, nextQuality,
-  outputControl, qualityControl, sensitivityControl, volumeControl,
+  applyCrosshair, calmControl, crosshairControl, loadBest, loadCalm, loadName, loadOutput, loadPractice, loadQuality, loadSensitivity,
+  loadVolume, nextQuality, outputControl, qualityControl, saveBest, sensitivityControl, volumeControl,
 } from './ui/settings.ts';
 
 const testing = new URLSearchParams(location.search).has('test');
@@ -36,8 +40,15 @@ const gpuHint = looksIntegrated(renderer.gpu)
   : null;
 
 let game: Game | null = null;
+/** Set instead of game while practising. */
+let practice: Practice | null = null;
+const choice = loadPractice();
+let isBest = false;
 let endPaused: (() => void) | null = null;
-let settingsOpen = false;
+/** The settings or the guide are open. News from the room must not close them. */
+let reading = false;
+/** The guide before a duel is shown once for every invite link. */
+let briefed = false;
 let soundHint: string | null = null;
 /** Average time of a frame during play, and how many seconds of play it covers. */
 const pace = { ms: 0, seconds: 0 };
@@ -74,28 +85,73 @@ function setQuality(quality: Quality): void {
   Object.assign(pace, { ms: 0, seconds: 0 });
 }
 
-const controls = (): HTMLElement[] => [
+void readLayout();
+
+const controls = (allKeys = false): HTMLElement[] => [
   sensitivityControl(() => mouse.sensitivity, (v) => (mouse.sensitivity = v)),
   volumeControl(() => audio.volume, (v) => (audio.volume = v), () => audio.signal('start')),
   outputControl(audio.output, (v) => (audio.output = v)),
   qualityControl(() => renderer.quality, (v) => setQuality(v)),
   crosshairControl(),
   calmControl(() => combat.calm, (v) => (combat.calm = v)),
+  keysControl(keyboard, allKeys),
 ];
 
 function openSettings(back: () => void): void {
-  settingsOpen = true;
-  screens.settings(controls(), () => {
-    settingsOpen = false;
+  reading = true;
+  screens.settings(controls(true), () => {
+    reading = false;
     back();
   });
 }
 
-const showHome = (): void => screens.home(createBattle, () => openSettings(showHome));
+const showHome = (): void => screens.home(createBattle, { practice: openPractice, guide: showGuide, settings: () => openSettings(showHome) });
+const showGuide = (): void => screens.guide(keyboard.keys, showHome, openPractice);
+
+function openPractice(): void {
+  isBest = false;
+  practice = new Practice(mouse, keyboard, combat, () => {
+    isBest = practice!.left !== null && saveBest(choice.kind, practice!.score.points);
+    audio.signal('won');
+    mouse.unlock();
+    refresh();
+  });
+  combat.practice = practice;
+  pingLabel.textContent = '';
+  refresh();
+}
+
+function closePractice(): void {
+  mouse.unlock();
+  practice = combat.practice = null;
+  keyboard.active = false;
+  hud.hidden = true;
+  showHome();
+}
+
+function refreshPractice(p: Practice): void {
+  keyboard.active = p.phase === 'playing' && mouse.locked;
+  if (!keyboard.active) keyboard.clear();
+  hud.hidden = p.phase !== 'playing';
+  if (loaded === null) return screens.notice('files');
+  if (renderer.ready) renderer.people(PRACTICE.targets);
+  if (keyboard.active) return screens.hide();
+  screens.practice(p, {
+    choice, best: loadBest(choice.kind), isBest, mapReady: renderer.ready, keys: keyboard.keys,
+    start: () => {
+      p.start(choice.kind, choice.time === 'timed');
+      void mouse.lock();
+      refresh();
+    },
+    resume: () => void mouse.lock(),
+    again: openPractice, leave: closePractice, settings: controls(), hints: [gpuHint, soundHint, slowHint()],
+  });
+}
 
 function join(id: string, name: string): void {
   game?.dispose();
   screens.connecting('Joining');
+  briefed = false;
   game = new Game(id, name, mouse, keyboard, combat, refresh);
   combat.game = game;
   combat.spawned();
@@ -106,16 +162,37 @@ const leave = (): void => {
   game?.leave();
 };
 
+/** The first Ready of a duel shows how to play. The player is ready when that has ended. */
+function ready(): void {
+  const current = game!;
+  const now = current.room!.players[current.seat]!.ready;
+  if (now || briefed || current.bot) return current.ready(!now);
+  reading = true;
+  screens.briefing(keyboard.keys, () => {
+    reading = false;
+    briefed = true;
+    current.ready(true);
+    refresh();
+  });
+  screens.briefingNews(current);
+}
+
+const slowHint = (): string | null => pace.seconds > 5 && pace.ms > 20 && renderer.quality !== 'low'
+  ? `The picture runs at about ${Math.round(1000 / pace.ms)} frames per second. A lower graphics level makes aiming easier.` : null;
+
 /** Chooses the screen for the current state. Called whenever something changes. */
 function refresh(): void {
   endPaused?.();
   endPaused = null;
+  if (practice) return refreshPractice(practice);
   if (!game) return;
   const { room, link } = game;
   keyboard.active = game.playing && mouse.locked;
   if (!keyboard.active) keyboard.clear();
   hud.hidden = !(link === 'joined' && room && ['freeze', 'live', 'roundEnd', 'paused'].includes(room.phase));
 
+  const waiting = link === 'joined' && (room?.phase === 'lobby' || room?.phase === 'ended');
+  if (!waiting || loaded === null) reading = false;
   if (loaded === null) return screens.notice('files');
   if (link === 'connecting' || (link === 'joined' && !room)) return screens.connecting('Joining');
   if (link === 'reconnecting') return screens.connecting('Connection lost. Reconnecting');
@@ -123,13 +200,13 @@ function refresh(): void {
     mouse.unlock();
     return screens.notice(link);
   }
-  if (room!.phase === 'lobby' || room!.phase === 'ended') {
+  if (waiting) {
     mouse.unlock();
-    // News from the room must not close the settings. The start of a match does.
-    if (settingsOpen) return;
-    return screens.lobby(game, leave, () => openSettings(refresh), renderer.ready);
+    if (reading) return screens.briefingNews(game);
+    // After the map, while the player waits: then the guide can start at once.
+    if (renderer.ready && !briefed && !game.bot) loadDemo().catch(() => undefined);
+    return screens.lobby(game, ready, leave, () => openSettings(refresh), renderer.ready);
   }
-  settingsOpen = false;
   if (room!.phase === 'paused') {
     const them = game.seat === 0 ? 1 : 0;
     const current = game;
@@ -141,9 +218,7 @@ function refresh(): void {
   }
   if (!renderer.ready) return screens.loading();
   if (mouse.locked) return screens.hide();
-  const slowHint = pace.seconds > 5 && pace.ms > 20 && renderer.quality !== 'low'
-    ? `The picture runs at about ${Math.round(1000 / pace.ms)} frames per second. A lower graphics level makes aiming easier.` : null;
-  screens.clickToPlay(() => void mouse.lock(), leave, controls(), [gpuHint, soundHint, slowHint]);
+  screens.clickToPlay(() => void mouse.lock(), leave, controls(), [gpuHint, soundHint, slowHint()], keyboard.keys);
 }
 
 async function createBattle(name: string, bot: BotLevel | null): Promise<string | null> {
@@ -191,9 +266,9 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
   const ms = Math.max(0, now - lastFrame);
   lastFrame = now;
-  if (!game) return;
-  const eye = game.frame(performance.now(), ms);
-  debug.update(game, mouse, renderer, audio.status);
+  if (!game && !practice) return;
+  const eye = game ? game.frame(performance.now(), ms) : practice!.frame(ms, mouse.locked);
+  debug.update(game, (game ?? practice)!.prediction.state, mouse, renderer, audio.status);
   if (eye) {
     combat.update(eye, ms, debug.open);
     // Long gaps are a hidden window, not a slow computer.
@@ -201,14 +276,14 @@ function frame(now: number): void {
       pace.ms += (ms - pace.ms) * Math.min(1, ms / Math.min(5000, 1000 * pace.seconds + 1));
       pace.seconds += ms / 1000;
     }
-    const ping = `${Math.round(game.ping)} ms`;
+    const ping = game ? `${Math.round(game.ping)} ms` : '';
     if (pingLabel.textContent !== ping) pingLabel.textContent = ping;
   }
   if (eye || !hud.hidden) renderer.draw();
 }
 
 // Read-only view for the automated browser tests. Opened only with ?test in the address.
-if (testing) Object.assign(window, { duel: { get game() { return game; }, mouse, renderer, combat, audio } });
+if (testing) Object.assign(window, { duel: { get game() { return game; }, get practice() { return practice; }, mouse, keyboard, renderer, combat, audio } });
 
 void route();
 requestAnimationFrame(frame);

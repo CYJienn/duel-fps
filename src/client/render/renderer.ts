@@ -1,5 +1,6 @@
 import type { EffectComposer } from 'postprocessing';
 import * as THREE from 'three';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { QUALITY, VIEW, type Quality } from '../../shared/config.ts';
 import { loadAssets } from './assets.ts';
 import { Effects, flashTexture } from './effects.ts';
@@ -14,6 +15,8 @@ export class Renderer {
   readonly gl: THREE.WebGLRenderer;
   readonly camera = new THREE.PerspectiveCamera(VIEW.fovVertical, 1, VIEW.near, VIEW.far);
   readonly opponent = new OpponentModel();
+  /** Everybody who can be drawn. Practice adds more to the opponent. */
+  readonly bodies = [this.opponent];
   readonly world = new World();
   readonly effects: Effects;
   readonly viewmodel: ViewModel;
@@ -23,6 +26,8 @@ export class Renderer {
   /** Everything is loaded, compiled and drawn once. */
   ready = false;
   private post: EffectComposer | null = null;
+  /** A soldier that has never moved, for making more of them. */
+  private another: (() => OpponentModel) | null = null;
 
   constructor(canvas: HTMLCanvasElement, quality: Quality | null) {
     patchShaders();
@@ -50,7 +55,15 @@ export class Renderer {
     // The sleeves are copied before the opponent throws them away.
     this.viewmodel.setModels(assets.soldier, assets.rifle, assets.pistol, this.world.scene.environment, shareProbes(this.world.probes!));
     await breathe();
-    this.opponent.setModel(assets.soldier, assets.rifle, assets.pistol);
+    const { soldier, rifle, pistol } = assets;
+    const still = clone(soldier.scene);
+    this.another = () => {
+      const body = new OpponentModel();
+      body.setModel({ ...soldier, scene: clone(still) as THREE.Group }, rifle, pistol);
+      this.world.scene.add(body.root);
+      return body;
+    };
+    this.opponent.setModel(soldier, rifle, pistol);
     await breathe();
     this.setQuality(this.quality);
     await warmUp(this.gl, this.post!, [[this.world.scene, this.camera], [this.viewmodel.scene, this.viewmodel.camera]], (on) => {
@@ -59,6 +72,11 @@ export class Renderer {
       this.viewmodel.show(on);
     });
     this.ready = true;
+  }
+
+  /** Makes sure that this many people can be drawn. They share their shapes and pictures. */
+  people(count: number): void {
+    while (this.another && this.bodies.length < count) this.bodies.push(this.another());
   }
 
   private fit(): void {

@@ -1,6 +1,7 @@
-import { BOT_LEVELS, QUALITY, SOUND, VIEW, type BotLevel, type Quality } from '../../shared/config.ts';
+import { BOT_LEVELS, PRACTICE, QUALITY, SOUND, VIEW, type BotLevel, type Quality } from '../../shared/config.ts';
 import { clamp } from '../../shared/math.ts';
 import type { Output } from '../audio/engine.ts';
+import { KINDS, type Kind } from '../practice/targets.ts';
 import { h } from './dom.ts';
 
 const SENS = 'duel:sensitivity';
@@ -21,19 +22,59 @@ const BOT_TEXT: Record<BotLevel, readonly [string, string]> = {
   expert: ['Expert', 'Fast, goes for the head and hears every loud step.'],
 };
 
-/** Four buttons of which one is chosen, with a line about that level. */
-export function botControl(now: BotLevel, set: (level: BotLevel) => void): HTMLElement {
-  const about = h('p', { cls: 'about' }, BOT_TEXT[now][1]);
-  const options = BOT_LEVELS.map((level) => {
-    const pick = h('input', { type: 'radio', name: 'bot', value: level, checked: level === now });
+/** A row of buttons of which one is chosen, with a line about that one. */
+function oneOf<T extends string>(name: string, title: string, texts: Record<T, readonly [string, string]>, now: T, set: (v: T) => void): HTMLElement {
+  const about = h('p', { cls: 'about' }, texts[now][1]);
+  const options = (Object.keys(texts) as T[]).map((value) => {
+    const pick = h('input', { type: 'radio', name, value, checked: value === now });
     pick.onchange = () => {
-      localStorage.setItem(BOT_LEVEL, level);
-      about.textContent = BOT_TEXT[level][1];
-      set(level);
+      about.textContent = texts[value][1];
+      set(value);
     };
-    return h('label', {}, pick, h('span', {}, BOT_TEXT[level][0]));
+    return h('label', {}, pick, h('span', {}, texts[value][0]));
   });
-  return h('fieldset', { cls: 'levels' }, h('legend', {}, 'Bot level'), h('div', {}, ...options), about);
+  return h('fieldset', { cls: 'levels' }, h('legend', {}, title), h('div', {}, ...options), about);
+}
+
+export const botControl = (now: BotLevel, set: (level: BotLevel) => void): HTMLElement =>
+  oneOf('bot', 'Bot level', BOT_TEXT, now, (level) => {
+    localStorage.setItem(BOT_LEVEL, level);
+    set(level);
+  });
+
+const { points } = PRACTICE;
+const KIND_TEXT: Record<Kind, readonly [string, string]> = {
+  still: ['Standing', `Bots that stand still. ${points.kill} points each, ${points.head} more for a headshot.`],
+  moving: ['Moving', `Bots that run left and right. ${points.kill + points.moving} points each, ${points.head} more for a headshot.`],
+  both: ['Both', `Half of them move. ${points.kill} points each, ${points.moving} more if it moves, ${points.head} more for a headshot.`],
+};
+const TIME_TEXT = {
+  timed: [`${PRACTICE.seconds} seconds`, 'The clock starts with your first shot. Your best score is kept.'],
+  free: ['No limit', 'Shoot as long as you like, for finding your sensitivity.'],
+} as const;
+export interface PracticeChoice {
+  kind: Kind;
+  time: keyof typeof TIME_TEXT;
+}
+const PRACTICE_KIND = 'duel:practice';
+const PRACTICE_TIME = 'duel:practice-time';
+export const loadPractice = (): PracticeChoice => ({
+  kind: KINDS.find((k) => k === localStorage.getItem(PRACTICE_KIND)) ?? 'still',
+  time: localStorage.getItem(PRACTICE_TIME) === 'free' ? 'free' : 'timed',
+});
+/** Changes the choice itself, and keeps it for the next time. */
+export const practiceControls = (choice: PracticeChoice): HTMLElement[] => [
+  oneOf('kind', 'Bots', KIND_TEXT, choice.kind, (v) => localStorage.setItem(PRACTICE_KIND, (choice.kind = v))),
+  oneOf('time', 'Time', TIME_TEXT, choice.time, (v) => localStorage.setItem(PRACTICE_TIME, (choice.time = v))),
+];
+
+const BEST = 'duel:best:';
+export const loadBest = (kind: Kind): number => Number(localStorage.getItem(BEST + kind)) || 0;
+/** Returns whether this is the best score so far. */
+export function saveBest(kind: Kind, score: number): boolean {
+  if (score <= loadBest(kind)) return false;
+  localStorage.setItem(BEST + kind, String(score));
+  return true;
 }
 
 const CALM = 'duel:calm';
