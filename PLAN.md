@@ -582,7 +582,9 @@ The new browser tests cover: a practice round with points and without any messag
 
 **Speed:** with four bots on the RTX 4050 at 1280 x 720 on Medium, a frame takes about 8 ms, measured without a window. Practice on Intel UHD graphics was not measured.
 
-**Not tested:** how practice feels with a real mouse, side buttons of a real mouse, and all of this on the live site.
+**On the live site** (version `67773343`): all 14 files are the same as here, and 8 of 8 browser tests passed: practice with own keys, a timed round with its best score, the guide before a duel with Skip and with the whole video, a lost connection while reading, the kept settings, and both bot tests. Between two players at +150 ms, 7 of 7 shots on target hit and 0 of 8 shots aimed 2 m ahead did, as before.
+
+**Not tested:** how practice feels with a real mouse, and side buttons of a real mouse.
 
 ---
 
