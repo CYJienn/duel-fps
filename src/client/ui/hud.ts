@@ -1,7 +1,9 @@
-import { COMBAT, FX, TICK_RATE, VIEW, WEAPONS } from '../../shared/config.ts';
+import { COMBAT, FX, isGun, TICK_RATE, WEAPONS, type Slot } from '../../shared/config.ts';
 import type { PlayerState } from '../../shared/player.ts';
-import { ACTION, coneOf, recoilOffset } from '../../shared/weapons.ts';
-import { byId } from './dom.ts';
+import { ACTION, canTake, coneOf, recoilOffset } from '../../shared/weapons.ts';
+import { defaultKeys, keyName, type Keys } from '../input/keys.ts';
+import { byId, h } from './dom.ts';
+import { icon, WEAPON_ICONS } from './icons.ts';
 import { roundText, type RoundView } from './roundText.ts';
 
 const set = (el: HTMLElement, text: string): void => {
@@ -29,10 +31,43 @@ export class Hud {
   private readonly note = byId<HTMLElement>('note');
   private readonly crosshair = byId<HTMLElement>('crosshair');
   private readonly aim = byId<HTMLElement>('aim');
+  private readonly kills = byId<HTMLElement>('kills');
+  /** The three weapons, by slot. */
+  private readonly arms: { row: HTMLElement; key: HTMLElement }[];
+  private killLines: { line: HTMLElement; left: number }[] = [];
   private markerLeft = 0;
   private arrowLeft = 0;
   private arrowYaw = 0;
   private noteLeft = 0;
+
+  constructor() {
+    this.arms = WEAPONS.map((w, slot) => {
+      const key = h('kbd', {});
+      return { key, row: h('div', { cls: 'arm' }, key, h('span', {}, w.name), icon(WEAPON_ICONS[slot]!)) };
+    });
+    byId<HTMLElement>('arms').replaceChildren(...this.arms.map((a) => a.row));
+    this.weaponKeys(defaultKeys());
+  }
+
+  /** The keys that the player has chosen for the three weapons. */
+  weaponKeys(keys: Keys): void {
+    this.arms.forEach(({ key }, slot) => set(key, keyName(keys[(['slot1', 'slot2', 'slot3'] as const)[slot]!])));
+  }
+
+  /** One line at the top right: who, with what, whom. */
+  killed(killer: string, slot: Slot, headshot: boolean, victim: string, ours: boolean): void {
+    const line = h('div', { cls: `killed ${ours ? 'ours' : 'theirs'}`, ariaLabel: `${killer} killed ${victim}: ${WEAPONS[slot].name.toLowerCase()}${headshot ? ', headshot' : ''}` },
+      h('span', { cls: 'killer' }, killer), icon(WEAPON_ICONS[slot]), ...(headshot ? [icon('bullseye')] : []), h('span', { cls: 'victim' }, victim));
+    line.role = 'status';
+    this.kills.append(line);
+    this.killLines.push({ line, left: FX.killLineMs });
+    if (this.killLines.length > FX.killLines) this.killLines.shift()!.line.remove();
+  }
+
+  clearKills(): void {
+    this.killLines = [];
+    this.kills.replaceChildren();
+  }
 
   hit(kind: 'body' | 'head' | 'kill'): void {
     this.marker.className = kind;
@@ -83,15 +118,29 @@ export class Hud {
     if (at) this.enemy.style.transform = `translate(${(at.x * innerWidth) / 2}px, ${(-at.y * innerHeight) / 2}px)`;
   }
 
-  /** viewYaw is the mouse direction; the camera adds the share of recoil it shows. */
-  update(p: PlayerState, viewYaw: number, frameMs: number, showAim: boolean): void {
+  /** viewYaw is the mouse direction; the camera adds the share of recoil it shows. sighted: a dot in the sight takes the place of the crosshair. */
+  update(p: PlayerState, viewYaw: number, frameMs: number, showAim: boolean, sighted: boolean, fov: number): void {
     set(this.hp, String(p.hp));
     this.hp.classList.toggle('low', p.hp <= COMBAT.hp * 0.3);
     set(this.armour, String(p.armour));
     set(this.weapon, p.action === ACTION.reload ? 'Reloading' : WEAPONS[p.slot].name);
-    set(this.ammo, String(p.mags[p.slot]));
-    this.ammo.classList.toggle('low', p.mags[p.slot] <= WEAPONS[p.slot].magazine * 0.2);
-    set(this.spare, `/ ${p.spare[p.slot]}`);
+    const { slot } = p;
+    this.ammo.hidden = this.spare.hidden = !isGun(slot);
+    if (isGun(slot)) {
+      set(this.ammo, String(p.mags[slot]));
+      this.ammo.classList.toggle('low', p.mags[slot] <= WEAPONS[slot].magazine * 0.2);
+      set(this.spare, `/ ${p.spare[slot]}`);
+    }
+    this.arms.forEach(({ row }, i) => {
+      row.classList.toggle('now', i === slot);
+      row.classList.toggle('none', !canTake(p, i as Slot));
+    });
+    for (const k of this.killLines) {
+      k.left -= frameMs;
+      k.line.classList.toggle('going', k.left < 400);
+      if (k.left <= 0) k.line.remove();
+    }
+    this.killLines = this.killLines.filter((k) => k.left > 0);
 
     this.markerLeft -= frameMs;
     this.marker.hidden = this.markerLeft <= 0;
@@ -99,7 +148,7 @@ export class Hud {
     this.arrow.hidden = this.arrowLeft <= 0;
     this.arrow.style.transform = `rotate(${viewYaw - this.arrowYaw}rad)`;
     this.arrow.style.opacity = this.red.style.opacity = String(Math.max(0, this.arrowLeft / FX.damageArrowMs));
-    this.crosshair.hidden = p.hp <= 0;
+    this.crosshair.hidden = p.hp <= 0 || sighted;
 
     this.noteLeft -= frameMs;
     this.note.hidden = this.noteLeft <= 0;
@@ -107,7 +156,7 @@ export class Hud {
     // F3: the circle is the real cone of the next bullet, centred where the spray pattern points.
     this.aim.hidden = !showAim || p.hp <= 0;
     if (this.aim.hidden) return;
-    const perRadian = innerHeight / 2 / Math.tan((VIEW.fovVertical * Math.PI) / 360);
+    const perRadian = innerHeight / 2 / Math.tan((fov * Math.PI) / 360);
     const kick = recoilOffset(p);
     const x = kick.right * (1 - FX.cameraRecoil) * perRadian;
     const y = -kick.up * (1 - FX.cameraRecoil) * perRadian;

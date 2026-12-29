@@ -1,6 +1,6 @@
 // Every tuning value lives here. Units: metres, seconds, radians unless the name says otherwise.
 
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
@@ -107,24 +107,43 @@ export interface WeaponSpec {
   coneLanding: number;
   /** Speed left right after hitting somebody with this weapon. */
   tagSpeed: number;
+  /** Aiming with the right mouse button: how much closer everything looks, and what is left of the cone and the speed. */
+  aim: { zoom: number; cone: number; speed: number } | null;
 }
 
-export type Slot = 0 | 1;
+export type Slot = 0 | 1 | 2;
+export const KNIFE = 2;
+/** The weapons that need ammunition. */
+export type GunSlot = 0 | 1;
+export const isGun = (slot: Slot): slot is GunSlot => slot !== KNIFE;
 
-export const WEAPONS: readonly [WeaponSpec, WeaponSpec] = [
+export const WEAPONS: readonly [WeaponSpec, WeaponSpec, WeaponSpec] = [
   {
     name: 'Rifle', damage: 35, armourRatio: 0.75, rangeKeep: 0.98, rpm: 620, auto: true,
     magazine: 30, spare: 90, reloadSeconds: 2.5, deploySeconds: 0.7, runSpeed: 5.46,
     cone: { crouch: 4.5, stand: 6, run: 160, jump: 140 },
     conePerShot: 7, coneRecovery: 0.36, coneLanding: 40, tagSpeed: 0.45,
+    // Fast enough that feet can still be heard: walking stays the only silent way to move.
+    aim: { zoom: 1.7, cone: 0.6, speed: 0.65 },
   },
   {
     name: 'Pistol', damage: 32, armourRatio: 0.52, rangeKeep: 0.9, rpm: 380, auto: false,
     magazine: 13, spare: 39, reloadSeconds: 2.1, deploySeconds: 0.45, runSpeed: 6.1,
     cone: { crouch: 5, stand: 6.5, run: 20, jump: 100 },
     conePerShot: 40, coneRecovery: 0.3, coneLanding: 20, tagSpeed: 0.55,
+    aim: { zoom: 1.3, cone: 0.7, speed: 0.8 },
+  },
+  {
+    // One stab kills, wherever it lands. rpm is the time between two stabs.
+    name: 'Knife', damage: 200, armourRatio: 1, rangeKeep: 1, rpm: 120, auto: true,
+    magazine: 0, spare: 0, reloadSeconds: 0, deploySeconds: 0.45, runSpeed: 6.35,
+    cone: { crouch: 0, stand: 0, run: 0, jump: 0 },
+    conePerShot: 0, coneRecovery: 0.3, coneLanding: 0, tagSpeed: 0.55,
+    aim: null,
   },
 ];
+/** From the eye to the body of the other player. */
+export const KNIFE_REACH_M = 1.7;
 
 export const COMBAT = {
   hp: 100,
@@ -134,6 +153,12 @@ export const COMBAT = {
   bodyPart: { head: 4, chest: 1, stomach: 1.25, legs: 0.75 },
   rangeStepM: 12.7,
   bulletRangeM: 100,
+  /** A stab also reaches this far beside the crosshair. */
+  knifeWidthM: 0.2,
+  /** Steps from the hip to the eye. */
+  aimTicks: 11,
+  /** A right click no longer than this keeps the gun at the eye. A longer one aims only while it is held. */
+  aimClickTicks: 14,
   /** Below this share of run speed a moving player shoots as if standing still. */
   accurateSpeed: 0.34,
   /** After firing stops the spray position falls by this share per tick, and by at least recoilMinStep shots. */
@@ -256,7 +281,7 @@ export const SOUND = {
   /** Falling slower than this is silent, in m/s. */
   landSpeed: 3,
   /** Furthest away each noise can be heard. Shots are heard everywhere. */
-  range: { step: 24, jump: 14, land: 26, reload: 16, deploy: 10 },
+  range: { step: 24, jump: 14, land: 26, reload: 16, deploy: 10, stab: 12 },
   /** Share of the range that is left behind a wall. */
   wallRangeShare: 0.75,
   /** Height of a player's noises above the feet, and how far beside them we listen for a gap in a wall. */
@@ -277,8 +302,8 @@ export const SOUND = {
   roomSeconds: 0.9,
   /** Volume of each kind, 0 to 1, for the player's own sounds and for the opponent's. */
   level: {
-    own: { crack: 0.5, body: 0.72, mech: 0.28, tail: 0.2, step: 0.2, jump: 0.14, land: 0.26, reload: 0.22, deploy: 0.2, shell: 0.1 },
-    other: { crack: 0.9, body: 1, tail: 0.36, step: 0.95, jump: 0.5, land: 1, reload: 0.7, deploy: 0.55 },
+    own: { crack: 0.5, body: 0.72, mech: 0.28, tail: 0.2, step: 0.2, jump: 0.14, land: 0.26, reload: 0.22, deploy: 0.2, shell: 0.1, stab: 0.4 },
+    other: { crack: 0.9, body: 1, tail: 0.36, step: 0.95, jump: 0.5, land: 1, reload: 0.7, deploy: 0.55, stab: 0.9 },
     impact: 0.9, hit: 0.6, kill: 0.4, hurt: 0.5, signal: 0.22,
   },
   /** Share of each sound that also goes into the room echo. */
@@ -373,4 +398,13 @@ export const FX = {
   hitMarkerMs: 130,
   damageArrowMs: 900,
   viewmodelFov: 54,
+  /** Aiming: the lens for our own hands, how far the sight is from the eye, and the share of bob and sway that is left. */
+  aimFov: [38, 44],
+  aimDistanceM: [0.135, 0.48],
+  aimSteady: 0.12,
+  /** The picture follows the hands into and out of aiming with this delay. */
+  aimEaseMs: 26,
+  /** How long a line about a kill stays at the top right, and how many there can be. */
+  killLineMs: 5000,
+  killLines: 5,
 } as const;

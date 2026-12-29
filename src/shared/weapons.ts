@@ -1,4 +1,4 @@
-import { COMBAT, DT, TICK_RATE, WEAPONS, type Slot } from './config.ts';
+import { COMBAT, DT, isGun, KNIFE, TICK_RATE, WEAPONS, type GunSlot, type Slot } from './config.ts';
 import { clamp, lerp, unpackPitch, unpackYaw } from './math.ts';
 import { BTN, eyeHeight, type MoveState } from './movement.ts';
 import { BODY } from './config.ts';
@@ -14,6 +14,7 @@ export const ACTION = { none: 0, reload: 1, deploy: 2 } as const;
  */
 export interface WeaponState {
   slot: Slot;
+  /** Rifle and pistol. The knife needs nothing. */
   mags: [number, number];
   spare: [number, number];
   /** Thousandths of a tick until the next shot. Goes down to -1000, which carries the remainder over. */
@@ -27,6 +28,8 @@ export interface WeaponState {
   /** A semi-automatic weapon needs the trigger released between shots. */
   triggerUsed: boolean;
   shotNumber: number;
+  /** Steps into aiming with the right mouse button: 0 at the hip, COMBAT.aimTicks at the eye. */
+  aim: number;
   /** Aim kick from being hit, in units of 10 microradians: up, right. */
   flinchUp: number;
   flinchRight: number;
@@ -60,7 +63,7 @@ export const freshWeapons = (pistolOnly = false): WeaponState => ({
   mags: [pistolOnly ? 0 : WEAPONS[0].magazine, WEAPONS[1].magazine],
   spare: [pistolOnly ? 0 : WEAPONS[0].spare, WEAPONS[1].spare],
   cooldown: -1000, action: ACTION.none, actionTicks: 0, recoil: 0, bloom: 0,
-  triggerUsed: false, shotNumber: 0, flinchUp: 0, flinchRight: 0,
+  triggerUsed: false, shotNumber: 0, aim: 0, flinchUp: 0, flinchRight: 0,
 });
 
 /** Where the spray pattern points now, in radians up and right of the view direction. */
@@ -73,13 +76,16 @@ export function recoilOffset(w: Pick<WeaponState, 'slot' | 'recoil'>): { up: num
   return { up: lerp(a[0], b[0], at - i) * RAD, right: lerp(a[1], b[1], at - i) * RAD };
 }
 
+/** How far the gun is at the eye, 0 to 1. */
+export const aimShare = (p: Pick<WeaponState, 'aim'>): number => p.aim / COMBAT.aimTicks;
+
 /** Radius of the random cone, in radians. */
 export function coneOf(p: WeaponState & MoveState): number {
-  const { cone, runSpeed } = WEAPONS[p.slot];
+  const { cone, runSpeed, aim } = WEAPONS[p.slot];
   const still = lerp(cone.stand, cone.crouch, p.crouch / BODY.crouchTicks);
   const speed = Math.hypot(p.vx, p.vz) / runSpeed;
   const moving = clamp((speed - COMBAT.accurateSpeed) / (1 - COMBAT.accurateSpeed), 0, 1);
-  const base = p.grounded ? lerp(still, cone.run, moving) : cone.jump;
+  const base = p.grounded ? lerp(still, cone.run, moving) * lerp(1, aim?.cone ?? 1, aimShare(p)) : cone.jump;
   return base / 1000 + p.bloom / 1e6;
 }
 
@@ -112,7 +118,7 @@ function fire(p: WeaponState & MoveState, yaw16: number, pitch16: number, seed: 
   };
   const d = DERIVED[p.slot]!;
   p.shotNumber = (p.shotNumber + 1) & MAX_U16;
-  p.mags[p.slot]--;
+  if (isGun(p.slot)) p.mags[p.slot]--;
   // Counting on from the scheduled time, not from now, keeps the true rate of fire.
   p.cooldown += d.cycle;
   p.recoil = Math.min(p.recoil + 1000, (SPRAY[p.slot].length - 1) * 1000);
@@ -137,10 +143,10 @@ export function stepWeapon(
     p.action = ACTION.none;
   }
 
-  const want: Slot = buttons & BTN.slot1 ? 0 : buttons & BTN.slot2 ? 1 : p.slot;
-  // A weapon without any ammunition cannot be taken out. In pistol rounds that is the rifle.
-  if (want !== p.slot && p.mags[want] + p.spare[want] > 0) {
+  const want: Slot = buttons & BTN.slot1 ? 0 : buttons & BTN.slot2 ? 1 : buttons & BTN.slot3 ? KNIFE : p.slot;
+  if (want !== p.slot && canTake(p, want)) {
     p.slot = want;
+    p.aim = 0;
     p.action = ACTION.deploy;
     p.actionTicks = DERIVED[want]!.deployTicks;
     p.cooldown = 0;
@@ -149,25 +155,43 @@ export function stepWeapon(
   }
 
   const ready = p.action === ACTION.none && p.cooldown <= 0;
-  const loaded = p.mags[p.slot];
-  if (ready && loaded > 0 && buttons & BTN.fire && (WEAPONS[p.slot].auto || !p.triggerUsed)) {
+  const { slot } = p;
+  if (isGun(slot)) {
+    const loaded = p.mags[slot];
+    if (ready && loaded > 0 && buttons & BTN.fire && (WEAPONS[slot].auto || !p.triggerUsed)) {
+      stepAim(p, buttons);
+      return fire(p, yaw16, pitch16, seed, seat);
+    }
+    if (ready && p.spare[slot] > 0 && (loaded === 0 || (buttons & BTN.reload && loaded < WEAPONS[slot].magazine))) {
+      p.action = ACTION.reload;
+      p.actionTicks = DERIVED[slot]!.reloadTicks;
+    }
+  } else if (ready && buttons & (BTN.fire | BTN.aim)) {
+    // Nothing to aim with, so both mouse buttons stab.
     return fire(p, yaw16, pitch16, seed, seat);
   }
-  if (ready && p.spare[p.slot] > 0 && (loaded === 0 || (buttons & BTN.reload && loaded < WEAPONS[p.slot].magazine))) {
-    p.action = ACTION.reload;
-    p.actionTicks = DERIVED[p.slot]!.reloadTicks;
-  }
+  stepAim(p, buttons);
   if (p.cooldown <= 0 && p.recoil > 0) {
     p.recoil = Math.max(0, p.recoil - Math.max(Math.round(p.recoil * COMBAT.recoilDecay), COMBAT.recoilMinStep * 1000));
   }
   return null;
 }
 
+/** A gun without any ammunition cannot be taken out. In pistol rounds that is the rifle. */
+export const canTake = (p: Pick<WeaponState, 'mags' | 'spare'>, slot: Slot): boolean => !isGun(slot) || p.mags[slot] + p.spare[slot] > 0;
+
+/** The gun comes up to the eye, and down again to reload or when the button is let go. */
+function stepAim(p: WeaponState, buttons: number): void {
+  const up = buttons & BTN.aim && WEAPONS[p.slot].aim && p.action === ACTION.none;
+  p.aim = up ? Math.min(COMBAT.aimTicks, p.aim + 1) : Math.max(0, p.aim - 1);
+}
+
 function finishReload(p: WeaponState): void {
+  if (!isGun(p.slot)) return;
   const need = Math.min(WEAPONS[p.slot].magazine - p.mags[p.slot], p.spare[p.slot]);
   p.mags[p.slot] += need;
   p.spare[p.slot] -= need;
 }
 
-export const reloadTicks = (slot: Slot): number => DERIVED[slot]!.reloadTicks;
+export const reloadTicks = (slot: GunSlot): number => DERIVED[slot]!.reloadTicks;
 export const deployTicks = (slot: Slot): number => DERIVED[slot]!.deployTicks;

@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
-import { BODY, WEAPONS, type Slot } from '../../shared/config.ts';
+import { BODY, KNIFE, WEAPONS, type Slot } from '../../shared/config.ts';
 import { clamp, lerp } from '../../shared/math.ts';
 import { eyeHeight } from '../../shared/movement.ts';
 import type { OpponentView } from '../net/interpolation.ts';
-import { Gun, type Grip } from './gun.ts';
+import { makeGuns, type Gun, type GunFiles, type Grip, type Guns } from './gun.ts';
 import { axes, curlFingers, Limb, readBones, setWorldRotation } from './ik.ts';
-import { reloadPose, type ReloadPose } from './reload.ts';
+import { reloadPose, stabPose, type ReloadPose } from './reload.ts';
 
 const RAD = Math.PI / 180;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -16,7 +16,11 @@ const ease = (t: number): number => t * t * (3 - 2 * t);
 /** Speed at which the feet of each clip stay in place, in metres per second. */
 const CLIP_SPEED = { walk: 1.35, run: 3.6 } as const;
 /** Where the grip of each gun sits: right, below the eye, forward. Close to the arm hitboxes. */
-const HOLD: readonly [THREE.Vector3, THREE.Vector3] = [new THREE.Vector3(0.09, -0.255, -0.27), new THREE.Vector3(0.03, -0.235, -0.44)];
+const HOLD: readonly [THREE.Vector3, THREE.Vector3, THREE.Vector3] = [
+  new THREE.Vector3(0.09, -0.255, -0.27), new THREE.Vector3(0.03, -0.235, -0.44), new THREE.Vector3(0.17, -0.27, -0.33),
+];
+/** With a knife the left hand is held up in front of the chest: where, which way the fingers and the palm point. */
+const GUARD = { at: new THREE.Vector3(-0.13, -0.30, -0.30), fingers: new THREE.Vector3(0.45, 0.80, -0.30), palm: new THREE.Vector3(0.55, -0.45, 0.70) } as const;
 
 /** The other player. The body follows clips from the waist down; the upper body aims, and the hands hold the gun. */
 export class OpponentModel {
@@ -26,7 +30,7 @@ export class OpponentModel {
   private readonly pivot = new THREE.Group();
   private mixer: THREE.AnimationMixer | null = null;
   private actions: Record<'idle' | 'walk' | 'run' | 'crouch', THREE.AnimationAction> | null = null;
-  private guns: [Gun, Gun] | null = null;
+  private guns: Guns | null = null;
   private bones = new Map<string, THREE.Bone>();
   /** Directions of the upper body while standing still and facing forward. */
   private readonly calm = new Map<string, THREE.Quaternion>();
@@ -38,6 +42,8 @@ export class OpponentModel {
   private stride = 0;
   private fallen = 0;
   private kick = 0;
+  /** Milliseconds since the last stab. */
+  private stab = 1e9;
   /** Share of the reload that has passed, and the gun it belongs to. */
   private reloading = 0;
   private slot: Slot = 0;
@@ -54,7 +60,7 @@ export class OpponentModel {
     this.root.add(this.pivot);
   }
 
-  setModel(soldier: GLTF, rifle: GLTF, pistol: GLTF): void {
+  setModel(soldier: GLTF, files: GunFiles): void {
     const body = soldier.scene;
     // The first-person sleeves live in the same file and belong to the other scene.
     body.getObjectByName('arms')?.removeFromParent();
@@ -97,8 +103,8 @@ export class OpponentModel {
     for (const n of ['Spine', 'Spine1', 'Spine2', 'Neck', 'Head', 'L_Clavicle', 'R_Clavicle']) {
       this.calm.set(n, bone(n).getWorldQuaternion(new THREE.Quaternion()));
     }
-    this.guns = [new Gun(rifle, 0), new Gun(pistol, 1)];
-    this.root.add(this.guns[0].root, this.guns[1].root);
+    this.guns = makeGuns(files, false);
+    this.root.add(...this.guns.map((g) => g.root));
   }
 
   /** Shown somewhere harmless during the warm-up, so its materials are ready before it is first seen. */
@@ -108,8 +114,9 @@ export class OpponentModel {
     for (const g of this.guns ?? []) g.root.visible = on;
   }
 
-  fired(): void {
-    this.kick = 1;
+  fired(slot: Slot): void {
+    if (slot === KNIFE) this.stab = 0;
+    else this.kick = 1;
     this.reloading = 0;
   }
 
@@ -150,7 +157,7 @@ export class OpponentModel {
       this.v.y += ((jump ? 0 : (v.z - this.last.z) / seconds) - this.v.y) * k;
     } else this.v.set(0, 0);
     this.last = { x: v.x, z: v.z };
-    const speed = v.alive ? Math.min(this.v.length(), WEAPONS[1].runSpeed) : 0;
+    const speed = v.alive ? Math.min(this.v.length(), WEAPONS[KNIFE].runSpeed) : 0;
 
     // Legs turn towards the movement. Going back, they keep facing forward and step backwards.
     let want = 0;
@@ -236,7 +243,7 @@ export class OpponentModel {
   private aimUpper(v: OpponentView): void {
     const down = ease(clamp((this.fallen - 0.15) / 0.85, 0, 1));
     // The body turns a little sideways behind a rifle, and bends with the aim. The rest of the bend is in the arms.
-    const blade = v.slot === 0 ? -24 * RAD : -6 * RAD;
+    const blade = (v.slot === 0 ? -24 : v.slot === KNIFE ? 20 * stabPose(this.stab) - 14 : -6) * RAD;
     const lean = (7 + 9 * (v.crouch / BODY.crouchTicks)) * RAD;
     // Hitboxes do not bend, so the body bends little and the arms do the rest.
     const tilt = v.pitch * (v.pitch > 0 ? 0.45 : 0.75);
@@ -259,15 +266,15 @@ export class OpponentModel {
 
   private holdGun(v: OpponentView, seconds: number): void {
     const guns = this.guns!;
-    guns[0].root.visible = this.forced || v.slot === 0;
-    guns[1].root.visible = this.forced || v.slot === 1;
+    for (const g of guns) g.root.visible = this.forced || v.slot === g.slot;
     const gun = guns[v.slot];
     this.kick = Math.max(0, this.kick - seconds / 0.12);
-    if (this.reloading > 0) this.reloading += seconds / WEAPONS[v.slot].reloadSeconds;
+    this.stab += seconds * 1000;
+    if (this.reloading > 0) this.reloading += seconds / Math.max(0.1, WEAPONS[v.slot].reloadSeconds);
     // Changing guns, falling and a new round all end it early.
     if (this.reloading >= 1 || v.slot !== this.slot || !v.alive) this.reloading = 0;
     this.slot = v.slot;
-    const pose = reloadPose(v.slot, this.reloading);
+    const pose = reloadPose(v.slot === 0 ? 0 : 1, this.reloading);
     gun.setBolt(Math.max(0, this.kick * 2 - 1, pose.rack));
     gun.setMag(pose.magDown, pose.magSeen);
     const down = ease(clamp((this.fallen - 0.1) / 0.7, 0, 1));
@@ -280,6 +287,15 @@ export class OpponentModel {
     g.rotation.set(v.pitch + this.kick * 0.03 + pose.tilt * 0.2, 0, pose.tilt * -0.35);
     this.t1.copy(hold).sub(grip);
     this.t1.z += this.kick * 0.035;
+    if (v.slot === KNIFE) {
+      // Ready in front of the chest with the point up, then straight ahead.
+      const out = v.alive ? stabPose(this.stab) : 0;
+      g.rotation.x += 0.45 * (1 - out);
+      g.rotation.y = 0.35 * (1 - out);
+      this.t1.x -= 0.10 * out;
+      this.t1.y += 0.06 * out;
+      this.t1.z -= 0.27 * out;
+    }
     this.t1.applyEuler(g.rotation);
     g.position.set(0, eyeHeight(v.crouch), 0).add(this.t1);
     if (down > 0) {
@@ -293,10 +309,29 @@ export class OpponentModel {
     placeHand(this.arms!.R, gun, 'grip-right', this.t3.set(0.75, -1, 0.35).applyQuaternion(g.getWorldQuaternion(this.q)), loose, this.root);
     this.t3.set(-0.7, -1, 0.1).applyQuaternion(g.getWorldQuaternion(this.q));
     if (this.reloading > 0) this.reachMag(gun, pose, this.t3);
+    else if (v.slot === KNIFE) this.guard(v, loose);
     else placeHand(this.arms!.L, gun, 'grip-left', this.t3, loose, this.root);
-    curlFingers(this.bones, 'R', [0.55, 1.05, 1.1, 1.1], [0.1, 0.1, 0.35]);
-    const wrap = v.slot === 0 ? 0.75 : 0.95;
+    if (v.slot === KNIFE) curlFingers(this.bones, 'R', FIST, THUMB);
+    else curlFingers(this.bones, 'R', [0.55, 1.05, 1.1, 1.1], [0.1, 0.1, 0.35]);
+    const wrap = v.slot === 0 ? 0.75 : v.slot === KNIFE ? 1.15 : 0.95;
     curlFingers(this.bones, 'L', [wrap, wrap, wrap, wrap], [0.1, 0.1, 0.25]);
+  }
+
+  /** The free hand, while the other one holds a knife. */
+  private guard(v: OpponentView, loose: number): void {
+    at.copy(GUARD.at).applyAxisAngle(SIDE, v.pitch);
+    at.y += eyeHeight(v.crouch);
+    this.root.localToWorld(at);
+    x.copy(GUARD.fingers).normalize();
+    y.copy(GUARD.palm).addScaledVector(x, -x.dot(GUARD.palm)).normalize();
+    this.root.getWorldQuaternion(this.q);
+    x.applyQuaternion(this.q);
+    z.crossVectors(x, y.applyQuaternion(this.q));
+    axes(x, z, handTurn);
+    const arm = this.arms!.L;
+    if (loose > 0) at.lerp(hang(arm, -1, this.root), loose);
+    arm.reach(at, this.t3);
+    if (loose < 1) setWorldRotation(arm.end, handTurn);
   }
 
   /** The left hand leaves the gun, takes the magazine out, puts one in and loads the first round. */
@@ -322,18 +357,25 @@ const y = new THREE.Vector3();
 const z = new THREE.Vector3();
 const at = new THREE.Vector3();
 const limp = new THREE.Vector3();
+const SIDE = new THREE.Vector3(1, 0, 0);
 const handTurn = new THREE.Quaternion();
 
 /** How each hand sits on a gun, in gun space: finger direction, palm direction, and the way from the grip back to the wrist. */
 const HANDS = {
   'right-0': { fingers: [0.1, -0.36, -0.93], palm: [-1, 0, -0.1], back: 0.078, out: 0.030 },
   'right-1': { fingers: [0.08, -0.22, -0.97], palm: [-1, 0, -0.08], back: 0.080, out: 0.031 },
+  // Round the handle of the knife, with the thumb on the side of the blade.
+  'right-2': { fingers: [0.06, -0.66, -0.75], palm: [-0.97, -0.10, 0.05], back: 0.072, out: 0.030 },
   'left-0': { fingers: [0.62, 0.16, -0.77], palm: [0.12, 1, 0.1], back: 0.075, out: 0.022 },
   'left-1': { fingers: [0.55, -0.30, -0.78], palm: [0.85, 0.05, 0.45], back: 0.080, out: 0.034 },
+  'left-2': { fingers: [0.55, -0.30, -0.78], palm: [0.85, 0.05, 0.45], back: 0.080, out: 0.034 },
   mag: { fingers: [0.35, 0.18, -0.92], palm: [0.94, 0.0, 0.34], back: 0.070, out: 0.034 },
   // Over the top of the rifle, to the handle on its right side.
   'bolt-0': { fingers: [0.80, -0.45, -0.40], palm: [-0.45, -0.89, 0.1], back: 0.085, out: 0.020 },
 } as const;
+/** Fingers closed round the handle of a knife. */
+export const FIST: readonly [number, number, number, number] = [1.22, 1.30, 1.34, 1.36];
+export const THUMB: readonly [number, number, number] = [0.15, 0.05, 0.55];
 
 /** Wrist position and direction for a hand on the gun, in the world. */
 export function handOnGun(gun: Gun, grip: Grip, offset: THREE.Vector3 | null, position: THREE.Vector3, rotation: THREE.Quaternion): void {
@@ -350,15 +392,19 @@ export function handOnGun(gun: Gun, grip: Grip, offset: THREE.Vector3 | null, po
   axes(x, z, rotation);
 }
 
+/** Where a hand lands beside a falling body. */
+function hang(arm: Limb, out: 1 | -1, body: THREE.Object3D): THREE.Vector3 {
+  arm.upper.getWorldPosition(limp);
+  limp.add(new THREE.Vector3(out * 0.34, -0.2, 0.12).applyAxisAngle(UP, body.rotation.y));
+  limp.y = Math.max(body.position.y + 0.05, limp.y - 0.12);
+  return limp;
+}
+
 function placeHand(arm: Limb, gun: Gun, grip: 'grip-right' | 'grip-left', pole: THREE.Vector3, loose: number, body: THREE.Object3D): void {
   handOnGun(gun, grip, null, at, handTurn);
   if (loose > 0) {
     // Falling: the hands let go and drop beside the body.
-    arm.upper.getWorldPosition(limp);
-    const out = grip === 'grip-right' ? 1 : -1;
-    limp.add(new THREE.Vector3(out * 0.34, -0.2, 0.12).applyAxisAngle(UP, body.rotation.y));
-    limp.y = Math.max(body.position.y + 0.05, limp.y - 0.12);
-    at.lerp(limp, loose);
+    at.lerp(hang(arm, grip === 'grip-right' ? 1 : -1, body), loose);
   }
   arm.reach(at, pole);
   if (loose < 1) setWorldRotation(arm.end, handTurn);

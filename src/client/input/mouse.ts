@@ -9,6 +9,8 @@ export class Mouse {
   yaw = 0;
   pitch = 0;
   sensitivity: number = VIEW.defaultSensitivity;
+  /** How much closer everything looks while aiming. The mouse gets slower by the same share, so it feels the same. */
+  zoom = 1;
   /** Whether the browser agreed to switch off mouse acceleration. */
   raw = false;
   /** Lone huge jumps that were ignored. Some Windows systems report these by mistake. */
@@ -73,7 +75,7 @@ export class Mouse {
     }
     this.recent = Math.max(size, this.recent * 0.7);
     this.lastAt = at;
-    const k = (this.sensitivity * VIEW.degreesPerCount * Math.PI) / 180;
+    const k = (this.sensitivity * VIEW.degreesPerCount * Math.PI) / 180 / this.zoom;
     this.yaw -= dx * k;
     this.pitch = clamp(this.pitch - dy * k, -VIEW.maxPitch, VIEW.maxPitch);
   }

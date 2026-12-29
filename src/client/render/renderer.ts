@@ -53,17 +53,17 @@ export class Renderer {
     const assets = await loadAssets(this.gl, onProgress);
     await this.world.build(this.gl, assets);
     // The sleeves are copied before the opponent throws them away.
-    this.viewmodel.setModels(assets.soldier, assets.rifle, assets.pistol, this.world.scene.environment, shareProbes(this.world.probes!));
+    this.viewmodel.setModels(assets.soldier, assets, this.world.scene.environment, shareProbes(this.world.probes!));
     await breathe();
-    const { soldier, rifle, pistol } = assets;
+    const { soldier } = assets;
     const still = clone(soldier.scene);
     this.another = () => {
       const body = new OpponentModel();
-      body.setModel({ ...soldier, scene: clone(still) as THREE.Group }, rifle, pistol);
+      body.setModel({ ...soldier, scene: clone(still) as THREE.Group }, assets);
       this.world.scene.add(body.root);
       return body;
     };
-    this.opponent.setModel(soldier, rifle, pistol);
+    this.opponent.setModel(soldier, assets);
     await breathe();
     this.setQuality(this.quality);
     await warmUp(this.gl, this.post!, [[this.world.scene, this.camera], [this.viewmodel.scene, this.viewmodel.camera]], (on) => {

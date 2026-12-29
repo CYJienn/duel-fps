@@ -45,9 +45,11 @@ export function guideParts(keys: Keys, onEnd: (() => void) | null): HTMLElement[
         'Shoot your opponent until their health is gone. That wins the round.',
         `The first to win ${MATCH.roundsToWin} rounds wins the duel. You change sides after every round.`,
         `A round lasts ${MATCH.roundMs / 1000} seconds. After ${MATCH.revealAfterMs / 1000} seconds you both see where the other one is. When the time is up, more health wins.`,
-        `Rounds ${MATCH.pistolRounds.join(' and ')}: pistols only, no helmets.`),
+        `Rounds ${MATCH.pistolRounds.join(' and ')}: pistol and knife only, no helmets.`),
       list('Tips',
         'Stand still when you shoot. Aim at head height.',
+        `${k('aim')} brings the gun to your eye: click it, or hold it. The rifle has a red dot sight.`,
+        `${k('slot3')} takes the knife. One stab kills, but only up close.`,
         `Listen for steps. ${k('walk')} makes yours silent.`)),
     keysLine(keys),
   ];

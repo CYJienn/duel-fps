@@ -123,7 +123,8 @@ src/shared/          no DOM and no three.js in here
   map.json           1    collision shapes and spawns. The visual map is built from it
   map.ts             1    loads map.json, mirrors it, hashes it (both sides must match)
   rng.ts             2    seeded random numbers for spread
-  weapons.ts         2    fire timing, recoil, inaccuracy, reload
+  weapons.ts         2    fire timing, recoil, inaccuracy, reload, aiming
+  strike.ts          8    what one shot or stab meets: a wall or a body
   sprayPattern.ts    2    our own hand-written pattern
   hitboxes.ts        2    head sphere and capsules, posed from network state
   damage.ts          2    body parts, armour, distance
@@ -154,6 +155,7 @@ src/client/
   combat.ts          2    turns shots and hits into flashes, sounds and camera movement
   input/mouse.ts     1    pointer lock, raw input, spike filter
   input/keyboard.ts  1    keys, mouse buttons and wheel, only while the mouse is captured
+  input/aimKey.ts    8    a short click keeps aiming, a long one aims while it is held
   input/keys.ts      7    which key does what, their names, and keeping them
   practice/practice.ts  7 a practice round in this browser: clock, points, hits
   practice/targets.ts   7 the bots of practice: where they stand and how they run
@@ -161,7 +163,8 @@ src/client/
   render/world.ts    1    the finished map with its baked light
   render/opponent.ts 1    animated soldier: legs from clips, arms on the gun, falling
   render/viewmodel.ts  2  own arms and gun, reload movement
-  render/gun.ts      4    one gun: muzzle, grips, bolt and magazine
+  render/gun.ts      4    one weapon: muzzle, grips, bolt, magazine, the sight on the rifle
+  render/sight.ts    8    the glass of the sight and its red dot
   render/ik.ts       4    makes an arm or leg reach a point, bends fingers
   render/effects.ts  2    tracers, flash, bullet marks, shells, sparks, smoke (pooled)
   render/post.ts     2    N8AO, bloom, AgX, SMAA
@@ -175,7 +178,8 @@ src/client/
   audio/mix.ts       5    the sums behind it: loudness, distance, muffling
   audio/clips.json   5    where each clip is in sounds.flac, written by tools/audio/pack.py
   ui/screens.ts      1    home, invite, lobby, room full, reconnect, result
-  ui/hud.ts          2    health, ammo, crosshair, hit marker, score, clock, reveal marker
+  ui/hud.ts          2    health, ammo, crosshair, hit marker, score, clock, reveal marker, weapon list, kill messages
+  ui/icons.ts        8    our own drawings of the weapons and the headshot sign
   ui/roundText.ts    3    clock and messages of a round
   ui/settings.ts     1    sensitivity, volume, headphones or speakers, graphics, crosshair colour, calm mode
   ui/debug.ts        1    ping, snapshot gaps, corrections, draw calls, aim overlay
@@ -194,6 +198,7 @@ tools/demo/               7  plays a scripted match and films it for the demo vi
 tools/assets/download.mjs 4  downloads the free files again and checks them
 tools/bake/build_map.py   4  builds the visual map from map.json and bakes light
 tools/bake/build_soldier.py  4  soldier, animation clips, first-person arms and gloves
+tools/bake/build_gear.py  8  the knife and the red dot sight
 tools/import-guns.mjs     5  turns the two downloaded guns into the game's own parts and points
 tools/bake/bake.sh        4  runs the builds. lib.py, room.py, preview.sh and check/ belong to it
 tools/look/               4  takes pictures, measures brightness and speed without a match
@@ -241,18 +246,18 @@ assets-src/          original downloads, never published
 | firstSeq | u32 | Number of the first command. Must increase |
 | lastTick | u32 | Newest snapshot received |
 | pingStamp | u16 | Client clock in ms, echoed back for the ping display |
-| *per command:* buttons | u16 | W A S D, jump, crouch, walk, fire, reload, slot 1, slot 2 |
+| *per command:* buttons | u16 | W A S D, jump, crouch, walk, fire, reload, slot 1, slot 2, aim, slot 3 |
 | yaw, pitch | u16, i16 | Rounded angles. The client predicts with the same rounded values |
 | viewTime | u32 | Opponent time shown on screen, in 1/256 tick |
 
 The client never sends a position, a hit or damage.
 
-**SNAPSHOT, server to client, 30 per second, 87 bytes plus events** (protocol version 4, since phase 5)
+**SNAPSHOT, server to client, 30 per second, 88 bytes plus events** (protocol version 6, since aiming and the knife)
 
 | Block | Fields | Bytes |
 |---|---|---|
 | Header | type u8, flags u8, tick u32, ackSeq u32, queueDepth u8, pingEcho u16, pingHold u8, phase u8, phaseEndTick u32 | 19 |
-| You | position, velocity, stance, health, armour, weapon, magazines, reload or draw time left, time to the next shot, recoil position, bloom, flinch, slowdown, shot number, life number | 49 |
+| You | position, velocity, stance, health, armour, weapon, magazines, reload or draw time left, time to the next shot, how far the gun is at the eye, recoil position, bloom, flinch, slowdown, shot number, life number | 50 |
 | Opponent | position 3×i16 (mm), velocity 3×i16 (mm/s), yaw u16, pitch i16, crouch u8, flags u8 (on the ground, alive, weapon) | 18 |
 | Events | count u8, then the list below | 1 + n |
 
@@ -572,7 +577,7 @@ You asked for a practice mode with points against standing and moving bots, for 
 
 **The guide** has the demo video, how to win and the current keys. In a 1v1 it comes after the first Ready of every invite link. At its end, or with Skip at the bottom right, the player is ready. A rematch, and a match against the bot, start without it. If the video does not arrive, the text stays and the guide ends by itself after 28 seconds.
 
-**The video** is filmed from the game: the real rules and graphics, with a script pressing the keys of both players (`tools/demo/play.ts`). 22.5 s, 1280 x 720, 2.6 MB, no sound. It loads only for the guide, after the map. Its text is not in the picture, because it names the keys the player has chosen. A unit test plays the same script and fails when a change of the rules makes the video wrong.
+**The video** is filmed from the game: the real rules and graphics, with a script pressing the keys of both players (`tools/demo/play.ts`). 22.5 s (24 s and 2.9 MB since the knife was added), 1280 x 720, 2.6 MB, no sound. It loads only for the guide, after the map. Its text is not in the picture, because it names the keys the player has chosen. A unit test plays the same script and fails when a change of the rules makes the video wrong.
 
 **Found and fixed while testing:** Cloudflare's file server does not send parts of a file, so the video stopped after one or two repeats. It is now loaded completely before it plays. Before this change, a connection that broke while somebody had the settings open in the lobby would have left them on the "Reconnecting" page. Now they come back to the lobby.
 
@@ -585,6 +590,41 @@ The new browser tests cover: a practice round with points and without any messag
 **On the live site** (version `67773343`): all 14 files are the same as here, and 8 of 8 browser tests passed: practice with own keys, a timed round with its best score, the guide before a duel with Skip and with the whole video, a lost connection while reading, the kept settings, and both bot tests. Between two players at +150 ms, 7 of 7 shots on target hit and 0 of 8 shots aimed 2 m ahead did, as before.
 
 **Not tested:** how practice feels with a real mouse, and side buttons of a real mouse.
+
+---
+
+### Knife, aiming, weapon list and kill messages (29 December 2026)
+
+You asked for four things: the three weapons above the ammunition with the one in use glowing, aiming with the right mouse button as in PUBG on a computer, a knife on key 3 that kills with one stab, and a message at the top right for every kill.
+
+**Aiming.** The server knows about it, because it changes the spread and the speed. All it sees is a pressed button. What a short click and a long press mean is decided in the browser (`src/client/input/aimKey.ts`). The mouse slows down by exactly the zoom, so the picture moves at the same pace under the crosshair. Recoil is the same as without aiming.
+
+- **Rifle:** 1.7 times closer, through a red dot sight. The dot takes the place of the crosshair and shows where the next bullet goes before spread and recoil, like the crosshair does. The sight sits on the rifle all the time, also on the opponent's.
+- **Pistol:** 1.3 times closer, without a sight. The crosshair stays.
+
+**Knife.** Both mouse buttons stab. The server decides, with the same rewind as for shots. One function (`src/shared/strike.ts`) says what a shot or a stab meets, for the server, for practice and for what the browser shows at once. A stab is 20 cm wide and reaches 1.7 m, not through walls and not round corners. It works in pistol rounds, and not before the start of a round.
+
+**Kill messages** are made in the browser from the KILL message the server already sent. They stay for 5 seconds, five at most. Your own name is shown as "You", like in the score.
+
+**The bot** does not aim with the right button and does not use the knife. Its four levels were measured without them, so they are as strong as before. A player who aims is a little more precise than before.
+
+**Models and sounds.** The knife and the sight are our own work, made by `tools/bake/build_gear.py`: 1.0 MB together. The gloves lost their shine, because woven cloth has none, and folds that turned away from the eye lit up. Three knife sounds come from recordings that were already in the project.
+
+**Keys.** Players who already changed their keys keep them. Aim and knife are added on right click and 3, or on a free key if those are taken.
+
+The messages between browser and server changed (protocol version 6). A page that is still open from before is told to reload.
+
+**Tests:** types, 174 unit tests, 31 room tests and all 28 browser tests (2 new) pass on this laptop, but the browser tests did not all pass in one run. The laptop was short of memory (0.7 to 2.5 GB free) and slowed down by its heat and power limits. In that state some tests failed with a ping of 4 to 8 s on a local connection, or because the map took more than 5 s to prepare. Each of them passed when it was repeated, with no change to the game. One failure was real: a test still expected the old length of the demo video, which is now 24 s.
+
+**Compared with the version before, on the same laptop:**
+
+| | Before | Now |
+|---|---|---|
+| Map ready after a refresh, laptop at normal speed | 2.4 s | 2.4 to 2.5 s |
+| The same, laptop slowed down | 6.1 s | 5.6 to 6.0 s |
+| Middle frame time, two players in one browser | 10.4 and 11.2 ms | 10.2 and 11.1 ms |
+
+**Not tested:** aiming and the knife with a real mouse and a real opponent, the live site with this version, other browsers.
 
 ---
 

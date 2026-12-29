@@ -33,7 +33,8 @@ const audio = new AudioEngine();
 audio.volume = loadVolume();
 audio.output = loadOutput();
 applyCrosshair();
-const combat = new Combat(renderer, new Hud(), audio, mouse);
+const display = new Hud();
+const combat = new Combat(renderer, display, audio, mouse);
 combat.calm = loadCalm();
 const gpuHint = looksIntegrated(renderer.gpu)
   ? `The browser is using ${renderer.gpu}. If this computer also has a faster graphics chip: Windows Settings > System > Display > Graphics, set your browser to High performance, then restart it.`
@@ -117,6 +118,7 @@ function openPractice(): void {
     refresh();
   });
   combat.practice = practice;
+  combat.fresh();
   pingLabel.textContent = '';
   refresh();
 }
@@ -154,7 +156,7 @@ function join(id: string, name: string): void {
   briefed = false;
   game = new Game(id, name, mouse, keyboard, combat, refresh);
   combat.game = game;
-  combat.spawned();
+  combat.fresh();
 }
 
 const leave = (): void => {
@@ -182,6 +184,7 @@ const slowHint = (): string | null => pace.seconds > 5 && pace.ms > 20 && render
 
 /** Chooses the screen for the current state. Called whenever something changes. */
 function refresh(): void {
+  display.weaponKeys(keyboard.keys);
   endPaused?.();
   endPaused = null;
   if (practice) return refreshPractice(practice);

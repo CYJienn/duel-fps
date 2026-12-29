@@ -1,4 +1,4 @@
-import { BODY, isBotLevel, NET, ROOM, type BotLevel, type Slot } from './config.ts';
+import { BODY, COMBAT, isBotLevel, KNIFE, NET, ROOM, type BotLevel, type Slot } from './config.ts';
 import { PARTS, type Part } from './hitboxes.ts';
 import type { RoundResult } from './match.ts';
 import { ALL_BUTTONS } from './movement.ts';
@@ -218,7 +218,7 @@ export interface Snapshot {
 }
 
 const SNAP_HEADER = 19;
-const YOU_BYTES = 49;
+const YOU_BYTES = 50;
 const OPP_BYTES = 18;
 const FLAG_OPPONENT = 1;
 const FLAG_PING = 2;
@@ -228,6 +228,8 @@ const MAX_EVENTS = 60;
 
 const mm = (m: number): number => Math.max(-32767, Math.min(32767, Math.round(m * 1000)));
 const u8 = (n: number): number => Math.max(0, Math.min(255, Math.round(n)));
+/** Anything unknown is the knife, which can do the least from afar. */
+const slotOf = (n: number): Slot => (n === 0 || n === 1 ? n : KNIFE);
 const bits = (...flags: boolean[]): number => flags.reduce((n, f, i) => n | (f ? 1 << i : 0), 0);
 
 /** Walks through a buffer, so the field order is written down once for each direction. */
@@ -258,8 +260,8 @@ class Cursor {
 
 function putYou(c: Cursor, p: PlayerState): void {
   for (const n of [p.x, p.y, p.z, p.vx, p.vy, p.vz]) c.pf32(n);
-  c.pu8(bits(p.grounded, p.jumpHeld, p.triggerUsed, p.helmet, p.slot === 1));
-  for (const n of [p.crouch, p.hp, p.armour, p.mags[0], p.mags[1], p.spare[0], p.spare[1], p.action, p.actionTicks]) c.pu8(n);
+  c.pu8(bits(p.grounded, p.jumpHeld, p.triggerUsed, p.helmet) | (p.slot << 4));
+  for (const n of [p.crouch, p.hp, p.armour, p.mags[0], p.mags[1], p.spare[0], p.spare[1], p.action, p.actionTicks, p.aim]) c.pu8(n);
   c.pi16(p.cooldown);
   c.pu16(p.recoil);
   c.pu16(p.bloom);
@@ -278,14 +280,15 @@ function getYou(c: Cursor): PlayerState {
   const mags: [number, number] = [c.u8(), c.u8()];
   const spare: [number, number] = [c.u8(), c.u8()];
   const [action, actionTicks] = [c.u8(), c.u8()];
+  const aim = Math.min(COMBAT.aimTicks, c.u8());
   const cooldown = c.i16();
   const [recoil, bloom] = [c.u16(), c.u16()];
   const [flinchUp, flinchRight] = [c.i16(), c.i16()];
   const [slow, shotNumber] = [c.u16(), c.u16()];
   return {
-    x, y, z, vx, vy, vz, crouch, slow, hp, armour, mags, spare, action, actionTicks, cooldown, recoil, bloom,
+    x, y, z, vx, vy, vz, crouch, slow, hp, armour, mags, spare, action, actionTicks, aim, cooldown, recoil, bloom,
     flinchUp, flinchRight, shotNumber, life: c.u8(),
-    grounded: (f & 1) !== 0, jumpHeld: (f & 2) !== 0, triggerUsed: (f & 4) !== 0, helmet: (f & 8) !== 0, slot: f & 16 ? 1 : 0,
+    grounded: (f & 1) !== 0, jumpHeld: (f & 2) !== 0, triggerUsed: (f & 4) !== 0, helmet: (f & 8) !== 0, slot: slotOf(f >> 4),
   };
 }
 
@@ -293,7 +296,7 @@ function putEvent(c: Cursor, e: GameEvent): void {
   c.pu8(EVENT_IDS[e.t]);
   switch (e.t) {
     case 'shot':
-      c.pu8(e.seat | (e.slot << 1) | (TARGETS.indexOf(e.target) << 2));
+      c.pu8(e.seat | (e.slot << 1) | (TARGETS.indexOf(e.target) << 3));
       c.pu16(e.number);
       for (const n of [e.x, e.y, e.z]) c.pi16(mm(n));
       break;
@@ -320,12 +323,11 @@ function putEvent(c: Cursor, e: GameEvent): void {
 
 function getEvent(c: Cursor): GameEvent | null {
   const id = c.u8();
-  const slotOf = (n: number): Slot => (n ? 1 : 0);
   if (id === EVENT_IDS.shot) {
     const f = c.u8();
     const number = c.u16();
     const [x, y, z] = [c.i16() / 1000, c.i16() / 1000, c.i16() / 1000];
-    return { t: 'shot', seat: f & 1, slot: slotOf(f & 2), number, x, y, z, target: TARGETS[f >> 2] ?? 'none' };
+    return { t: 'shot', seat: f & 1, slot: slotOf((f >> 1) & 3), number, x, y, z, target: TARGETS[f >> 3] ?? 'none' };
   }
   if (id === EVENT_IDS.kill) return { t: 'kill', seat: c.u8() & 1, slot: slotOf(c.u8()), headshot: c.u8() !== 0 };
   if (id === EVENT_IDS.noise) {
@@ -363,7 +365,7 @@ export function encodeSnapshot(s: Snapshot): ArrayBuffer {
     c.pu16(e.yaw);
     c.pi16(e.pitch);
     c.pu8(e.crouch);
-    c.pu8(bits(e.grounded, e.alive, e.slot === 1));
+    c.pu8(bits(e.grounded, e.alive) | (e.slot << 2));
   }
   c.pu8(events.length);
   for (const ev of events) putEvent(c, ev);
@@ -386,7 +388,7 @@ export function decodeSnapshot(buf: ArrayBuffer): Snapshot | null {
   if (hasOpponent) {
     const [x, y, z, vx, vy, vz] = [c.i16(), c.i16(), c.i16(), c.i16(), c.i16(), c.i16()].map((n) => n / 1000) as [number, number, number, number, number, number];
     const [yaw, pitch, crouch, f] = [c.u16(), c.i16(), Math.min(BODY.crouchTicks, c.u8()), c.u8()];
-    opponent = { x, y, z, vx, vy, vz, yaw, pitch, crouch, grounded: (f & 1) !== 0, alive: (f & 2) !== 0, slot: f & 4 ? 1 : 0 };
+    opponent = { x, y, z, vx, vy, vz, yaw, pitch, crouch, grounded: (f & 1) !== 0, alive: (f & 2) !== 0, slot: slotOf(f >> 2) };
   }
   const events: GameEvent[] = [];
   try {

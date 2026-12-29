@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { AimKey } from '../../src/client/input/aimKey.ts';
 import { ACTION_LIST, buttonsByCode, changeKey, defaultKeys, keyName, readKeys, refused } from '../../src/client/input/keys.ts';
 import type { Keyboard } from '../../src/client/input/keyboard.ts';
 import type { Mouse } from '../../src/client/input/mouse.ts';
 import { accuracy, Practice, type PracticeFeedback } from '../../src/client/practice/practice.ts';
 import { Targets, type Kind } from '../../src/client/practice/targets.ts';
 import { DEMO, DEMO_SECONDS, demoText } from '../../src/client/ui/demo.ts';
-import { PRACTICE, TICK_MS, TICK_RATE, WEAPONS } from '../../src/shared/config.ts';
+import { COMBAT, KNIFE, PRACTICE, TICK_MS, TICK_RATE, WEAPONS } from '../../src/shared/config.ts';
 import type { Vec3 } from '../../src/shared/map.ts';
 import { BTN } from '../../src/shared/movement.ts';
 import { clearView, groundAt } from '../../src/shared/nav.ts';
@@ -44,6 +45,15 @@ describe('keys', () => {
     for (const bad of [null, '', '{', '[]', '7', '{"jump":5}', '{"jump":"ControlLeft"}', '{"jump":"KeyW"}']) expect(readKeys(bad), String(bad)).toEqual(defaultKeys());
   });
 
+  it('stay as they were when the game has learned new actions since', () => {
+    const { aim: _aim, slot3: _slot3, ...old } = { ...defaultKeys(), crouch: 'ShiftLeft', walk: 'KeyC' };
+    expect(readKeys(JSON.stringify(old))).toEqual({ ...old, aim: 'Mouse2', slot3: 'Digit3' });
+    // Somebody already uses the right button and the 3 for something else.
+    const keys = readKeys(JSON.stringify({ ...old, jump: 'Mouse2', reload: 'Digit3' }));
+    expect([keys.jump, keys.reload, keys.walk]).toEqual(['Mouse2', 'Digit3', 'KeyC']);
+    expect(new Set(Object.values(keys)).size).toBe(ACTION_LIST.length);
+  });
+
   it('refuse those that belong to the browser', () => {
     for (const code of ['ControlLeft', 'AltRight', 'MetaLeft', 'F5', 'Tab', 'Escape', '']) expect(refused(code), code).toBeTruthy();
     for (const code of ['KeyQ', 'Mouse1', 'Mouse4', 'WheelUp', 'CapsLock', 'Numpad0', 'Backspace']) expect(refused(code), code).toBe(null);
@@ -52,6 +62,39 @@ describe('keys', () => {
   it('have readable names', () => {
     expect(['KeyW', 'Digit1', 'ShiftLeft', 'Space', 'ArrowUp', 'Mouse0', 'WheelDown', 'Numpad5', 'NumpadAdd', 'CapsLock'].map(keyName))
       .toEqual(['W', '1', 'Shift', 'Space', 'Arrow Up', 'Left click', 'Wheel down', 'Numpad 5', 'Numpad Add', 'Caps Lock']);
+  });
+});
+
+describe('right mouse button', () => {
+  const me = (over: object = {}) => ({ slot: 0 as 0 | 1 | 2, action: 0, hp: 100, ...over });
+  /** Presses the button in the steps marked with x and says in which steps the player aims. */
+  const press = (key: AimKey, steps: string, state = me()): string =>
+    [...steps].map((s) => (key.read(s === 'x' ? BTN.aim : 0, state) & BTN.aim ? 'x' : '.')).join('');
+
+  it('aims while it is held', () => {
+    const long = 'x'.repeat(COMBAT.aimClickTicks + 5);
+    expect(press(new AimKey(), `..${long}...`)).toBe(`..${long}...`);
+  });
+
+  it('keeps aiming after a short click, until the next one', () => {
+    expect(press(new AimKey(), '.x.....x...xx....x..')).toBe('.xxxxxx....xxxxxx...');
+  });
+
+  it('lets go for a reload, another weapon and a new round', () => {
+    for (const other of [{ action: 1 }, { slot: 1 }, { hp: 0 }]) {
+      const key = new AimKey();
+      expect(press(key, 'x..')).toBe('xxx');
+      expect(press(key, '..', me(other))).toBe('..');
+      expect(press(key, '..')).toBe('..');
+    }
+    const key = new AimKey();
+    press(key, 'x.');
+    key.reset();
+    expect(press(key, '..')).toBe('..');
+  });
+
+  it('stabs once with a knife instead of holding on', () => {
+    expect(press(new AimKey(), 'x...', me({ slot: KNIFE }))).toBe('x...');
   });
 });
 
@@ -128,7 +171,7 @@ function round(kind: Kind, timed: boolean) {
   const keyboard = { take: () => buttons } as unknown as Keyboard;
   const feedback: PracticeFeedback = {
     fired: () => log.push('fired'), stepped: () => undefined, spawned: () => undefined,
-    event: (e) => log.push(e.t === 'hit' ? `${e.part}${e.kill ? ' kill' : ''}` : e.t), scored: (n) => log.push(String(n)),
+    event: (e) => log.push(e.t === 'hit' ? `${e.part}${e.kill ? ' kill' : ''}` : e.t === 'kill' ? `weapon ${e.slot + 1}${e.headshot ? ' headshot' : ''}` : e.t), scored: (n) => log.push(String(n)),
   };
   let over = 0;
   const p = new Practice(mouse, keyboard, feedback, () => over++, dice(3));
@@ -153,7 +196,7 @@ describe('practice round', () => {
     const near = p.views.map((v, i) => [Math.hypot(v.x - p.prediction.state!.x, v.z - p.prediction.state!.z), i] as const).sort((a, b) => a[0] - b[0])[0]![1];
     aim(near, 1.68);
     run(1, BTN.fire);
-    expect(log).toEqual(['fired', 'head kill', '150']);
+    expect(log).toEqual(['fired', 'head kill', 'weapon 1 headshot', '150']);
     expect(p.score).toEqual({ points: 150, shots: 1, hits: 1, kills: 1, heads: 1 });
     expect(p.targets.list[near]!.alive).toBe(false);
     // A shot at the ceiling.
@@ -162,6 +205,24 @@ describe('practice round', () => {
     run(1, BTN.fire);
     expect(p.score).toEqual({ points: 150, shots: 2, hits: 1, kills: 1, heads: 1 });
     expect([accuracy(p.score), accuracy({ ...p.score, shots: 0 })]).toEqual([50, 0]);
+  });
+
+  it('the knife kills with one stab, but only from close by', () => {
+    const { p, log, run, aim } = round('still', true);
+    run(1, BTN.slot3);
+    run(Math.round(WEAPONS[KNIFE].deploySeconds * TICK_RATE));
+    aim(0, 1.3);
+    run(1, BTN.fire);
+    expect(log).toEqual(['fired']);
+    const { x, z } = p.views[0]!;
+    const me = p.prediction.state!;
+    const far = Math.hypot(me.x - x, me.z - z);
+    p.prediction.place({ ...me, x: x + ((me.x - x) / far) * 1.2, z: z + ((me.z - z) / far) * 1.2 });
+    run(40);
+    aim(0, 1.3);
+    run(1, BTN.fire);
+    expect(log.slice(1)).toEqual(['fired', 'chest kill', 'weapon 3', `${PRACTICE.points.kill}`]);
+    expect(p.score).toMatchObject({ shots: 2, hits: 1, kills: 1, heads: 0 });
   });
 
   it('takes as many bullets to the body as a match, and pays more for a moving bot', () => {

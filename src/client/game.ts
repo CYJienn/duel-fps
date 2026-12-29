@@ -8,6 +8,7 @@ import {
 } from '../shared/protocol.ts';
 import type { PlayerState } from '../shared/player.ts';
 import type { Shot } from '../shared/weapons.ts';
+import { AimKey } from './input/aimKey.ts';
 import type { Keyboard } from './input/keyboard.ts';
 import type { Mouse } from './input/mouse.ts';
 import { ServerClock } from './net/clock.ts';
@@ -65,6 +66,7 @@ export class Game {
   private seq = 0;
   private outbox: Command[] = [];
   private accumulator = 0;
+  private readonly aimKey = new AimKey();
   private lastSnapshotAt = 0;
   /** The life for which the view was last turned to face out of the spawn. */
   private facedLife: number | null = null;
@@ -212,6 +214,7 @@ export class Game {
     this.delayed = [];
     this.ownShots.clear();
     this.accumulator = 0;
+    this.aimKey.reset();
     this.lastSnapshotAt = 0;
   }
 
@@ -245,6 +248,7 @@ export class Game {
     this.facedLife = life;
     // Shots and noises from the last round that were not shown yet.
     this.delayed = [];
+    this.aimKey.reset();
     this.mouse.yaw = (Math.abs(a.x - x) < Math.abs(b.x - x) ? a : b).yaw;
     this.mouse.pitch = 0;
     this.feedback.spawned();
@@ -298,10 +302,10 @@ export class Game {
       return;
     }
     // Read even when it is not used, or a click during the countdown would fire at the start.
-    const buttons = this.keyboard.take();
+    const buttons = this.aimKey.read(this.keyboard.take(), this.prediction.state);
     const command: Command = {
       seq: ++this.seq,
-      buttons: buttonsIn(this.phase, buttons),
+      buttons: buttonsIn(this.phase, buttons, this.prediction.state!.slot),
       yaw: packYaw(this.mouse.yaw),
       pitch: packPitch(this.mouse.pitch),
       viewTime: Math.round((this.opponentView?.tick ?? this.viewTick) * 256),

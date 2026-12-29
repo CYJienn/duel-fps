@@ -46,9 +46,29 @@ html, body { margin: 0; height: 100%; background: #101316; color: var(--ink); ov
 #enemy { position: absolute; left: 50%; top: 50%; }
 #enemy::before { content: ''; position: absolute; left: -9px; top: -9px; width: 18px; height: 18px; background: #ff4b38; clip-path: polygon(0 0, 100% 0, 50% 100%); filter: drop-shadow(0 0 1px #000); }
 #note { position: absolute; left: 0; right: 0; top: 64%; text-align: center; font-size: 20px; font-weight: 600; text-shadow: 0 2px 6px #000; }
-#health, #gun { position: absolute; bottom: 18px; padding: 6px 14px; background: #0007; border-radius: 4px; font-size: 14px; color: #c9d0d5; }
+#health, #corner { position: absolute; bottom: 18px; }
+#health, #gun { padding: 6px 14px; background: #0007; border-radius: 4px; font-size: 14px; color: #c9d0d5; }
 #health { left: 18px; }
-#gun { right: 18px; }
+#corner { right: 18px; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+#arms { display: grid; gap: 4px; }
+.arm { display: grid; grid-template-columns: auto 1fr 58px; align-items: center; gap: 10px; min-width: 190px; padding: 5px 10px 5px 6px; background: #0006; border: 1px solid transparent; border-radius: 4px; font-size: 14px; color: #aab3b9; }
+.arm kbd { min-width: 24px; padding: 1px 6px; border: 1px solid #ffffff2e; border-radius: 3px; font: inherit; font-weight: 600; text-align: center; }
+.arm .icon { justify-self: end; }
+.arm.now { color: #ffd68a; border-color: var(--accent); background: #4a340c99; font-weight: 600; text-shadow: 0 0 10px #e8b04bcc; box-shadow: 0 0 16px #e8b04b80, inset 0 0 12px #e8b04b33; }
+.arm.now kbd { background: var(--accent); border-color: var(--accent); color: #1b1405; text-shadow: none; }
+.arm.now .icon { filter: drop-shadow(0 0 5px #e8b04b); }
+.arm.none { opacity: 0.4; }
+.icon { display: block; height: 18px; width: auto; }
+.icon.knife { height: 13px; }
+#kills { position: absolute; right: 16px; top: 42px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.killed { display: flex; align-items: center; gap: 10px; padding: 5px 12px; background: #000000a6; border: 1px solid #ffffff1f; border-radius: 4px; font-size: 15px; font-weight: 600; animation: arrive 0.14s ease-out; transition: opacity 0.4s; }
+.killed.going { opacity: 0; }
+.killed.ours { border-color: var(--accent); }
+.killed span { max-width: 15ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ours .killer, .theirs .victim { color: #ffd68a; }
+.ours .victim, .theirs .killer { color: #ff9c8c; }
+.killed .bullseye { color: #ff5a47; }
+@keyframes arrive { from { opacity: 0; translate: 16px; } }
 #health b, #gun b { font-size: 28px; line-height: 1; color: var(--ink); margin: 0 6px 0 2px; }
 #health b.low, #gun b.low { color: #ff7461; }
 #ping { position: absolute; right: 16px; top: 12px; font-size: 14px; text-shadow: 0 1px 2px #000; }

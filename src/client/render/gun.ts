@@ -1,19 +1,34 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
-import type { Slot } from '../../shared/config.ts';
+import { isGun, KNIFE, type Slot } from '../../shared/config.ts';
 import { between } from './reload.ts';
+import { sightGlass } from './sight.ts';
 
 export type Grip = 'grip-right' | 'grip-left' | 'grip-mag' | 'grip-bolt';
-export type Point = 'muzzle' | 'port' | Grip;
-const NAMES = ['rifle', 'pistol'] as const;
+/** eye: the middle of the sight, which comes in front of the eye when aiming. The muzzle of the knife is its tip. */
+export type Point = 'muzzle' | 'port' | 'eye' | Grip;
+const NAMES = ['rifle', 'pistol', 'knife'] as const;
 /** How far the bolt or slide opens, how far the magazine moves back for each metre down, and how far it rocks forward first. */
-const MOVES = [{ bolt: 0.085, back: 0.05, rock: 0.42 }, { bolt: 0.036, back: 0.36, rock: 0 }] as const;
+const MOVES = [{ bolt: 0.085, back: 0.05, rock: 0.42 }, { bolt: 0.036, back: 0.36, rock: 0 }, { bolt: 0, back: 0, rock: 0 }] as const;
+/** The line over both iron sights of the pistol. The rifle has a red dot sight instead. */
+const PISTOL_EYE = new THREE.Vector3(0, 0.0325, 0.045);
 
 const SIDEWAYS = new THREE.Vector3(1, 0, 0);
 
-/** One gun with its moving parts and the named points that hands, flashes and shells use. */
+export interface GunFiles {
+  rifle: GLTF;
+  pistol: GLTF;
+  /** The knife and the red dot sight. */
+  gear: GLTF;
+}
+export type Guns = readonly [Gun, Gun, Gun];
+/** One of each. Only our own sight shows the dot, because it is always drawn in the middle of the picture. */
+export const makeGuns = (files: GunFiles, own: boolean): Guns => [new Gun(files, 0, own), new Gun(files, 1, own), new Gun(files, KNIFE, own)];
+
+/** One weapon with its moving parts and the named points that hands, flashes and shells use. */
 export class Gun {
   readonly root: THREE.Group;
+  /** The knife has neither of these two: they are empty then. */
   readonly mag: THREE.Object3D;
   /** The part that jumps back with every shot. */
   readonly bolt: THREE.Object3D;
@@ -22,26 +37,44 @@ export class Gun {
   private readonly magHome: THREE.Vector3;
   private readonly boltHome: THREE.Vector3;
 
-  constructor(file: GLTF, slot: Slot) {
+  constructor({ rifle, pistol, gear }: GunFiles, slot: Slot, own: boolean) {
     this.slot = slot;
     const name = NAMES[slot];
-    this.root = file.scene.clone(true);
-    const part = (id: string): THREE.Object3D => {
-      const o = this.root.getObjectByName(`${name}-${id}`);
+    const extra = gear.scene.clone(true);
+    extra.updateMatrixWorld(true);
+    const find = (from: THREE.Object3D, id: string): THREE.Object3D => {
+      const o = from.getObjectByName(id);
       if (!o) throw new Error(`The ${name} file has no part called ${id}`);
       return o;
     };
-    this.mag = part('mag');
-    this.bolt = part(slot === 0 ? 'bolt' : 'slide');
+    const place = (from: THREE.Object3D, id: string): THREE.Vector3 => find(from, id).getWorldPosition(new THREE.Vector3());
+    if (isGun(slot)) {
+      this.root = (slot === 0 ? rifle : pistol).scene.clone(true);
+      this.mag = find(this.root, `${name}-mag`);
+      this.bolt = find(this.root, `${name}-${slot === 0 ? 'bolt' : 'slide'}`);
+      this.root.updateMatrixWorld(true);
+      for (const id of ['muzzle', 'port', 'grip-right', 'grip-left', 'grip-mag', 'grip-bolt'] as const) this.points.set(id, place(this.root, `${name}-${id}`));
+      this.points.set('eye', slot === 0 ? place(extra, 'sight-eye') : PISTOL_EYE);
+      if (slot === 0) this.root.add(find(extra, 'sight-body'));
+    } else {
+      this.root = new THREE.Group();
+      this.root.add(find(extra, 'knife-body'));
+      this.mag = new THREE.Object3D();
+      this.bolt = new THREE.Object3D();
+      const [tip, grip] = [place(extra, 'knife-tip'), place(extra, 'knife-grip-right')];
+      for (const id of ['muzzle', 'port', 'eye'] as const) this.points.set(id, tip);
+      for (const id of ['grip-right', 'grip-left', 'grip-mag', 'grip-bolt'] as const) this.points.set(id, grip);
+    }
     this.magHome = this.mag.position.clone();
     this.boltHome = this.bolt.position.clone();
-    this.root.updateMatrixWorld(true);
-    for (const id of ['muzzle', 'port', 'grip-right', 'grip-left', 'grip-mag', 'grip-bolt'] as const) {
-      this.points.set(id, part(id).getWorldPosition(new THREE.Vector3()));
-    }
     this.root.traverse((o) => {
       if (o instanceof THREE.Mesh) o.castShadow = true;
     });
+    if (slot === 0) {
+      const glass = sightGlass(own);
+      glass.position.copy(this.point('eye'));
+      this.root.add(glass);
+    }
   }
 
   /** In gun space: x right, y up, -z forward. */

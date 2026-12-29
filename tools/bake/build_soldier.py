@@ -208,6 +208,13 @@ bpy.ops.object.vertex_group_normalize_all(lock_active=False)
 for mod in list(arms.modifiers):
     if mod.type != 'ARMATURE':
         arms.modifiers.remove(mod)
+# The hands are made of pieces that only lie against each other. Rounding would pull them apart, and light would show between them.
+bm = bmesh.new()
+bm.from_mesh(arms.data)
+bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0004 / arms.matrix_world.to_scale().x)
+bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if e.is_boundary], sides=10)
+bm.to_mesh(arms.data)
+bm.free()
 sub = arms.modifiers.new('round', 'SUBSURF')
 sub.levels = sub.render_levels = 1
 sub.uv_smooth = 'PRESERVE_BOUNDARIES'
@@ -254,6 +261,8 @@ nodes, links = glove.node_tree.nodes, glove.node_tree.links
 shade = next(n for n in nodes if n.type == 'BSDF_PRINCIPLED')
 shade.inputs['Roughness'].default_value = 0.86
 shade.inputs['Metallic'].default_value = 0
+# Woven cloth has no shine. With it, folds that turn away from the eye would light up.
+shade.inputs['Specular IOR Level'].default_value = 0
 colour_tex, relief_tex, relief = nodes.new('ShaderNodeTexImage'), nodes.new('ShaderNodeTexImage'), nodes.new('ShaderNodeNormalMap')
 colour_tex.image, relief_tex.image = weave_picture('soldier-glove')
 links.new(colour_tex.outputs['Color'], shade.inputs['Base Color'])

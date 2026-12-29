@@ -73,7 +73,7 @@ export class Prediction {
     const before = this.state;
     if (before && before.life !== server.life) {
       // A new round. The server holds players still at its start, so what we pressed on the way is void.
-      for (const c of this.pending) c.buttons = buttonsIn('freeze', c.buttons);
+      for (const c of this.pending) c.buttons = buttonsIn('freeze', c.buttons, server.slot);
     }
     const next = clonePlayer(server);
     let previous = clonePlayer(next);

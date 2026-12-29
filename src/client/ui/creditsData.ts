@@ -24,7 +24,7 @@ const OGA = 'https://opengameart.org/content/';
 /** All of them were cut, filtered and mixed for this game, which the CC BY licences ask us to say. */
 export const SOUNDS: readonly (readonly [string, string, string, string])[] = [
   ['Shots', 'Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney', 'CC0', `${OGA}the-free-firearm-sound-library`],
-  ['Bolt, clicks and shell cases', 'DailySounds (https://dailysounds.org)', 'CC BY 4.0, changed', `${OGA}real-foley-sfx-20-recorded-sounds`],
+  ['Bolt, clicks, shell cases and knife', 'DailySounds (https://dailysounds.org)', 'CC BY 4.0, changed', `${OGA}real-foley-sfx-20-recorded-sounds`],
   ['Footsteps on concrete, wood and metal', 'congusbongus, swuing, Eelke', 'CC BY 3.0, changed', `${OGA}footsteps-on-different-surfaces`],
   ['Gravel', 'Ali_6868', 'CC0', 'https://freesound.org/people/Ali_6868/packs/21608/'],
   ['Bullet impacts and hits', 'Jordan Irwin', 'CC0', `${OGA}thwack-sounds`],

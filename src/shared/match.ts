@@ -1,4 +1,4 @@
-import { MATCH, TICK_RATE } from './config.ts';
+import { isGun, MATCH, TICK_RATE, type Slot } from './config.ts';
 import { BTN } from './movement.ts';
 
 type SeatNo = 0 | 1;
@@ -58,9 +58,9 @@ export function matchWinner(m: Pick<MatchState, 'score'>): SeatNo | null {
 
 export const isRevealed = (phase: string, ticksLeft: number): boolean => phase === 'live' && ticksLeft <= REVEAL_TICKS;
 
-/** Before the start players may look around, change weapon and reload, but not move or shoot. */
-export const buttonsIn = (phase: string, buttons: number): number =>
-  phase === 'freeze' ? buttons & (BTN.slot1 | BTN.slot2 | BTN.reload) : buttons;
+/** Before the start players may look around, aim, change weapon and reload, but not move or shoot. */
+export const buttonsIn = (phase: string, buttons: number, slot: Slot): number =>
+  phase === 'freeze' ? buttons & (BTN.slot1 | BTN.slot2 | BTN.slot3 | BTN.reload | (isGun(slot) ? BTN.aim : 0)) : buttons;
 
 function freeze(m: MatchState, tick: number, liveTicks: number): void {
   Object.assign(m, { phase: 'freeze', phaseEndTick: tick + FREEZE_TICKS, liveTicks, result: null } satisfies Partial<MatchState>);

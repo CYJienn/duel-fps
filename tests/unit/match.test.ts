@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { clockText, roundText, type RoundView } from '../../src/client/ui/roundText.ts';
 import { Simulation } from '../../src/server/simulation.ts';
-import { MATCH } from '../../src/shared/config.ts';
+import { KNIFE, MATCH, TICK_RATE, WEAPONS } from '../../src/shared/config.ts';
 import { MAP } from '../../src/shared/map.ts';
 import {
   cloneMatch, FREEZE_TICKS, isPistolRound, isRevealed, matchWinner, newMatch, RESULT_TICKS, resumeMatch, REVEAL_TICKS, ROUND_TICKS,
@@ -177,6 +177,40 @@ describe('rounds in the simulation', () => {
     }
     expect(sim.players[0].state).toMatchObject({ x, y: 0, slot: 1, mags: [30, 13] });
     expect(sim.players[0].state.z).toBeCloseTo(z, 9);
+  });
+
+  it('a knife kills with one stab, and both players are told with what', () => {
+    const sim = new Simulation(1);
+    sim.players[0].state.hp = 0;
+    run(sim, 'live');
+    run(sim, 'freeze');
+    // Nobody stabs before the start, not even with the other mouse button.
+    press(sim, 0, BTN.slot3);
+    for (let i = 0; i < 60; i++) {
+      sim.step();
+      press(sim, 0, BTN.fire | BTN.aim);
+    }
+    expect(sim.players[0].state).toMatchObject({ slot: KNIFE, shotNumber: 0 });
+    run(sim, 'live');
+    const stab = (gap: number): void => {
+      Object.assign(sim.players[0].state, { x: 7.5, z: 0 });
+      Object.assign(sim.players[1].state, { x: 7.5 + gap, z: 0, vx: 0, vz: 0 });
+      for (let i = 0; i < TICK_RATE; i++) sim.step();
+      for (const p of sim.players) p.events = [];
+      const { queue } = sim.players[0];
+      queue.push([{ seq: queue.ackSeq + 1, buttons: BTN.fire, yaw: packYaw(-Math.PI / 2), pitch: 0, viewTime: sim.tick * 256 }]);
+      sim.step();
+    };
+    stab(2.6);
+    expect(sim.players[1].state.hp).toBe(100);
+    expect(sim.players[1].events).toMatchObject([{ t: 'shot', seat: 0, slot: KNIFE, target: 'none' }]);
+    stab(1.3);
+    expect(sim.players[1].state).toMatchObject({ hp: 0 });
+    const kill = { t: 'kill', seat: 0, slot: KNIFE, headshot: false };
+    expect(sim.players[0].events).toContainEqual(kill);
+    expect(sim.players[1].events).toContainEqual(kill);
+    expect(sim.match.phase).toBe('roundEnd');
+    expect(WEAPONS[KNIFE].magazine).toBe(0);
   });
 
   it('nobody can be hurt once the round is decided', () => {

@@ -22,7 +22,7 @@ const mb = (f) => `${(statSync(f).size / 1e6).toFixed(2)} MB`;
 
 // Longest side in pixels for each texture: [colour, relief, roughness]. Chosen so every surface has 400 to 800 pixels per metre.
 const SIZES = { floor: [2048, 1024, 512], concrete: [2048, 1024, 512], plaster: [1024, 1024, 512], dark: [1024, 1024, 512], teal: [1024, 1024, 512], orange: [1024, 1024, 512], wood: [1024, 1024, 512],
-  'soldier-body': [2048, 2048, 512], 'soldier-head': [1024, 512, 256], 'soldier-glove': [512, 512, 256], 'soldier-helmet': [1024, 1024, 256], 'soldier-equipment': [1024, 512, 256], rifle: [2048, 2048, 1024], pistol: [1024, 1024, 512], 'pistol-2': [1024, 1024, 512] };
+  'soldier-body': [2048, 2048, 512], 'soldier-head': [1024, 512, 256], 'soldier-glove': [512, 512, 256], 'soldier-helmet': [1024, 1024, 256], 'soldier-equipment': [1024, 512, 256], rifle: [2048, 2048, 1024], pistol: [1024, 1024, 512], 'pistol-2': [1024, 1024, 512], gear: [1024, 1024, 512] };
 const DEFAULT = [1024, 512, 512];
 
 async function squeeze(input, name, sizes = SIZES, fallback = DEFAULT, simplify = []) {
@@ -44,7 +44,7 @@ async function squeeze(input, name, sizes = SIZES, fallback = DEFAULT, simplify 
   const [a, c, out] = [join(tmp, 'a.glb'), join(tmp, 'c.glb'), join(OUT, `${name}.glb`)];
   // The guns are right in front of the camera, so their relief gets the better format. Average error in the direction of the
   // surface, measured on the rifle: 1.6 degrees instead of 4.1. Elsewhere the small format is good enough.
-  const close = name === 'rifle' || name === 'pistol';
+  const close = ['rifle', 'pistol', 'gear'].includes(name);
   // The ktx program is called directly, because gltf-transform leaves out the size reduction ("rdo") for relief.
   if (close) for (const t of new Set(doc.getRoot().listMaterials().map((m) => m.getNormalTexture()).filter(Boolean))) {
     const [png, ktx] = [join(tmp, 'relief.png'), join(tmp, 'relief.ktx2')];

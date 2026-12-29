@@ -12,11 +12,13 @@ export interface Assets {
   soldier: GLTF;
   rifle: GLTF;
   pistol: GLTF;
+  /** The knife and the red dot sight. */
+  gear: GLTF;
 }
 
 /** Names and sizes in MB. The sizes only make the progress bar move evenly before every file has started. */
 export const FILES = {
-  map: ['map.glb', 10], soldier: ['soldier.glb', 3], rifle: ['rifle.glb', 3.8], pistol: ['pistol.glb', 1.6], propsLight: ['props-light.exr', 2.4], mapLight: ['map-light.exr', 1.7],
+  map: ['map.glb', 10], soldier: ['soldier.glb', 3], rifle: ['rifle.glb', 3.8], pistol: ['pistol.glb', 1.6], gear: ['gear.glb', 1], propsLight: ['props-light.exr', 2.4], mapLight: ['map-light.exr', 1.7],
 } as const;
 
 function unpack(file: ArrayBuffer): Promise<LightPicture> {
@@ -38,7 +40,7 @@ export async function loadAssets(gl: THREE.WebGLRenderer, onProgress: (share: nu
     const all = Object.values(state);
     onProgress(all.reduce((sum, f) => sum + f.now, 0) / all.reduce((sum, f) => sum + f.total, 0));
   });
-  const model = async (name: 'map' | 'soldier' | 'rifle' | 'pistol'): Promise<GLTF> => {
+  const model = async (name: 'map' | 'soldier' | 'rifle' | 'pistol' | 'gear'): Promise<GLTF> => {
     const url = URL.createObjectURL(await get(name));
     const g = await gltf.loadAsync(url);
     URL.revokeObjectURL(url);
@@ -59,8 +61,10 @@ export async function loadAssets(gl: THREE.WebGLRenderer, onProgress: (share: nu
   };
   try {
     // The biggest file first, so that nothing long is left at the end.
-    const [map, soldier, rifle, pistol, propsLight, mapLight] = await Promise.all([model('map'), model('soldier'), model('rifle'), model('pistol'), lightmap('propsLight'), lightmap('mapLight')]);
-    return { map, light: { map: mapLight, props: propsLight }, soldier, rifle, pistol };
+    const [map, soldier, rifle, pistol, gear, propsLight, mapLight] = await Promise.all([
+      model('map'), model('soldier'), model('rifle'), model('pistol'), model('gear'), lightmap('propsLight'), lightmap('mapLight'),
+    ]);
+    return { map, light: { map: mapLight, props: propsLight }, soldier, rifle, pistol, gear };
   } finally {
     ktx.dispose();
   }

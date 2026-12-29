@@ -1,4 +1,4 @@
-import { BODY, BOT, BOT_BODY, TICK_RATE, WEAPONS, type BotLevel, type BotSpec, type Slot } from '../../shared/config.ts';
+import { BODY, BOT, BOT_BODY, isGun, TICK_RATE, WEAPONS, type BotLevel, type BotSpec } from '../../shared/config.ts';
 import { MAP, type Vec3 } from '../../shared/map.ts';
 import { clamp, lerp, packPitch, packYaw, unpackYaw } from '../../shared/math.ts';
 import { isRevealed, spawnIndex } from '../../shared/match.ts';
@@ -284,7 +284,7 @@ export class Bot {
       fight.lastShot = me.shotNumber;
     }
     let buttons = 0;
-    const reloading = me.action === ACTION.reload || me.mags[me.slot] === 0;
+    const reloading = me.action === ACTION.reload || (isGun(me.slot) && me.mags[me.slot] === 0);
     if (reloading && spec.clever) {
       if (me.slot === 0 && me.mags[1] > 0) return BTN.slot2 | this.dodge(me, at);
       if (this.plan?.kind !== 'cover') this.takeCover(at, seen.at);
@@ -410,7 +410,8 @@ export class Bot {
   private handle(me: PlayerState, calm: boolean): number {
     if (!calm || me.action !== ACTION.none) return 0;
     if (me.slot === 1 && me.mags[0] + me.spare[0] > 0) return BTN.slot1;
-    const slot: Slot = me.slot;
+    const { slot } = me;
+    if (!isGun(slot)) return BTN.slot1 | BTN.slot2;
     return me.spare[slot] > 0 && me.mags[slot] < WEAPONS[slot].magazine * BOT_BODY.reloadShare ? BTN.reload : 0;
   }
 

@@ -1,7 +1,8 @@
 import { COMBAT, WEAPONS } from './config.ts';
 import type { GameMap, Spawn } from './map.ts';
 import { spawnState, stepMovement, type MoveState } from './movement.ts';
-import { freshWeapons, stepWeapon, type Shot, type WeaponState } from './weapons.ts';
+import { aimShare, freshWeapons, stepWeapon, type Shot, type WeaponState } from './weapons.ts';
+import { lerp } from './math.ts';
 
 /** Everything about a player that both the browser and the server simulate. */
 export interface PlayerState extends MoveState, WeaponState {
@@ -25,6 +26,7 @@ export function stepPlayer(
 ): Shot | null {
   if (p.hp <= 0) return null;
   const airborne = !p.grounded;
-  stepMovement(map, p, buttons, yaw, WEAPONS[p.slot].runSpeed);
+  const { runSpeed, aim } = WEAPONS[p.slot];
+  stepMovement(map, p, buttons, yaw, runSpeed * lerp(1, aim?.speed ?? 1, aimShare(p)));
   return stepWeapon(p, buttons, yaw, pitch, airborne && p.grounded, seed, seat);
 }

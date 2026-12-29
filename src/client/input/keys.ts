@@ -7,12 +7,14 @@ export const ACTIONS = {
   left: ['Move left', BTN.left, 'KeyA'],
   right: ['Move right', BTN.right, 'KeyD'],
   fire: ['Fire', BTN.fire, 'Mouse0'],
+  aim: ['Aim', BTN.aim, 'Mouse2'],
   reload: ['Reload', BTN.reload, 'KeyR'],
   jump: ['Jump', BTN.jump, 'Space'],
   crouch: ['Crouch', BTN.crouch, 'KeyC'],
   walk: ['Walk silently', BTN.walk, 'ShiftLeft'],
   slot1: ['Rifle', BTN.slot1, 'Digit1'],
   slot2: ['Pistol', BTN.slot2, 'Digit2'],
+  slot3: ['Knife', BTN.slot3, 'Digit3'],
 } as const;
 export type Action = keyof typeof ACTIONS;
 export const ACTION_LIST = Object.keys(ACTIONS) as Action[];
@@ -21,6 +23,10 @@ export type Keys = Record<Action, string>;
 
 /** These also work, unless the player has given them something else to do. */
 const SPARE: Record<string, Action> = { ArrowUp: 'forward', ArrowDown: 'back', ArrowLeft: 'left', ArrowRight: 'right', ShiftRight: 'walk' };
+
+/** Actions that keys saved before December 2026 do not know, and keys for them when their normal one is already taken. */
+const NEWER: readonly Action[] = ['aim', 'slot3'];
+const FREE = ['Mouse1', 'KeyQ', 'KeyE', 'KeyF', 'KeyV', 'KeyX', 'KeyZ', 'KeyG', 'KeyT', 'Mouse3', 'Mouse4'] as const;
 
 const STORE = 'duel:keys';
 export const defaultKeys = (): Keys => Object.fromEntries(ACTION_LIST.map((a) => [a, ACTIONS[a][2]])) as Keys;
@@ -32,7 +38,7 @@ export function refused(code: string): string | null {
   return null;
 }
 
-/** Every action keeps exactly one key of its own. Anything else that was saved is ignored. */
+/** Every action keeps exactly one key of its own. Saved keys stay when the game has learned new actions since. */
 export function readKeys(saved: string | null): Keys {
   const keys = defaultKeys();
   let from: unknown = null;
@@ -45,6 +51,11 @@ export function readKeys(saved: string | null): Keys {
   for (const a of ACTION_LIST) {
     const code = (from as Record<string, unknown>)[a];
     if (typeof code === 'string' && code.length < 24 && !refused(code)) keys[a] = code;
+  }
+  for (const a of NEWER) {
+    if (a in from) continue;
+    const taken = (code: string): boolean => ACTION_LIST.some((o) => o !== a && keys[o] === code);
+    if (taken(keys[a])) keys[a] = FREE.find((code) => !taken(code)) ?? keys[a];
   }
   return new Set(Object.values(keys)).size === ACTION_LIST.length ? keys : defaultKeys();
 }

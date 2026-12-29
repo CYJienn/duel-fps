@@ -121,12 +121,13 @@ describe('with an empty magazine', () => {
     expect(seen()).toBe(true);
     let hidden = 0;
     let loadedInSight = false;
-    for (let t = 0; t < 6 * TICK_RATE && me.state.mags[me.state.slot] === 0; t++) {
+    const loaded = (): number => me.state.mags[me.state.slot as 0 | 1];
+    for (let t = 0; t < 6 * TICK_RATE && loaded() === 0; t++) {
       sim.step();
       if (!seen()) hidden++;
       loadedInSight = seen();
     }
-    expect(me.state.mags[me.state.slot]).toBeGreaterThan(0);
+    expect(loaded()).toBeGreaterThan(0);
     expect(loadedInSight).toBe(false);
     expect(hidden).toBeGreaterThan(30);
     let back = false;

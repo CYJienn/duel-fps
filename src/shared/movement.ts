@@ -15,8 +15,10 @@ export const BTN = {
   reload: 1 << 8,
   slot1: 1 << 9,
   slot2: 1 << 10,
+  aim: 1 << 11,
+  slot3: 1 << 12,
 } as const;
-export const ALL_BUTTONS = (1 << 11) - 1;
+export const ALL_BUTTONS = (1 << 13) - 1;
 
 export interface MoveState extends Body {
   /** 0 standing to BODY.crouchTicks fully crouched. */

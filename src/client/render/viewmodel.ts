@@ -2,15 +2,15 @@ import * as THREE from 'three';
 import type { LightProbeGridWebGL } from 'three/addons/lighting/LightProbeGridWebGL.js';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
-import { FX, LIGHT, VIEW, WEAPONS } from '../../shared/config.ts';
-import { clamp } from '../../shared/math.ts';
+import { FX, isGun, KNIFE, LIGHT, WEAPONS, type Slot } from '../../shared/config.ts';
+import { clamp, lerp } from '../../shared/math.ts';
 import type { PlayerState } from '../../shared/player.ts';
 import { ACTION, deployTicks, reloadTicks } from '../../shared/weapons.ts';
-import { Gun } from './gun.ts';
+import { makeGuns, type Gun, type GunFiles, type Guns } from './gun.ts';
 import { curlFingers, Limb, readBones, setWorldRotation } from './ik.ts';
 import { easeKeyLight, lampLight, newKeyLight } from './lighting.ts';
-import { handOnGun } from './opponent.ts';
-import { reloadPose } from './reload.ts';
+import { FIST, handOnGun, THUMB } from './opponent.ts';
+import { reloadPose, stabPose } from './reload.ts';
 
 const RAD = Math.PI / 180;
 
@@ -18,11 +18,17 @@ const RAD = Math.PI / 180;
 const REST = [
   { at: [0.108, -0.128, -0.275], turn: [0.6, 2.2, -1.5] },
   { at: [0.088, -0.098, -0.43], turn: [1.4, 5.0, -2.5] },
+  { at: [0.135, -0.130, -0.36], turn: [22, 30, -24] },
 ] as const;
+/** The knife at the end of a stab. */
+const STAB = { at: [0.035, -0.082, -0.52], turn: [6, 5, -12] } as const;
+/** The body leans into a stab, and into a pistol held out in front of the eye. */
+const LEAN = new THREE.Vector3(0, 0.05, -0.17);
 /** Both shoulders, for each gun. */
 const SHOULDER = [
   { R: new THREE.Vector3(0.215, -0.29, 0.02), L: new THREE.Vector3(-0.17, -0.30, -0.10) },
   { R: new THREE.Vector3(0.29, -0.31, 0.09), L: new THREE.Vector3(-0.20, -0.33, 0.07) },
+  { R: new THREE.Vector3(0.29, -0.30, 0.06), L: new THREE.Vector3(-0.24, -0.42, 0.10) },
 ] as const;
 
 /**
@@ -38,7 +44,7 @@ export class ViewModel {
   readonly port = new THREE.Vector3();
   private readonly eye = new THREE.Group();
   private readonly holder = new THREE.Group();
-  private guns: [Gun, Gun] | null = null;
+  private guns: Guns | null = null;
   private arms: { R: Limb; L: Limb } | null = null;
   private bones = new Map<string, THREE.Bone>();
   private readonly flash: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
@@ -47,6 +53,7 @@ export class ViewModel {
   private readonly light = newKeyLight();
   private readonly lightAim = newKeyLight();
   private sinceShot = 1e9;
+  private sinceStab = 1e9;
   private bobPhase = 0;
   private bob = 0;
   private sway = { x: 0, y: 0 };
@@ -76,11 +83,11 @@ export class ViewModel {
     this.scene.visible = false;
   }
 
-  setModels(soldier: GLTF, rifle: GLTF, pistol: GLTF, reflections: THREE.Texture | null, probes: LightProbeGridWebGL): void {
+  setModels(soldier: GLTF, files: GunFiles, reflections: THREE.Texture | null, probes: LightProbeGridWebGL): void {
     this.scene.environment = reflections;
     this.scene.add(probes);
-    this.guns = [new Gun(rifle, 0), new Gun(pistol, 1)];
-    this.holder.add(this.guns[0].root, this.guns[1].root);
+    this.guns = makeGuns(files, true);
+    this.holder.add(...this.guns.map((g) => g.root));
 
     const body = clone(soldier.scene);
     body.getObjectByName('soldier')?.removeFromParent();
@@ -109,14 +116,20 @@ export class ViewModel {
     for (const g of this.guns ?? []) g.root.visible = on;
   }
 
-  fired(): void {
+  fired(slot: Slot): void {
+    if (slot === KNIFE) {
+      this.sinceStab = 0;
+      return;
+    }
     this.sinceShot = 0;
     this.flash.rotation.z = Math.floor(Math.random() * 4) * 1.4 + Math.random();
     this.flash.scale.setScalar(0.8 + Math.random() * 0.5);
   }
 
-  update(p: PlayerState, yaw: number, pitch: number, world: THREE.PerspectiveCamera, frameMs: number, calm: boolean): void {
+  /** aimed: how far the gun is at the eye, 0 to 1. */
+  update(p: PlayerState, yaw: number, pitch: number, world: THREE.PerspectiveCamera, frameMs: number, calm: boolean, aimed = 0): void {
     this.sinceShot += frameMs;
+    this.sinceStab += frameMs;
     this.scene.visible = this.guns !== null && p.hp > 0;
     if (!this.guns || !this.scene.visible) return;
     const seconds = frameMs / 1000;
@@ -124,19 +137,26 @@ export class ViewModel {
     this.camera.quaternion.copy(world.quaternion);
     this.eye.position.copy(world.position);
     this.eye.quaternion.copy(world.quaternion);
-    this.guns[0].root.visible = this.forced || p.slot === 0;
-    this.guns[1].root.visible = this.forced || p.slot === 1;
+    for (const g of this.guns) g.root.visible = this.forced || p.slot === g.slot;
     const gun = this.guns[p.slot];
+    const { slot } = p;
+    const up = isGun(slot) ? aimed : 0;
+    const steady = lerp(1, FX.aimSteady, up);
+    const fov = isGun(slot) ? lerp(FX.viewmodelFov, FX.aimFov[slot], up) : FX.viewmodelFov;
+    if (Math.abs(fov - this.camera.fov) > 1e-3) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
 
     // Kick: up fast, down slower.
     const t = this.sinceShot;
     const kick = t < FX.kickPeakMs ? t / FX.kickPeakMs : clamp(1 - (t - FX.kickPeakMs) / FX.kickSettleMs, 0, 1) ** 2;
-    const strength = p.slot === 0 ? 1 : 1.5;
+    const strength = (slot === 0 ? 1 : 1.5) * lerp(1, 0.5, up);
 
-    const speed = p.grounded ? Math.hypot(p.vx, p.vz) / WEAPONS[p.slot].runSpeed : 0;
+    const speed = p.grounded ? Math.hypot(p.vx, p.vz) / WEAPONS[slot].runSpeed : 0;
     this.bobPhase += frameMs * 0.0095 * (0.4 + speed);
     this.bob += (speed - this.bob) * Math.min(1, frameMs / 90);
-    const bob = this.bob * FX.bobM * (calm ? 0.3 : 1);
+    const bob = this.bob * FX.bobM * (calm ? 0.3 : 1) * steady;
 
     // The gun lags slightly behind the mouse.
     const max = FX.swayDeg * RAD;
@@ -147,44 +167,54 @@ export class ViewModel {
     this.last = { yaw, pitch };
 
     // Drawing a gun: it comes up from below.
-    const draw = p.action === ACTION.deploy ? (p.actionTicks / deployTicks(p.slot)) ** 2 : 0;
-    if (p.action === ACTION.reload) {
-      const real = 1 - p.actionTicks / reloadTicks(p.slot);
+    const draw = p.action === ACTION.deploy ? (p.actionTicks / deployTicks(slot)) ** 2 : 0;
+    if (p.action === ACTION.reload && isGun(slot)) {
+      const real = 1 - p.actionTicks / reloadTicks(slot);
       if (real < this.reload - 0.2 || this.reload === 0) {
         this.reload = real;
-        this.wasEmpty = p.mags[p.slot] === 0;
+        this.wasEmpty = p.mags[slot] === 0;
       }
-      this.reload += seconds / WEAPONS[p.slot].reloadSeconds;
+      this.reload += seconds / WEAPONS[slot].reloadSeconds;
       this.reload = clamp(this.reload + (real - this.reload) * 0.15, 0.0001, 1);
     } else this.reload = 0;
     const r = this.reload;
-    this.pose = reloadPose(p.slot, r);
+    this.pose = reloadPose(isGun(slot) ? slot : 1, r);
     const { tilt, toBolt } = this.pose;
     const bump = r > 0 ? Math.max(0, 1 - Math.abs(r - (p.slot === 0 ? 0.63 : 0.575)) / 0.035) + 0.6 * Math.max(0, 1 - Math.abs(r - 0.77) / 0.03) : 0;
 
     const { holder } = this;
-    const rest = REST[p.slot]!;
+    const rest = REST[slot];
+    const out = slot === KNIFE ? stabPose(this.sinceStab) : 0;
+    const [atRest, turned] = [rest.at.map((v, i) => lerp(v, STAB.at[i]!, out)), rest.turn.map((v, i) => lerp(v, STAB.turn[i]!, out) * (1 - up))] as [number[], number[]];
     holder.position.set(
-      rest.at[0] + Math.sin(this.bobPhase) * bob - tilt * (p.slot === 0 ? 0.03 : 0.015),
-      rest.at[1] - Math.abs(Math.cos(this.bobPhase)) * bob - draw * 0.30 + tilt * (p.slot === 0 ? 0.030 : 0.035) + bump * 0.008,
-      rest.at[2] + kick * FX.kickBackM * strength + draw * 0.05,
+      atRest[0]! + Math.sin(this.bobPhase) * bob - tilt * (p.slot === 0 ? 0.03 : 0.015),
+      atRest[1]! - Math.abs(Math.cos(this.bobPhase)) * bob - draw * 0.30 + tilt * (p.slot === 0 ? 0.030 : 0.035) + bump * 0.008,
+      atRest[2]! + kick * FX.kickBackM * strength + draw * 0.05,
     );
+    if (up > 0) {
+      // The sight comes to the middle of the picture. Bob and kick stay on top of it, but smaller.
+      const eye = gun.point('eye');
+      this.offset.set(-eye.x + Math.sin(this.bobPhase) * bob, -eye.y - Math.abs(Math.cos(this.bobPhase)) * bob, -FX.aimDistanceM[slot as 0 | 1] - eye.z + kick * FX.kickBackM * strength);
+      holder.position.lerp(this.offset, up);
+    }
     holder.rotation.set(
-      rest.turn[0] * RAD + this.sway.y + kick * FX.kickUpDeg * RAD * strength - draw * 0.9 + tilt * (p.slot === 0 ? 0.20 : 0.26) + bump * 0.02,
-      rest.turn[1] * RAD + this.sway.x + tilt * (p.slot === 0 ? -0.10 : 0.12),
-      rest.turn[2] * RAD + tilt * (p.slot === 0 ? -0.42 : -0.30) + (p.slot === 0 ? toBolt * 0.70 : 0) + Math.sin(this.bobPhase) * bob * 1.4,
+      turned[0]! * RAD + this.sway.y * steady + kick * FX.kickUpDeg * RAD * strength - draw * 0.9 + tilt * (p.slot === 0 ? 0.20 : 0.26) + bump * 0.02,
+      turned[1]! * RAD + this.sway.x * steady + tilt * (p.slot === 0 ? -0.10 : 0.12),
+      turned[2]! * RAD + tilt * (p.slot === 0 ? -0.42 : -0.30) + (p.slot === 0 ? toBolt * 0.70 : 0) + Math.sin(this.bobPhase) * bob * 1.4,
     );
-    this.arms!.R.upper.position.copy(SHOULDER[p.slot]!.R);
-    this.arms!.L.upper.position.copy(SHOULDER[p.slot]!.L);
+    const lean = slot === 1 ? up : out;
+    this.arms!.R.upper.position.copy(SHOULDER[slot].R).addScaledVector(LEAN, lean);
+    this.arms!.L.upper.position.copy(SHOULDER[slot].L).addScaledVector(LEAN, lean);
     this.eye.updateMatrixWorld(true);
     this.hands(p, gun, t);
 
-    const lit = t < FX.flashMs;
+    const lit = t < FX.flashMs && slot !== KNIFE;
     const muzzle = gun.point('muzzle');
     this.flash.visible = lit || this.forced;
     this.flash.position.copy(muzzle);
     this.flash.position.z -= 0.02;
-    this.flash.material.opacity = calm ? 0.35 : 1;
+    // In front of a sight the full flash would hide what is being shot at.
+    this.flash.material.opacity = (calm ? 0.35 : 1) * lerp(1, 0.45, up);
     this.flashLight.position.copy(muzzle).add(this.offset.set(0, 0.05, 0.02));
     this.flashLight.intensity = lit && !calm ? 1.2 : 0;
 
@@ -196,7 +226,7 @@ export class ViewModel {
 
     // The gun is drawn with a narrower lens, so its points are spread out to match the world camera.
     this.eye.updateMatrixWorld(true);
-    const widen = Math.tan((VIEW.fovVertical * RAD) / 2) / Math.tan((FX.viewmodelFov * RAD) / 2);
+    const widen = Math.tan((world.fov * RAD) / 2) / Math.tan((fov * RAD) / 2);
     const toWorld = (out: THREE.Vector3, point: THREE.Vector3): void => {
       out.copy(point).applyMatrix4(holder.matrix);
       out.x *= widen;
@@ -210,9 +240,10 @@ export class ViewModel {
   /** Both hands, the magazine and the bolt, from the same clock as the ammunition. */
   private hands(p: PlayerState, gun: Gun, sinceShot: number): void {
     const r = this.reload;
-    const rifle = p.slot === 0;
+    const { slot } = p;
+    const rifle = slot === 0;
     // The slide of an empty pistol stays open. The rifle always closes.
-    const empty = !rifle && (r > 0 ? this.wasEmpty && r < 0.77 : p.mags[p.slot] === 0);
+    const empty = !rifle && (r > 0 ? this.wasEmpty && r < 0.77 : isGun(slot) && p.mags[slot] === 0);
     const cycle = sinceShot < 18 ? sinceShot / 18 : clamp(1 - (sinceShot - 18) / 55, 0, 1);
     const { magDown, magSeen, toMag, toBolt, handDown, rack } = this.pose;
     gun.setBolt(Math.max(empty ? 1 : cycle, rack));
@@ -220,8 +251,14 @@ export class ViewModel {
 
     const arms = this.arms!;
     handOnGun(gun, 'grip-right', null, this.handAt, this.handTurn);
-    arms.R.reach(this.handAt, this.pole.set(p.slot === 0 ? 0.55 : 1, -1, 0.3).applyQuaternion(this.eye.quaternion));
+    arms.R.reach(this.handAt, this.pole.set(rifle ? 0.55 : 1, -1, 0.3).applyQuaternion(this.eye.quaternion));
     setWorldRotation(arms.R.end, this.handTurn);
+    if (slot === KNIFE) {
+      curlFingers(this.bones, 'R', FIST, THUMB);
+      // The other hand stays below the picture.
+      arms.L.reach(this.handAt.set(-0.28, -0.62, 0.05).applyMatrix4(this.eye.matrixWorld), this.pole.set(-1, -1, 0.15).applyQuaternion(this.eye.quaternion));
+      return;
+    }
     // The trigger finger rests on the guard and pulls with each shot.
     curlFingers(this.bones, 'R', [sinceShot < 60 ? 0.62 : 0.5, 1.05, 1.12, 1.15], [0.05, 0.1, 0.38]);
 

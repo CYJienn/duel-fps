@@ -170,7 +170,7 @@ test('how to play: on the start page, and once before a duel', async ({ browser 
   const video = a.locator('video');
   await expect(a.getByText('The first to win 7 rounds wins the duel.')).toBeVisible();
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 15_000 }).toBeGreaterThan(0.5);
-  expect(await video.evaluate((v: HTMLVideoElement) => [Math.round(v.duration * 10) / 10, v.videoWidth, v.loop])).toEqual([22.5, 1280, true]);
+  expect(await video.evaluate((v: HTMLVideoElement) => [Math.round(v.duration * 10) / 10, v.videoWidth, v.loop])).toEqual([24, 1280, true]);
   await expect(a.locator('.caption')).toContainText('Move with W A S D');
   // The text follows the video.
   await video.evaluate((v: HTMLVideoElement) => (v.currentTime = 10));

@@ -1,14 +1,13 @@
 import * as THREE from 'three';
-import { trace } from '../shared/collision.ts';
-import { COMBAT, FX, SOUND, TICK_RATE } from '../shared/config.ts';
-import { hitPlayer } from '../shared/hitboxes.ts';
+import { FX, KNIFE, SOUND, TICK_RATE, VIEW, WEAPONS } from '../shared/config.ts';
 import { MAP, type Vec3 } from '../shared/map.ts';
 import { isRevealed } from '../shared/match.ts';
-import { unpackYaw } from '../shared/math.ts';
+import { lerp, unpackYaw } from '../shared/math.ts';
 import type { PlayerState } from '../shared/player.ts';
 import type { GameEvent } from '../shared/protocol.ts';
 import { groundAt, NoiseMaker, surfaceOf } from '../shared/sounds.ts';
-import { recoilOffset, type Shot } from '../shared/weapons.ts';
+import { strike } from '../shared/strike.ts';
+import { aimShare, recoilOffset, type Shot } from '../shared/weapons.ts';
 import type { AudioEngine } from './audio/engine.ts';
 import type { Game } from './game.ts';
 import type { Mouse } from './input/mouse.ts';
@@ -32,6 +31,9 @@ export class Combat implements PracticeFeedback {
   private recoil = { up: 0, side: 0 };
   private shake = { pitch: 0, yaw: 0, roll: 0, left: 0 };
   private deadFor = 0;
+  /** How far the gun is at the eye, and how much closer everything looks. */
+  private aimed = 0;
+  private zoom = 1;
   private lastPhase = '';
   private wasRevealed = false;
   /** What the clock showed when the round ended. */
@@ -64,18 +66,26 @@ export class Combat implements PracticeFeedback {
     const { effects, viewmodel } = this.renderer;
     this.counts.fired++;
     this.audio.ownShot(shot.slot);
+    viewmodel.fired(shot.slot);
+    const found = this.foes.map((foe) => strike(MAP.solids, shot, foe?.alive ? foe : null));
+    const { wall, reach } = found[0] ?? strike(MAP.solids, shot, null);
+    const bodies = found.flatMap(({ hit }) => hit?.dist ?? []);
+    const end = shot.origin.map((o, i) => o + shot.dir[i]! * Math.min(reach, ...bodies)) as unknown as Vec3;
+    if (shot.slot === KNIFE) {
+      // A scratch and some dust, no bullet hole.
+      if (wall && bodies.length === 0) {
+        effects.puff(new THREE.Vector3(...end), 0xb9b4ab, 0.14, FX.dustSeconds / 2, 0.3, 0.1);
+        this.audio.impact(surfaceOf(wall.solid.id), end);
+      }
+      return;
+    }
     this.audio.shell();
-    viewmodel.fired();
     effects.light(0, viewmodel.muzzle);
     effects.puff(viewmodel.muzzle, 0xcfd3d6, 0.22, FX.smokeSeconds, 0.12, 0.35);
     effects.shell(viewmodel.port, this.mouse.yaw, this.me?.y ?? 0);
     const sign = Math.random() < 0.5 ? -1 : 1;
     this.shake = { pitch: FX.shakeDeg * RAD, yaw: FX.shakeDeg * 0.5 * sign * RAD, roll: FX.shakeDeg * sign * RAD, left: FX.shakeMs };
 
-    const wall = trace(MAP.solids, shot.origin, shot.dir, COMBAT.bulletRangeM);
-    const reach = wall?.dist ?? COMBAT.bulletRangeM;
-    const bodies = this.foes.flatMap((foe) => (foe?.alive && hitPlayer(shot.origin, shot.dir, foe, reach)?.dist) || []);
-    const end = shot.origin.map((o, i) => o + shot.dir[i]! * Math.min(reach, ...bodies)) as unknown as Vec3;
     if (shot.slot === 0 && shot.number % FX.tracerEvery === 0) effects.tracer(viewmodel.muzzle, end);
     // A bullet that seems to hit somebody leaves no mark until that is confirmed.
     if (wall && bodies.length === 0) {
@@ -96,8 +106,9 @@ export class Combat implements PracticeFeedback {
         const { muzzle } = opponent;
         const from: Vec3 = [muzzle.x, muzzle.y, muzzle.z];
         this.audio.otherShot(e.slot, from);
+        opponent.fired(e.slot);
+        if (e.slot === KNIFE) break;
         effects.muzzleFlash(muzzle);
-        opponent.fired();
         const end: Vec3 = [e.x, e.y, e.z];
         if (e.slot === 0 && e.number % FX.tracerEvery === 0) effects.tracer(muzzle, end);
         if (e.target === 'world') {
@@ -117,7 +128,8 @@ export class Combat implements PracticeFeedback {
           this.counts.kills++;
           this.audio.kill();
         }
-        this.audio.hit(e.part === 'head' ? 'head' : e.armoured ? 'armour' : 'body');
+        if (this.me?.slot === KNIFE) this.audio.stabbed();
+        else this.audio.hit(e.part === 'head' ? 'head' : e.armoured ? 'armour' : 'body');
         this.hud.hit(e.kill ? 'kill' : e.part === 'head' ? 'head' : 'body');
         const foe = hit ?? this.game?.opponentView;
         if (foe) effects.puff([foe.x, foe.y + (e.part === 'head' ? 1.65 : e.part === 'legs' ? 0.5 : 1.25), foe.z], 0x8c1f16, 0.3, 0.35, 0.6, 0);
@@ -128,15 +140,25 @@ export class Combat implements PracticeFeedback {
         this.audio.hurt();
         this.hud.hurt(unpackYaw(e.fromYaw), e.damage);
         break;
-      case 'kill':
+      case 'kill': {
+        const mine = e.seat === (this.game?.seat ?? 0);
         // The dead do not go on reloading.
-        this.audio.stopHandling(e.seat === this.game?.seat);
-        if (e.seat === this.game?.seat) this.hud.message(e.headshot ? 'Headshot kill' : 'Kill', 1500);
+        this.audio.stopHandling(mine);
+        const them = this.game ? this.game.room?.players[1 - this.game.seat]?.name ?? 'Opponent' : 'Bot';
+        this.hud.killed(mine ? 'You' : them, e.slot, e.headshot, mine ? them : 'You', mine);
+        if (mine) this.hud.message(e.headshot ? 'Headshot kill' : 'Kill', 1500);
+      }
     }
   }
 
   scored(points: number, head: boolean): void {
     this.hud.message(`+${points}${head ? '  Headshot' : ''}`, 1100);
+  }
+
+  /** Another match or another practice round: nothing from the last one is left on the screen. */
+  fresh(): void {
+    this.hud.clearKills();
+    this.spawned();
   }
 
   spawned(): void {
@@ -212,6 +234,19 @@ export class Combat implements PracticeFeedback {
     this.deadFor = p.hp > 0 ? 0 : this.deadFor + frameMs;
     const fall = Math.min(1, this.deadFor / 350);
 
+    // Aiming: everything comes closer, and the mouse slows down by the same share.
+    const { aim } = WEAPONS[p.slot];
+    const share = aim && p.hp > 0 ? aimShare(p) : 0;
+    const follow = 1 - Math.exp(-frameMs / FX.aimEaseMs);
+    this.aimed += (share * share * (3 - 2 * share) - this.aimed) * follow;
+    this.zoom += (lerp(1, aim?.zoom ?? 1, share * share * (3 - 2 * share)) - this.zoom) * follow;
+    mouse.zoom = this.zoom;
+    const fov = (Math.atan(Math.tan((VIEW.fovVertical * RAD) / 2) / this.zoom) * 2) / RAD;
+    if (Math.abs(camera.fov - fov) > 1e-3) {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+    }
+
     camera.position.set(eye.x, eye.y - fall * Math.max(0, eye.y - p.y - 0.3), eye.z);
     camera.rotation.set(
       mouse.pitch + this.recoil.up + p.flinchUp / 1e5 + shake * this.shake.pitch,
@@ -222,11 +257,12 @@ export class Combat implements PracticeFeedback {
     renderer.bodies.forEach((b, i) => b.update(foes[i] ?? null, frameMs / 1000));
     if (this.practice) renderer.world.lightAll(this.practice.views, frameMs / 1000);
     else renderer.world.light(foes[0] ?? null, frameMs / 1000);
-    viewmodel.update(p, mouse.yaw, mouse.pitch, camera, frameMs, this.calm);
+    viewmodel.update(p, mouse.yaw, mouse.pitch, camera, frameMs, this.calm, this.aimed);
     effects.update(frameMs / 1000);
     const foe = game?.opponentView;
     this.audio.update([eye.x, eye.y, eye.z], mouse.yaw, mouse.pitch, foe ? [foe.x, foe.y + SOUND.sourceHeight, foe.z] : null);
-    this.hud.update(p, mouse.yaw, frameMs, showAim);
+    // The dot in the sight of the rifle takes the place of the crosshair.
+    this.hud.update(p, mouse.yaw, frameMs, showAim, p.slot === 0 && this.aimed > 0.5, camera.fov);
     if (game) this.showRound(game);
     else if (this.practice) this.showPractice(this.practice);
   }

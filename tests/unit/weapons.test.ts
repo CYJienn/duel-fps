@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BODY, COMBAT, TICK_RATE, WEAPONS, type Slot } from '../../src/shared/config.ts';
+import { BODY, COMBAT, KNIFE, KNIFE_REACH_M, SOUND, TICK_RATE, WEAPONS, type Slot } from '../../src/shared/config.ts';
 import { damageFor } from '../../src/shared/damage.ts';
 import { hitboxes, hitPlayer, localHitboxes, PARTS, type Pose } from '../../src/shared/hitboxes.ts';
 import { MAP } from '../../src/shared/map.ts';
@@ -7,6 +7,7 @@ import { packPitch, packYaw } from '../../src/shared/math.ts';
 import { bodyHeight, BTN, eyeHeight } from '../../src/shared/movement.ts';
 import { freshPlayer, stepPlayer, type PlayerState } from '../../src/shared/player.ts';
 import { SPRAY } from '../../src/shared/sprayPattern.ts';
+import { strike } from '../../src/shared/strike.ts';
 import { ACTION, aimAngles, coneOf, reloadTicks, type Shot } from '../../src/shared/weapons.ts';
 
 const player = (slot: Slot = 0): PlayerState => {
@@ -163,6 +164,98 @@ describe('recoil and accuracy', () => {
     expect(coneOf(p) * 1000).toBeGreaterThan(40);
     run(p, 0, 45);
     expect(coneOf(p) * 1000).toBeLessThan(7);
+  });
+});
+
+describe('aiming', () => {
+  it('brings the gun up in under 0.2 s and makes a standing shot more accurate', () => {
+    for (const slot of [0, 1] as const) {
+      const p = player(slot);
+      const hip = coneOf(p);
+      let steps = 0;
+      while (p.aim < COMBAT.aimTicks) {
+        step(p, BTN.aim);
+        steps++;
+      }
+      expect(steps / TICK_RATE).toBeLessThan(0.2);
+      expect(coneOf(p) / hip).toBeCloseTo(WEAPONS[slot].aim!.cone, 5);
+      run(p, 0, COMBAT.aimTicks);
+      expect([p.aim, coneOf(p)]).toEqual([0, hip]);
+    }
+  });
+
+  it('slows down, but the feet can still be heard', () => {
+    for (const slot of [0, 1] as const) {
+      const p = Object.assign(player(slot), { x: -10, z: 0 });
+      for (let i = 0; i < 60; i++) stepPlayer(floorOnly, p, BTN.aim | BTN.forward, packYaw(-Math.PI / 2), 0, 1, 0);
+      const { runSpeed, aim } = WEAPONS[slot];
+      expect(Math.hypot(p.vx, p.vz)).toBeCloseTo(runSpeed * aim!.speed, 1);
+      expect(aim!.speed).toBeGreaterThan(SOUND.loudShare);
+    }
+  });
+
+  it('ends for a reload and another weapon, and never makes a jump accurate', () => {
+    const p = player(0);
+    run(p, BTN.fire | BTN.aim, 30);
+    expect(p.aim).toBe(COMBAT.aimTicks);
+    run(p, BTN.reload | BTN.aim, 20);
+    expect([p.action, p.aim]).toEqual([ACTION.reload, 0]);
+    run(p, BTN.aim, reloadTicks(0));
+    expect([p.action, p.aim]).toEqual([ACTION.none, COMBAT.aimTicks]);
+    expect(coneOf(Object.assign(player(0), { grounded: false, aim: COMBAT.aimTicks })) * 1000).toBeCloseTo(140, 3);
+    step(p, BTN.slot2 | BTN.aim);
+    expect([p.slot, p.aim]).toEqual([1, 0]);
+  });
+});
+
+describe('knife', () => {
+  const pose = (z: number, over: Partial<Pose> = {}): Pose => ({ x: 0, y: 0, z, yaw: 0, crouch: 0, ...over });
+  const stab = (at: Pose, dir: readonly [number, number, number] = [0, 0, -1], solids: typeof MAP.solids = []) =>
+    strike(solids, { slot: KNIFE, origin: [0, 1.6, 0], dir }, at).hit;
+
+  it('comes out with its own key, also in pistol rounds, and needs no ammunition', () => {
+    const p = freshPlayer(MAP.spawns[0], true);
+    step(p, BTN.slot3);
+    expect([p.slot, p.action]).toEqual([KNIFE, ACTION.deploy]);
+    const ticks = Math.round(WEAPONS[KNIFE].deploySeconds * TICK_RATE);
+    expect(run(p, BTN.fire, ticks - 1)).toHaveLength(0);
+    const before = [...p.mags, ...p.spare];
+    const stabs = run(p, BTN.fire | BTN.reload, 3 * TICK_RATE);
+    // Two a second, and the first one at once.
+    expect(stabs.length).toBe(7);
+    expect(stabs.every((s) => s.slot === KNIFE && Math.abs(s.dir[0]) + Math.abs(s.dir[1]) < 1e-4)).toBe(true);
+    expect([...p.mags, ...p.spare, p.action]).toEqual([...before, ACTION.none]);
+    // The rifle does not exist in a pistol round.
+    step(p, BTN.slot1);
+    expect(p.slot).toBe(KNIFE);
+    step(p, BTN.slot2);
+    expect(p.slot).toBe(1);
+  });
+
+  it('runs faster than with a gun', () => {
+    expect(WEAPONS[KNIFE].runSpeed).toBeGreaterThan(Math.max(WEAPONS[0].runSpeed, WEAPONS[1].runSpeed));
+  });
+
+  it('one stab kills wherever it lands, with or without armour', () => {
+    for (const part of PARTS) for (const [armour, helmet] of [[0, false], [100, true], [5, true]] as const) {
+      expect(damageFor(KNIFE, part, 1, armour, helmet).hp, `${part} ${armour}`).toBeGreaterThanOrEqual(COMBAT.hp);
+    }
+  });
+
+  it('reaches only somebody who is close and in front', () => {
+    expect(stab(pose(-1))).toMatchObject({ part: 'chest' });
+    expect(stab(pose(-1.6))).not.toBeNull();
+    expect(stab(pose(-1.9 - KNIFE_REACH_M * 0.3))).toBeNull();
+    expect(stab(pose(1))).toBeNull();
+    // Slightly beside the crosshair is enough, far beside is not.
+    expect(stab(pose(-1.2, { x: 0.38 }))).not.toBeNull();
+    expect(stab(pose(-1.2, { x: 0.9 }))).toBeNull();
+  });
+
+  it('does not reach through a wall', () => {
+    const wall = { ...MAP.solids[0]!, id: 'wall', min: [-3, 0, -0.75], max: [3, 3, -0.65] } as unknown as (typeof MAP.solids)[number];
+    expect(stab(pose(-1.2))).not.toBeNull();
+    expect(stab(pose(-1.2), [0, 0, -1], [wall])).toBeNull();
   });
 });
 

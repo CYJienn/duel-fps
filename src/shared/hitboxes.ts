@@ -95,15 +95,15 @@ export function rayCapsule(o: Vec3, d: Vec3, c: Capsule): number {
   return Math.min(raySphere(o, d, a, r), raySphere(o, d, b, r));
 }
 
-/** The first body part a unit ray meets within range. */
-export function hitPlayer(o: Vec3, d: Vec3, pose: Pose, range: number): { part: Part; dist: number } | null {
+/** The first body part a unit ray meets within range. wider makes every part thicker by that much. */
+export function hitPlayer(o: Vec3, d: Vec3, pose: Pose, range: number, wider = 0): { part: Part; dist: number } | null {
   // Quick reject: nothing sticks out further than 0.6 m sideways from the player's axis.
   const [dx, dz] = [pose.x - o[0], pose.z - o[2]];
   const flat = Math.hypot(d[0], d[2]);
-  if (flat > 1e-6 && Math.abs(dx * d[2] - dz * d[0]) / flat > 0.6) return null;
+  if (flat > 1e-6 && Math.abs(dx * d[2] - dz * d[0]) / flat > 0.6 + wider) return null;
   let best: { part: Part; dist: number } | null = null;
   for (const c of hitboxes(pose)) {
-    const dist = rayCapsule(o, d, c);
+    const dist = rayCapsule(o, d, wider ? { ...c, r: c.r + wider } : c);
     if (dist < (best?.dist ?? range)) best = { part: c.part, dist };
   }
   return best;

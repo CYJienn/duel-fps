@@ -20,5 +20,5 @@ export function damageFor(slot: Slot, part: Part, distance: number, armour: numb
     wear = armour;
     hp = full - armour / COMBAT.armourWear;
   }
-  return { hp: Math.floor(hp), armour: Math.ceil(wear), armoured: true };
+  return { hp: Math.floor(hp), armour: Math.ceil(wear), armoured: wear > 0 };
 }

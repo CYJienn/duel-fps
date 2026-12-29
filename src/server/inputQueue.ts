@@ -3,7 +3,7 @@ import { BTN } from '../shared/movement.ts';
 import type { Command } from '../shared/protocol.ts';
 
 /** Presses that must survive when old commands are dropped. Old shots must not. */
-const KEEP = BTN.reload | BTN.slot1 | BTN.slot2;
+const KEEP = BTN.reload | BTN.slot1 | BTN.slot2 | BTN.slot3;
 
 /**
  * Commands wait here and are consumed one per tick. A player may catch up after a stall, but only by

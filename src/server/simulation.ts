@@ -1,7 +1,6 @@
 import { COMBAT, NET, SOUND, TICK_MS, WEAPONS, type Slot } from '../shared/config.ts';
-import { trace } from '../shared/collision.ts';
 import { damageFor } from '../shared/damage.ts';
-import { hitPlayer, type Part } from '../shared/hitboxes.ts';
+import type { Part } from '../shared/hitboxes.ts';
 import { MAP } from '../shared/map.ts';
 import {
   buttonsIn, cloneMatch, isPistolRound, newMatch, resumeMatch, spawnIndex, stepMatch, type MatchChange, type MatchState,
@@ -11,6 +10,7 @@ import { clonePlayer, freshPlayer, stepPlayer, type PlayerState } from '../share
 import type { Command, GameEvent, Snapshot } from '../shared/protocol.ts';
 import { eyeHeight } from '../shared/movement.ts';
 import { NoiseMaker } from '../shared/sounds.ts';
+import { strike } from '../shared/strike.ts';
 import type { Shot } from '../shared/weapons.ts';
 import { canHear } from './audibility.ts';
 import type { Bot } from './bot/bot.ts';
@@ -134,7 +134,7 @@ export class Simulation {
     if (!p.bot && (c.buttons !== 0 || c.yaw !== p.yaw || c.pitch !== p.pitch)) this.active = true;
     p.yaw = c.yaw;
     p.pitch = c.pitch;
-    const shot = stepPlayer(MAP, p.state, buttonsIn(this.match.phase, c.buttons), c.yaw, c.pitch, this.seed, seat);
+    const shot = stepPlayer(MAP, p.state, buttonsIn(this.match.phase, c.buttons, p.state.slot), c.yaw, c.pitch, this.seed, seat);
     if (shot) this.resolve(seat, shot, c.viewTime / 256);
     this.listen(seat);
   }
@@ -158,11 +158,9 @@ export class Simulation {
     // The client says only which moment it was showing. Anything outside the last 400 ms is pulled back in.
     const seen = clamp(viewTick, this.tick - REWIND_MAX_TICKS, this.tick);
     this.rewindMs = Math.max(this.rewindMs, (this.tick - seen) * TICK_MS);
-    const wall = trace(MAP.solids, shot.origin, shot.dir, COMBAT.bulletRangeM);
-    const reach = wall?.dist ?? COMBAT.bulletRangeM;
     // Once the round is decided nobody can be hurt any more.
     const pose = this.match.phase === 'live' && target.state.hp > 0 ? target.history.at(seen, target.state.life) : null;
-    const hit = pose && hitPlayer(shot.origin, shot.dir, pose, reach);
+    const { wall, reach, hit } = strike(MAP.solids, shot, pose);
     const dist = hit?.dist ?? reach;
     const [x, y, z] = shot.origin.map((o, i) => o + shot.dir[i]! * dist) as [number, number, number];
     this.tell([0, 1], { t: 'shot', seat, slot: shot.slot, number: shot.number, x, y, z, target: hit ? 'player' : wall ? 'world' : 'none' });

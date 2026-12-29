@@ -170,6 +170,18 @@ def dust(length, hz):
     return low(high(rng.standard_normal(len(t)), 900), hz) * np.exp(-t / (length * 0.2))
 
 
+def whoosh(length, pace):
+    """Air behind a fast blade: noise whose pitch rises and falls with its speed. Made by us."""
+    t = seconds(length)
+    speed = np.exp(-((t / length - 0.38) / 0.2) ** 2)
+    air = rng.standard_normal(len(t))
+    out = np.zeros(len(t))
+    bands = [(500, 1100, 0.15), (1000, 2200, 0.55), (2000, 4300, 0.95)]
+    for bottom, top, at in bands:
+        out += low(high(air, bottom * pace), top * pace) * np.exp(-((speed - at) / 0.32) ** 2)
+    return out * speed ** 1.5
+
+
 def main():
     foot = lambda s, i: load(os.path.join(temp, 'foot', 'footsteps', s, f'{i}.ogg'))
     daily = lambda n: load(os.path.join(temp, 'daily', 'DailySounds_Real_Foley_SFX_CC-BY', 'WAV', f'DailySounds_{n}.wav'))
@@ -241,6 +253,15 @@ def main():
     add('kill', mix((fall(cut(metal('bong1'), 0.025, 0.5), 0.6), 1, 0), (thump(150, 50, 0.22), 0.7, 0)), 0.18, down=0.12)
     for k, faster in [(3, 1.0), (7, 0.9), (3, 0.88)]:
         add('hurt', mix((resample(whole(whack(k)), faster), 1, 0), (thump(110, 50, 0.16), 0.6, 0)), 0.22)
+
+    # The knife: a blade that leaves its sheath, the air behind it, and the moment it goes in.
+    blade = daily('Scissors_Cutting')
+    add('knife-deploy', mix((low(high(resample(cut(blade, 1.612, 0.24), 0.52), 600), 5500), 1, 0.03), (fall(cut(metal('bing1'), 0.028, 0.2), 0.2), 0.10, 0.06), (fall(high(cut(first, 0.06, 0.2), 300), 0.25), 0.4, 0)), 0.11, down=0.06)
+    for length, pace in [(0.24, 1.0), (0.22, 1.15), (0.26, 0.9)]:
+        add('knife-swing', whoosh(length, pace), 0.12, down=0.04)
+    for start, faster in [(3.885, 0.62), (2.195, 0.55)]:
+        slit = low(resample(cut(blade, start, 0.09), faster), 5200)
+        add('hit-knife', mix((fall(high(resample(whole(whack(5)), 0.8), 170), 0.2), 1, 0), (high(whole(whack(10)), 700), 0.6, 0), (slit, 1.6, 0.004), (thump(150, 70, 0.14), 0.08, 0)), 0.2)
 
     add('signal-start', tone((660, 0, 1), (880, 0.09, 0.9)), 0.16, down=0.1)
     add('signal-reveal', tone((988, 0, 1), (988, 0.15, 1), length=0.35, bright=0.4), 0.16, down=0.1)

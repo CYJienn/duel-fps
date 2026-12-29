@@ -74,6 +74,10 @@ dir  = aim direction, offset by r = cone * rand(), angle = 2π * rand()
 | Cone crouch / stand / run / jump (mrad) | 4.5 / 6 / 160 / 140 | 5 / 6.5 / 20 / 100 |
 | Added per shot / recovery time | 7 mrad / 0.36 s | 40 mrad / 0.30 s |
 
+**Knife:** every stab that reaches kills, 1.7 m, 2 stabs a second, 6.35 m/s, no headshots, no reach through walls. Allowed in pistol rounds. The server judges a stab like a shot, with lag compensation.
+
+**Aiming (right click):** rifle 1.7x with a red dot sight, cone x0.6, speed x0.65. Pistol 1.3x without a sight, cone x0.7, speed x0.8. It takes 11 ticks. A press of up to 14 ticks stays until the next one; a longer one ends when it is let go. Reloading, changing the weapon and dying end it. Recoil stays the same. The mouse slows down by the zoom. The red dot is drawn in the middle of the picture, because that is the line of the shot.
+
 A rifle headshot kills through a helmet out to 30 m. The rifle is useless while running, while the pistol is only mildly affected. That contrast is a large part of the CS feel.
 
 **Original spray pattern:** shots 1 to 8 climb about 6° with under 0.5° sideways; 9 to 16 drift one way about 2.5°; 17 to 24 swing back about 4°; 25 to 30 return slightly. Write it by hand; do not trace a CS pattern.

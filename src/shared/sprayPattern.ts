@@ -4,7 +4,7 @@
  */
 export type Pattern = readonly (readonly [number, number])[];
 
-export const SPRAY: readonly [Pattern, Pattern] = [
+export const SPRAY: readonly [Pattern, Pattern, Pattern] = [
   [
     // 1 to 8: climb
     [0, 0], [0.55, 0.05], [1.35, -0.1], [2.3, 0.1], [3.3, 0.25], [4.3, 0.3], [5.2, 0.2], [6, 0.1],
@@ -19,4 +19,6 @@ export const SPRAY: readonly [Pattern, Pattern] = [
     [0, 0], [0.9, 0.1], [1.7, -0.1], [2.4, 0.15], [3, -0.05], [3.5, 0.2], [3.9, 0],
     [4.2, 0.25], [4.5, 0.05], [4.7, 0.3], [4.9, 0.1], [5, 0.3], [5.1, 0.15],
   ],
+  // The knife.
+  [[0, 0]],
 ];

@@ -7,7 +7,7 @@ import { clamp } from '../../src/shared/math.ts';
 import { freshPlayer } from '../../src/shared/player.ts';
 import { Renderer } from '../../src/client/render/renderer.ts';
 import { hitboxes } from '../../src/shared/hitboxes.ts';
-import { VIEW, type Quality, type Slot } from '../../src/shared/config.ts';
+import { KNIFE, VIEW, WEAPONS, type Quality, type Slot } from '../../src/shared/config.ts';
 
 const params = new URLSearchParams(location.search);
 const r = new Renderer(document.querySelector('canvas')!, (params.get('quality') ?? 'medium') as Quality);
@@ -25,15 +25,19 @@ export interface Shot {
   /** Draws the hitboxes over the opponent. */
   boxes?: boolean;
   fire?: boolean;
+  /** How far the gun is at the eye, 0 to 1. The world comes closer with it. */
+  aim?: number;
+  /** Milliseconds since a stab with the knife began. */
+  stab?: number;
   /** Bullets that hit the map: where from and where to. */
   hits?: [[number, number, number], [number, number, number]][];
   /** Seconds after the last hit. */
   after?: number;
   /** Looks at our own gun from another place: position and target, seen from the eye. */
   from?: [[number, number, number], [number, number, number]];
-  foe?: { x: number; y: number; z: number; yaw: number; pitch?: number; crouch?: number; slot?: Slot; alive?: boolean; vx?: number; vz?: number; seconds?: number; reload?: number };
+  foe?: { x: number; y: number; z: number; yaw: number; pitch?: number; crouch?: number; slot?: Slot; alive?: boolean; vx?: number; vz?: number; seconds?: number; reload?: number; stab?: number };
 }
-const actions = { reload: 1, ticks: [150, 126] } as const;
+const actions = { reload: 1, ticks: [150, 126, 1] } as const;
 const overlay = new THREE.Group();
 const see = { head: 0xff4040, chest: 0xffd040, stomach: 0x40ff60, legs: 0x40a0ff } as const;
 function drawBoxes(pose: { x: number; y: number; z: number; yaw: number; crouch: number }): void {
@@ -65,6 +69,9 @@ function look(s: Shot): void {
   overlay.clear();
   r.camera.position.set(...s.at);
   r.camera.rotation.set(s.pitch ?? 0, s.yaw, 0);
+  const zoom = 1 + ((WEAPONS[s.slot ?? 0].aim?.zoom ?? 1) - 1) * (s.aim ?? 0);
+  r.camera.fov = (Math.atan(Math.tan((VIEW.fovVertical * Math.PI) / 360) / zoom) * 360) / Math.PI;
+  r.camera.updateProjectionMatrix();
   r.camera.updateMatrixWorld(true);
   Object.assign(p, { hp: 100, grounded: true, vx: 0, vz: 0, slot: s.slot ?? 0, action: s.reload === undefined ? 0 : actions.reload, actionTicks: 0 });
   p.mags = s.empty ? [0, 0] : [30, 13];
@@ -73,12 +80,16 @@ function look(s: Shot): void {
   p.action = 0;
   for (let i = 0; i < 40; i++) {
     if (i === 39) p.action = action;
-    r.viewmodel.update(p, s.yaw, s.pitch ?? 0, r.camera, i < 39 ? 200 : 0.001, false);
+    r.viewmodel.update(p, s.yaw, s.pitch ?? 0, r.camera, i < 39 ? 200 : 0.001, false, s.aim);
   }
   if (s.fire) {
-    r.viewmodel.fired();
-    r.viewmodel.update(p, s.yaw, s.pitch ?? 0, r.camera, 16, false);
+    r.viewmodel.fired(p.slot);
+    r.viewmodel.update(p, s.yaw, s.pitch ?? 0, r.camera, 16, false, s.aim);
     r.effects.light(0, r.viewmodel.muzzle);
+  }
+  if (s.stab !== undefined) {
+    r.viewmodel.fired(KNIFE);
+    r.viewmodel.update(p, s.yaw, s.pitch ?? 0, r.camera, s.stab, false);
   }
   if (s.from) {
     const c = r.viewmodel.camera;
@@ -99,6 +110,7 @@ function look(s: Shot): void {
       const t = (i - steps) / 60;
       Object.assign(view, { x: f.x + (f.vx ?? 0) * t, z: f.z + (f.vz ?? 0) * t, alive: f.alive !== false || i < 0 });
       if (i === since) r.opponent.reload();
+      if (f.stab !== undefined && i === steps - Math.round(f.stab * 0.06)) r.opponent.fired(KNIFE);
       r.opponent.update(view, 1 / 60);
       r.world.light(view, 1 / 60);
     }

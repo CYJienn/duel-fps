@@ -1,5 +1,5 @@
 import { download } from '../net/download.ts';
-import { RELOAD_SOUNDS, SOUND, WEAPONS, type Slot } from '../../shared/config.ts';
+import { isGun, KNIFE, RELOAD_SOUNDS, SOUND, WEAPONS, type Slot } from '../../shared/config.ts';
 import { MAP, type Vec3 } from '../../shared/map.ts';
 import { blockedShare, type Noise, type Surface } from '../../shared/sounds.ts';
 import clips from './clips.json' with { type: 'json' };
@@ -260,6 +260,11 @@ export class AudioEngine {
   // ---- What can be heard
 
   ownShot(slot: Slot): void {
+    if (slot === KNIFE) {
+      this.count('own-stab');
+      this.plain('knife-swing', SOUND.level.own.stab, SOUND.send.own / 2);
+      return;
+    }
     this.count('own-shot');
     const gun = slot === 0 ? 'rifle' : 'pistol';
     const { crack, body, mech, tail } = SOUND.level.own;
@@ -271,6 +276,13 @@ export class AudioEngine {
   }
 
   otherShot(slot: Slot, at: Vec3): void {
+    if (slot === KNIFE) {
+      this.count('stab');
+      const far = this.distanceTo(at);
+      const gain = SOUND.level.other.stab * noiseGain(far, SOUND.range.stab);
+      if (gain > 0) this.positioned([this.source('knife-swing', gain)], at, far, SOUND.send.noise, false);
+      return;
+    }
     this.count('shot');
     const gun = slot === 0 ? 'rifle' : 'pistol';
     const d = this.distanceTo(at);
@@ -295,9 +307,9 @@ export class AudioEngine {
 
   private handling(noise: 'reload' | 'deploy', slot: Slot, at: Vec3 | null): void {
     this.stopHandling(at !== null);
-    const parts = noise === 'reload'
+    const parts = noise === 'reload' && isGun(slot)
       ? RELOAD_SOUNDS[slot].map(([share, name]) => [share * WEAPONS[slot].reloadSeconds, name] as const)
-      : [[0.02, slot === 0 ? 'rifle-deploy' : 'pistol-deploy'] as const];
+      : [[0.02, (['rifle-deploy', 'pistol-deploy', 'knife-deploy'] as const)[slot]] as const];
     if (!at) {
       const level = SOUND.level.own[noise];
       this.ownHandling = parts.map(([delay, name]) => this.plain(name, level, SOUND.send.own / 2, delay)).filter((s) => s !== null);
@@ -336,6 +348,12 @@ export class AudioEngine {
   hit(kind: 'body' | 'armour' | 'head'): void {
     this.count(`hit-${kind}`);
     this.plain(`hit-${kind}`, SOUND.level.hit);
+  }
+
+  /** Our knife went in. Confirmed by the server. */
+  stabbed(): void {
+    this.count('hit-knife');
+    this.plain('hit-knife', SOUND.level.hit);
   }
 
   kill(): void {

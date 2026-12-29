@@ -1,4 +1,4 @@
-import type { Slot } from '../../shared/config.ts';
+import type { GunSlot } from '../../shared/config.ts';
 import { clamp } from '../../shared/math.ts';
 
 /** 0 before a, 1 after b, smooth in between. */
@@ -21,8 +21,13 @@ export interface ReloadPose {
   rack: number;
 }
 
+/** How far a stab is out, 0 to 1, this long after it began. Out in a moment, back at ease. */
+export function stabPose(ms: number): number {
+  return ms < 0 ? 0 : between(ms, 0, 75) * (1 - between(ms, 130, 400));
+}
+
 /** Hands and magazine at this share of the reload. Our own hands and the opponent's follow the same clock. */
-export function reloadPose(slot: Slot, r: number): ReloadPose {
+export function reloadPose(slot: GunSlot, r: number): ReloadPose {
   const pose: ReloadPose = { tilt: 0, magDown: 0, magSeen: true, toMag: 0, toBolt: 0, handDown: 0, rack: 0 };
   if (r <= 0) return pose;
   pose.tilt = between(r, 0, 0.12) - between(r, 0.82, 0.98);

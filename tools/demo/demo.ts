@@ -48,7 +48,7 @@ function tick(): void {
   Object.assign(mouse, { yaw: unpackYaw(c.yaw), pitch: unpackPitch(c.pitch) });
   prediction.place(clonePlayer(film.sim.players[0].state));
   combat.game = view() as Game;
-  const shot = stepPlayer(MAP, before, buttonsIn(phase, c.buttons), c.yaw, c.pitch, film.seed, 0);
+  const shot = stepPlayer(MAP, before, buttonsIn(phase, c.buttons, before.slot), c.yaw, c.pitch, film.seed, 0);
   if (shot) combat.fired(shot);
   for (const e of film.sim.players[0].events.splice(0)) if (e.t !== 'noise' && !(e.t === 'shot' && e.seat === 0)) combat.event(e);
   combat.update(prediction.eye(1, TICK_MS / 1000)!, TICK_MS, false);

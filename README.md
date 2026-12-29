@@ -9,6 +9,8 @@ A 1v1 tactical shooter that runs in the browser. Send a link to a friend and due
 | The opponent | The pistol |
 |---|---|
 | ![The opponent](docs/images/opponent.jpg) | ![The pistol](docs/images/pistol.jpg) |
+| **Aiming with the rifle** | **The knife** |
+| ![Aiming through the red dot sight](docs/images/red-dot.jpg) | ![The knife](docs/images/knife.jpg) |
 
 CS:GO is only the reference for how movement and shooting *feel*. The map, spray pattern and rules values are our own. Models, textures and sounds are our own or licensed; see [CREDITS.md](CREDITS.md).
 
@@ -20,7 +22,7 @@ CS:GO is only the reference for how movement and shooting *feel*. The map, spray
 
 You need a computer with a keyboard and mouse, and a recent version of Chrome. Phones are not supported. Other browsers are untested.
 
-**New here?** Click **How to play** on the first page: a 22-second demo video, how to win and the keys.
+**New here?** Click **How to play** on the first page: a 24-second demo video, how to win and the keys.
 
 ### Online, with a friend
 
@@ -94,9 +96,10 @@ These are the normal keys. You can change those marked with * in **Settings**, i
 |---|---|
 | W A S D * or arrow keys | Move |
 | Mouse | Look |
-| Left click * | Fire (hold for the rifle) |
+| Left click * | Fire (hold for the rifle), or stab with the knife |
 | R * | Reload |
-| 1 / 2 * | Rifle / pistol |
+| Right click * | Aim. A short click keeps the gun at your eye until the next click. Held down, it aims for as long as you hold it. With the knife it stabs |
+| 1 / 2 / 3 * | Rifle / pistol / knife |
 | Shift * | Walk: slower and silent |
 | C * | Crouch |
 | Space * | Jump |
@@ -108,7 +111,7 @@ These are the normal keys. You can change those marked with * in **Settings**, i
 
 - **First to 7 rounds wins.** Each round lasts 60 seconds, after a 3-second countdown.
 - The players swap sides every round.
-- **Rounds 1 and 7 are pistols only, without helmets.** All others have both weapons and a helmet. Everyone always has body armour.
+- **Rounds 1 and 7 have only pistol and knife, and no helmets.** All others have every weapon and a helmet. Everyone always has body armour.
 - After 45 seconds both players see where the other one is.
 - When time runs out, the player with more health wins the round. With equal health, or if both die at the same moment, the round is played again.
 - Health, armour and ammunition are full again every round.
@@ -116,20 +119,31 @@ These are the normal keys. You can change those marked with * in **Settings**, i
 
 ### Weapons
 
-| | Rifle | Pistol |
-|---|---|---|
-| Fire | Automatic, 620 rounds a minute | One shot per click, up to 380 a minute |
-| Magazine / spare | 30 / 90 | 13 / 39 |
-| Base damage | 35 | 32 |
-| Reload | 2.5 s | 2.1 s |
-| Running speed | 5.46 m/s | 6.1 m/s |
+| | Rifle | Pistol | Knife |
+|---|---|---|---|
+| Fire | Automatic, 620 rounds a minute | One shot per click, up to 380 a minute | Two stabs a second |
+| Magazine / spare | 30 / 90 | 13 / 39 | |
+| Base damage | 35 | 32 | Every stab that reaches kills |
+| Reload | 2.5 s | 2.1 s | |
+| Running speed | 5.46 m/s | 6.1 m/s | 6.35 m/s |
+| Aiming (right click) | Red dot sight, 1.7 times closer | 1.3 times closer, no sight | |
+| Reach | | | 1.7 m, not through walls |
+
+While you aim, bullets spread less, you move slower, and the mouse slows down by as much as the picture grows.
 
 Damage is multiplied by 4 for the head, 1.25 for the stomach and 0.75 for the legs. It falls with distance, and armour absorbs part of it.
+
+### On the screen
+
+- **Bottom right:** your three weapons with their keys. The one in your hand glows. A rifle you cannot have in this round is faded. Your ammunition is below.
+- **Top right, under the ping:** every kill for 5 seconds, as killer, weapon, victim. A bullseye next to the weapon means a headshot.
 
 ### Tips
 
 - **Stop before you shoot.** Running makes the rifle very inaccurate. Tap the opposite direction key to stop at once.
 - **The rifle climbs in a fixed pattern.** Pull the mouse down while spraying, or fire short bursts.
+- **Aim for far shots.** Up close, shooting without aiming is quicker, and you move faster.
+- **The knife is the fastest way to run**, but you must get within 1.7 m.
 - A rifle shot to the head kills through a helmet up to about 30 m.
 - Running can be heard up to 24 m away. Walking and crouching are silent. Use headphones to hear the direction.
 
@@ -261,7 +275,7 @@ All values for movement, weapons, rounds, bots, sound and light are in [src/shar
 src/client/       graphics, input, sound and menus
 src/server/       Worker, the MatchRoom Durable Object and the bot
 src/shared/       movement, collision, weapons, rules and messages, used by both sides
-public/assets/    the finished files the game loads (24 MB, and 2.6 MB for the demo video)
+public/assets/    the finished files the game loads (25 MB, and 2.9 MB for the demo video)
 assets-src/       original downloads. Keep this repo private because of them
 tests/            unit, room and two-browser tests
 tools/            art and sound pipeline, scripted players, delay simulator, picture tool
@@ -279,9 +293,9 @@ CREDITS.md        source, author and licence of every asset
 
 | Kind | Command | What it covers |
 |---|---|---|
-| Unit | `npm run test:unit` | Movement, collision, weapons, damage, rules, map, bots, practice, keys, sounds, file sizes, credits |
+| Unit | `npm run test:unit` | Movement, collision, weapons, aiming, knife, damage, rules, map, bots, practice, keys, sounds, file sizes, credits |
 | Room | `npm run test:room` | The real server code: seats, reconnecting, invite links, rounds, bots |
-| Browser | `npm run test:e2e` | Shooting, moving, whole matches and rematch, with 0 and 150 ms of added delay. Playing alone against a bot. Practice, own keys and the guide before a duel |
+| Browser | `npm run test:e2e` | Shooting, moving, whole matches and rematch, with 0 and 150 ms of added delay. Playing alone against a bot. Practice, own keys and the guide before a duel. Zoom, knife, weapon list and kill messages |
 
 The browser tests use the Chrome on your computer. Close other heavy programs first.
 
@@ -314,6 +328,7 @@ Run these in Git Bash, from the project folder. `<work>` is the full path of an 
 |---|---|
 | Map and its light | `sh tools/bake/bake.sh <work>` |
 | Guns | `node tools/import-guns.mjs <work>`, then `node tools/optimise-assets.mjs model <work>/rifle.glb rifle` and the same for `pistol` |
+| Knife and red dot sight | `blender -b --factory-startup -P tools/bake/build_gear.py -- <work>`, then `node tools/optimise-assets.mjs model <work>/gear.glb gear` |
 | Soldier and arms | `blender -b --factory-startup -P tools/bake/build_soldier.py -- <copy of assets-src/opponent> <work>/soldier.glb`, then `node tools/optimise-assets.mjs model <work>/soldier.glb soldier` |
 | Sounds | `blender -b --factory-startup -P tools/audio/pack.py -- .` |
 | Download the free originals again | `node tools/assets/download.mjs` (not the two guns, which need a Sketchfab account) |
@@ -340,7 +355,7 @@ Run these in Git Bash, from the project folder. `<work>` is the full path of an 
 
 ## What is not proven yet
 
-- How it feels with a real mouse, also in practice, and how the sounds feel to a person.
+- How it feels with a real mouse, also when aiming and in practice, and how the sounds feel to a person.
 - Changed keys on a real keyboard and mouse with side buttons. The tests press them by program.
 - The frame rate in a normal game window. Measured without a window on an RTX 4050, a frame takes 3 to 8 ms. On Intel UHD graphics it takes about 13 ms on Low, and too long for 60 FPS on Medium and High.
 - How hard the four bot levels feel to a person. They were set by measuring, not by people playing against them.

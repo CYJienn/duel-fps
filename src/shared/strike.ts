@@ -1,0 +1,38 @@
+import { trace, type TraceHit } from './collision.ts';
+import { COMBAT, KNIFE, KNIFE_REACH_M } from './config.ts';
+import { hitPlayer, type Part, type Pose } from './hitboxes.ts';
+import type { Solid, Vec3 } from './map.ts';
+import type { Shot } from './weapons.ts';
+
+export interface Strike {
+  /** The wall behind, if it is within reach. */
+  wall: TraceHit | null;
+  /** How far a bullet or a blade gets when nobody is in the way. */
+  reach: number;
+  hit: { part: Part; dist: number } | null;
+}
+
+/** Heights of the middle of the body, standing and crouched, that a stab must have a clear way to. */
+const CHEST = 1.2;
+
+/**
+ * What a shot or a stab meets first: a wall, or the player standing there. The server decides with this,
+ * and the browser uses the same for what it shows at once.
+ */
+export function strike(solids: readonly Solid[], shot: Pick<Shot, 'slot' | 'origin' | 'dir'>, pose: Pose | null): Strike {
+  const { slot, origin, dir } = shot;
+  const knife = slot === KNIFE;
+  const range = knife ? KNIFE_REACH_M : COMBAT.bulletRangeM;
+  const wall = trace(solids, origin, dir, range);
+  const reach = wall?.dist ?? range;
+  if (!pose) return { wall, reach, hit: null };
+  if (!knife) return { wall, reach, hit: hitPlayer(origin, dir, pose, reach) };
+  // A hand is wider than a line, but it does not reach round a corner.
+  const near = hitPlayer(origin, dir, pose, range, COMBAT.knifeWidthM);
+  if (!near) return { wall, reach, hit: null };
+  const to: Vec3 = [pose.x - origin[0], pose.y + Math.min(CHEST, origin[1] - pose.y) - origin[1], pose.z - origin[2]];
+  const far = Math.hypot(...to);
+  const open = far < 0.05 || !trace(solids, origin, [to[0] / far, to[1] / far, to[2] / far], far);
+  // Where a blade lands makes no difference, so it always counts as the chest.
+  return { wall, reach, hit: open ? { part: 'chest', dist: near.dist } : null };
+}

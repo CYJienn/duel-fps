@@ -6,7 +6,7 @@ import {
   cleanName, decodeInput, decodeSnapshot, encodeInput, encodeSnapshot, parseClientMessage,
   type Command, type Snapshot,
 } from '../../src/shared/protocol.ts';
-import { BTN } from '../../src/shared/movement.ts';
+import { ALL_BUTTONS, BTN } from '../../src/shared/movement.ts';
 import { freshPlayer } from '../../src/shared/player.ts';
 import { InputQueue } from '../../src/server/inputQueue.ts';
 import { TickClock } from '../../src/server/tickLoop.ts';
@@ -28,19 +28,28 @@ describe('messages', () => {
       you: {
         ...freshPlayer(MAP.spawns[0]), x: 1.5, y: 0.25, z: -3, vx: 5, vy: 0, vz: -0.5, crouch: 4, grounded: true, jumpHeld: true,
         hp: 41, armour: 73, helmet: false, slot: 1, mags: [3, 12], spare: [60, 39], action: 1, actionTicks: 126, cooldown: -1000,
-        recoil: 29_000, bloom: 65_535, triggerUsed: true, shotNumber: 65_000, flinchUp: 3000, flinchRight: -1000, slow: 550, life: 200,
+        recoil: 29_000, bloom: 65_535, triggerUsed: true, shotNumber: 65_000, flinchUp: 3000, flinchRight: -1000, slow: 550, life: 200, aim: 7,
       },
       opponent: { x: -16.123, y: 1.05, z: 4.5, vx: -5.46, vy: 0, vz: 2, yaw: 1, pitch: -20000, crouch: 9, grounded: false, alive: true, slot: 1 },
       events: [
         { t: 'shot', seat: 1, slot: 0, number: 65_535, x: -17.5, y: 1.25, z: 11.999, target: 'player' },
         { t: 'hit', part: 'head', damage: 100, armoured: true, kill: true },
         { t: 'damaged', part: 'legs', damage: 26, fromYaw: 40_000 },
+        { t: 'shot', seat: 0, slot: 2, number: 1, x: 1, y: 1.5, z: 2, target: 'none' },
         { t: 'kill', seat: 0, slot: 1, headshot: true },
+        { t: 'kill', seat: 1, slot: 2, headshot: false },
         { t: 'noise', noise: 'deploy', x: -15.25, y: 1.05, z: 10.5 },
       ],
     };
     expect(decodeSnapshot(encodeSnapshot(snap))).toEqual(snap);
     expect(decodeSnapshot(encodeSnapshot({ ...snap, opponent: null, ping: null }))).toEqual({ ...snap, opponent: null, ping: null });
+    for (const slot of [0, 1, 2] as const) {
+      const other = { ...snap, you: { ...snap.you, slot }, opponent: { ...snap.opponent!, slot } };
+      expect(decodeSnapshot(encodeSnapshot(other))).toEqual(other);
+    }
+    // Every button has a place in the message.
+    expect(Object.values(BTN).reduce((a, b) => a | b)).toBe(ALL_BUTTONS);
+    expect(ALL_BUTTONS).toBeLessThanOrEqual(0xffff);
   });
 
   it('a cut or padded snapshot is refused, not half read', () => {

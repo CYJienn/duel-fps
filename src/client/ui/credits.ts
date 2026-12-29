@@ -7,7 +7,7 @@ const list = (rows: typeof ART): HTMLElement => h('ul', {}, ...rows.map(([what, 
   h('li', {}, h('a', { href: page, target: '_blank', rel: 'noreferrer' }, what), ` by ${by}. ${licence}.`)));
 
 export const creditsList = (): HTMLElement => h('div', { cls: 'credits' },
-  h('p', {}, 'The map, the glove fabric, all effects and the signal tones are our own work. These people made the rest:'),
+  h('p', {}, 'The map, the knife, the red dot sight, the glove fabric, all effects and the signal tones are our own work. These people made the rest:'),
   list(ART), h('h3', {}, 'Sounds'), list(SOUNDS),
   h('p', {}, 'Licences: ', ...[['CC BY 4.0', 'by/4.0/'], ['CC BY 3.0', 'by/3.0/']].flatMap(([name, path]) => [
     h('a', { href: `https://creativecommons.org/licenses/${path}`, target: '_blank', rel: 'noreferrer' }, name!), ' ']), 'The authors do not endorse this game.'),

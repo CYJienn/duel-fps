@@ -139,7 +139,9 @@ export function demo(): Take {
       if (during('reload', 0.15, 0.25)) me.buttons |= BTN.reload;
       if (during('reload', 2.75, 2.85)) me.buttons |= BTN.slot2;
       if (during('reload', 3.5, 3.55) || during('reload', 3.85, 3.9)) me.buttons |= BTN.fire;
-      if (during('reload', 4.35, 4.45)) me.buttons |= BTN.slot1;
+      if (during('reload', 4.3, 4.4)) me.buttons |= BTN.slot3;
+      if (during('reload', 5.1, 5.15)) me.buttons |= BTN.fire;
+      if (during('reload', 5.85, 5.95)) me.buttons |= BTN.slot1;
     } else {
       const seen = foe.hp > 0 && foe.x < -0.7;
       me.goal = after('aim', 2.9) ? null : [-4.9, -7.5];
@@ -147,6 +149,7 @@ export function demo(): Take {
       me.speed = seen ? 11 : 6;
       me.pull = 1;
       if (!after('aim', 2.9)) me.buttons |= BTN.walk;
+      if (after('aim', 1.1) && foe.hp > 0) me.buttons |= BTN.aim;
       if (after('aim', 3.7) && foe.hp > 0) me.buttons |= BTN.crouch;
       if (seen && (during('aim', 3.45, 3.62) || (after('aim', 4.65) && foe.hp > 0))) me.buttons |= BTN.fire;
     }

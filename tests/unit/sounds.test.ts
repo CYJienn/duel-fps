@@ -195,7 +195,7 @@ describe('volume', () => {
 
 describe('reload', () => {
   it('each sound comes at the moment the hands do it', () => {
-    const at = (slot: Slot, what: string): number => RELOAD_SOUNDS[slot].find(([, n]) => n.endsWith(what))![0];
+    const at = (slot: 0 | 1, what: string): number => RELOAD_SOUNDS[slot].find(([, n]) => n.endsWith(what))![0];
     for (const slot of [0, 1] as const) {
       // Out: the magazine starts to move within a tenth of the reload. In: it has just arrived.
       expect(reloadPose(slot, at(slot, 'mag-out')).magDown).toBeLessThan(0.01);
