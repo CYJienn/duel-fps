@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FX, KNIFE, SOUND, TICK_RATE, VIEW, WEAPONS } from '../shared/config.ts';
+import { middleOf } from '../shared/hitboxes.ts';
 import { MAP, type Vec3 } from '../shared/map.ts';
 import { isRevealed } from '../shared/match.ts';
 import { lerp, unpackYaw } from '../shared/math.ts';
@@ -128,11 +129,11 @@ export class Combat implements PracticeFeedback {
           this.counts.kills++;
           this.audio.kill();
         }
-        if (this.me?.slot === KNIFE) this.audio.stabbed();
+        if (this.me?.slot === KNIFE) this.audio.sliced();
         else this.audio.hit(e.part === 'head' ? 'head' : e.armoured ? 'armour' : 'body');
         this.hud.hit(e.kill ? 'kill' : e.part === 'head' ? 'head' : 'body');
         const foe = hit ?? this.game?.opponentView;
-        if (foe) effects.puff([foe.x, foe.y + (e.part === 'head' ? 1.65 : e.part === 'legs' ? 0.5 : 1.25), foe.z], 0x8c1f16, 0.3, 0.35, 0.6, 0);
+        if (foe) effects.puff([...middleOf(e.part, foe)], 0x8c1f16, 0.3, 0.35, 0.6, 0);
         break;
       }
       case 'damaged':

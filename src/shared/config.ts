@@ -1,6 +1,6 @@
 // Every tuning value lives here. Units: metres, seconds, radians unless the name says otherwise.
 
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
@@ -51,7 +51,8 @@ export const ROOM = {
 export const MOVE = {
   /** Speeds with the rifle. Other weapons scale all three by their own run speed. */
   runSpeed: 5.46,
-  walkSpeed: 2.84,
+  /** Silent, and a little faster than crouching. */
+  walkSpeed: 2.3,
   crouchSpeed: 1.85,
   friction: 5.2,
   accel: 5.5,
@@ -73,6 +74,8 @@ export const BODY = {
   stepHeight: 0.46,
   /** Ticks to go from standing to fully crouched. */
   crouchTicks: 9,
+  /** The head follows the view up and down: by this share of the angle, about a point this high, standing and crouched. */
+  headTilt: { up: 0.33, down: 0.42, pivot: [1.14, 0.69] },
 } as const;
 
 export const VIEW = {
@@ -134,7 +137,7 @@ export const WEAPONS: readonly [WeaponSpec, WeaponSpec, WeaponSpec] = [
     aim: { zoom: 1.3, cone: 0.7, speed: 0.8 },
   },
   {
-    // One stab kills, wherever it lands. rpm is the time between two stabs.
+    // One slice kills, wherever it lands. rpm is the time between two slices.
     name: 'Knife', damage: 200, armourRatio: 1, rangeKeep: 1, rpm: 120, auto: true,
     magazine: 0, spare: 0, reloadSeconds: 0, deploySeconds: 0.45, runSpeed: 6.35,
     cone: { crouch: 0, stand: 0, run: 0, jump: 0 },
@@ -153,7 +156,7 @@ export const COMBAT = {
   bodyPart: { head: 4, chest: 1, stomach: 1.25, legs: 0.75 },
   rangeStepM: 12.7,
   bulletRangeM: 100,
-  /** A stab also reaches this far beside the crosshair. */
+  /** A slice also reaches this far beside the crosshair. */
   knifeWidthM: 0.2,
   /** Steps from the hip to the eye. */
   aimTicks: 11,
@@ -276,12 +279,12 @@ export const BOT_BODY = {
 export const SOUND = {
   /** Distance between two footsteps, about 0.32 s at a run. */
   strideM: 1.75,
-  /** Below this share of run speed feet make no sound. Walking is 0.52, crouching 0.34. */
+  /** Below this share of run speed feet make no sound. Walking is 0.42, crouching 0.34. */
   loudShare: 0.62,
   /** Falling slower than this is silent, in m/s. */
   landSpeed: 3,
   /** Furthest away each noise can be heard. Shots are heard everywhere. */
-  range: { step: 24, jump: 14, land: 26, reload: 16, deploy: 10, stab: 12 },
+  range: { step: 24, jump: 14, land: 26, reload: 16, deploy: 10, slice: 12 },
   /** Share of the range that is left behind a wall. */
   wallRangeShare: 0.75,
   /** Height of a player's noises above the feet, and how far beside them we listen for a gap in a wall. */
@@ -302,8 +305,8 @@ export const SOUND = {
   roomSeconds: 0.9,
   /** Volume of each kind, 0 to 1, for the player's own sounds and for the opponent's. */
   level: {
-    own: { crack: 0.5, body: 0.72, mech: 0.28, tail: 0.2, step: 0.2, jump: 0.14, land: 0.26, reload: 0.22, deploy: 0.2, shell: 0.1, stab: 0.4 },
-    other: { crack: 0.9, body: 1, tail: 0.36, step: 0.95, jump: 0.5, land: 1, reload: 0.7, deploy: 0.55, stab: 0.9 },
+    own: { crack: 0.5, body: 0.72, mech: 0.28, tail: 0.2, step: 0.2, jump: 0.14, land: 0.26, reload: 0.22, deploy: 0.2, shell: 0.1, slice: 0.4 },
+    other: { crack: 0.9, body: 1, tail: 0.36, step: 0.95, jump: 0.5, land: 1, reload: 0.7, deploy: 0.55, slice: 0.9 },
     impact: 0.9, hit: 0.6, kill: 0.4, hurt: 0.5, signal: 0.22,
   },
   /** Share of each sound that also goes into the room echo. */

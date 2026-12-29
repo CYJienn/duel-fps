@@ -96,11 +96,11 @@ These are the normal keys. You can change those marked with * in **Settings**, i
 |---|---|
 | W A S D * or arrow keys | Move |
 | Mouse | Look |
-| Left click * | Fire (hold for the rifle), or stab with the knife |
+| Left click * | Fire (hold for the rifle), or slice with the knife |
 | R * | Reload |
-| Right click * | Aim. A short click keeps the gun at your eye until the next click. Held down, it aims for as long as you hold it. With the knife it stabs |
+| Right click * | Aim. A short click keeps the gun at your eye until the next click. Held down, it aims for as long as you hold it. With the knife it slices |
 | 1 / 2 / 3 * | Rifle / pistol / knife |
-| Shift * | Walk: slower and silent |
+| Shift * | Hold to walk silently: slower than running, a little faster than crouching |
 | C * | Crouch |
 | Space * | Jump |
 | Esc | Free the mouse and open the settings |
@@ -121,11 +121,13 @@ These are the normal keys. You can change those marked with * in **Settings**, i
 
 | | Rifle | Pistol | Knife |
 |---|---|---|---|
-| Fire | Automatic, 620 rounds a minute | One shot per click, up to 380 a minute | Two stabs a second |
+| Fire | Automatic, 620 rounds a minute | One shot per click, up to 380 a minute | Two slices a second |
 | Magazine / spare | 30 / 90 | 13 / 39 | |
-| Base damage | 35 | 32 | Every stab that reaches kills |
+| Base damage | 35 | 32 | Every slice that reaches kills |
 | Reload | 2.5 s | 2.1 s | |
 | Running speed | 5.46 m/s | 6.1 m/s | 6.35 m/s |
+| Silent walk (Shift) | 2.3 m/s | 2.57 m/s | 2.67 m/s |
+| Crouched | 1.85 m/s | 2.07 m/s | 2.15 m/s |
 | Aiming (right click) | Red dot sight, 1.7 times closer | 1.3 times closer, no sight | |
 | Reach | | | 1.7 m, not through walls |
 
@@ -312,6 +314,7 @@ Useful tools:
 | `node tools/bots.ts --url <site> --seconds 40` | Two scripted players measure ping and stability |
 | `node tools/arena.ts` | Bots of all levels play each other. Add `range` to measure how fast each level shoots and hits |
 | `node tools/look/run.mjs <shots.json> <folder>` | Takes pictures of the graphics without a match |
+| `node tools/look/heads.mjs` | Measures how much of the drawn head counts as a headshot, in 19 poses |
 | `node tools/demo/record.mjs <folder>` | Films the demo video again, for example after a change of the map or the guns. Blender then turns the pictures into `public/assets/demo.mp4`. The commands are at the top of the file |
 
 ---

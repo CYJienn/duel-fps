@@ -12,11 +12,13 @@ export interface Pose {
   z: number;
   /** Radians. */
   yaw: number;
+  /** Radians, up is positive. Moves the head only. */
+  pitch: number;
   /** Ticks into the crouch, fractions allowed. */
   crouch: number;
 }
 
-/** A line with a radius. The head uses the same point twice, which makes a sphere. */
+/** A line with a radius. */
 export interface Capsule {
   part: Part;
   a: Vec3;
@@ -32,7 +34,8 @@ const mirrored = (b: Bone): Bone[] => {
 };
 
 const BONES: readonly Bone[] = [
-  ['head', 0.12, [0, 1.68, 0.04], [0, 1.68, 0.04], [0, 1.22, 0.1], [0, 1.22, 0.1]],
+  // Fitted to the helmet and face that are drawn. tools/look/heads.mjs measures how well they agree.
+  ['head', 0.12, [0.02, 1.675, 0.075], [0.02, 1.706, 0.067], [0.042, 1.185, 0.149], [0.042, 1.234, 0.138]],
   ['chest', 0.06, [0, 1.48, 0], [0, 1.56, 0.02], [0, 1.03, 0.05], [0, 1.1, 0.08]],
   ['chest', 0.16, [-0.09, 1.35, 0], [0.09, 1.35, 0], [-0.09, 0.91, 0.02], [0.09, 0.91, 0.02]],
   ['stomach', 0.15, [-0.06, 1.08, 0], [0.06, 1.08, 0], [-0.06, 0.65, -0.06], [0.06, 0.65, -0.06]],
@@ -45,18 +48,32 @@ const BONES: readonly Bone[] = [
   ...mirrored(['legs', 0.06, [0.12, 0.5, 0.03], [0.13, 0.07, -0.02], [0.16, 0.42, 0.3], [0.15, 0.07, 0.04]]),
 ];
 
-/** Capsules in local space (right, up, forward) for one stance. */
-export function localHitboxes(crouch: number): Capsule[] {
+/** Capsules in local space (right, up, forward) for one stance and view. */
+export function localHitboxes(crouch: number, pitch = 0): Capsule[] {
   const t = crouch / BODY.crouchTicks;
   const mix = (s: Vec3, c: Vec3): Vec3 => [lerp(s[0], c[0], t), lerp(s[1], c[1], t), lerp(s[2], c[2], t)];
-  return BONES.map(([part, r, sa, sb, ca, cb]) => ({ part, r, a: mix(sa, ca), b: mix(sb, cb) }));
+  const { up, down, pivot } = BODY.headTilt;
+  const tilt = pitch * (pitch > 0 ? up : down);
+  const [sin, cos, neck] = [Math.sin(tilt), Math.cos(tilt), lerp(pivot[0], pivot[1], t)];
+  // Looking down brings the head forward, looking up takes it back.
+  const nod = ([x, y, z]: Vec3): Vec3 => [x, neck + (y - neck) * cos + z * sin, z * cos - (y - neck) * sin];
+  return BONES.map(([part, r, sa, sb, ca, cb]) => {
+    const [a, b] = [mix(sa, ca), mix(sb, cb)];
+    return part === 'head' ? { part, r, a: nod(a), b: nod(b) } : { part, r, a, b };
+  });
 }
 
 export function hitboxes(p: Pose): Capsule[] {
   const sin = Math.sin(p.yaw);
   const cos = Math.cos(p.yaw);
   const place = ([right, up, fwd]: Vec3): Vec3 => [p.x + cos * right - sin * fwd, p.y + up, p.z - sin * right - cos * fwd];
-  return localHitboxes(p.crouch).map((c) => ({ ...c, a: place(c.a), b: place(c.b) }));
+  return localHitboxes(p.crouch, p.pitch).map((c) => ({ ...c, a: place(c.a), b: place(c.b) }));
+}
+
+/** The middle of a body part, for what is shown where somebody was hit. */
+export function middleOf(part: Part, pose: Pose): Vec3 {
+  const { a, b } = hitboxes(pose).filter((c) => c.part === part).reduce((most, c) => (c.r > most.r ? c : most));
+  return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
 }
 
 /** Distance along a unit ray to a sphere, or Infinity. A ray that starts inside hits at once: players can overlap. */

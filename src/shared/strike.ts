@@ -12,11 +12,11 @@ export interface Strike {
   hit: { part: Part; dist: number } | null;
 }
 
-/** Heights of the middle of the body, standing and crouched, that a stab must have a clear way to. */
+/** Heights of the middle of the body, standing and crouched, that a slice must have a clear way to. */
 const CHEST = 1.2;
 
 /**
- * What a shot or a stab meets first: a wall, or the player standing there. The server decides with this,
+ * What a shot or a slice meets first: a wall, or the player standing there. The server decides with this,
  * and the browser uses the same for what it shows at once.
  */
 export function strike(solids: readonly Solid[], shot: Pick<Shot, 'slot' | 'origin' | 'dir'>, pose: Pose | null): Strike {

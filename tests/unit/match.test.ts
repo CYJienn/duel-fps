@@ -179,12 +179,12 @@ describe('rounds in the simulation', () => {
     expect(sim.players[0].state.z).toBeCloseTo(z, 9);
   });
 
-  it('a knife kills with one stab, and both players are told with what', () => {
+  it('a knife kills with one slice, and both players are told with what', () => {
     const sim = new Simulation(1);
     sim.players[0].state.hp = 0;
     run(sim, 'live');
     run(sim, 'freeze');
-    // Nobody stabs before the start, not even with the other mouse button.
+    // Nobody slices before the start, not even with the other mouse button.
     press(sim, 0, BTN.slot3);
     for (let i = 0; i < 60; i++) {
       sim.step();
@@ -192,7 +192,7 @@ describe('rounds in the simulation', () => {
     }
     expect(sim.players[0].state).toMatchObject({ slot: KNIFE, shotNumber: 0 });
     run(sim, 'live');
-    const stab = (gap: number): void => {
+    const slice = (gap: number): void => {
       Object.assign(sim.players[0].state, { x: 7.5, z: 0 });
       Object.assign(sim.players[1].state, { x: 7.5 + gap, z: 0, vx: 0, vz: 0 });
       for (let i = 0; i < TICK_RATE; i++) sim.step();
@@ -201,10 +201,10 @@ describe('rounds in the simulation', () => {
       queue.push([{ seq: queue.ackSeq + 1, buttons: BTN.fire, yaw: packYaw(-Math.PI / 2), pitch: 0, viewTime: sim.tick * 256 }]);
       sim.step();
     };
-    stab(2.6);
+    slice(2.6);
     expect(sim.players[1].state.hp).toBe(100);
     expect(sim.players[1].events).toMatchObject([{ t: 'shot', seat: 0, slot: KNIFE, target: 'none' }]);
-    stab(1.3);
+    slice(1.3);
     expect(sim.players[1].state).toMatchObject({ hp: 0 });
     const kill = { t: 'kill', seat: 0, slot: KNIFE, headshot: false };
     expect(sim.players[0].events).toContainEqual(kill);

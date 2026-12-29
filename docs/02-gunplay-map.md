@@ -21,7 +21,7 @@ Scale: 1 Source unit = 0.0254 m, chosen so the player is human-sized.
 | Value | Use |
 |---|---|
 | Run with rifle / pistol | 5.46 / 6.10 m/s |
-| Walk / crouch (rifle) | 2.84 / 1.85 m/s |
+| Walk / crouch (rifle) | 2.3 / 1.85 m/s. Walking is silent. CS:GO walks at 2.84 m/s; the user asked for a little faster than crouching |
 | Collision shape | upright cylinder, radius 0.40 m, height 1.83 m standing, 1.37 m crouched. Flat-bottomed, so a rounded base cannot slide up onto cover |
 | Eye height | 1.63 m standing, 1.17 m crouched |
 | Step height | 0.46 m, on the ground only. No stepping while airborne |
@@ -74,7 +74,7 @@ dir  = aim direction, offset by r = cone * rand(), angle = 2π * rand()
 | Cone crouch / stand / run / jump (mrad) | 4.5 / 6 / 160 / 140 | 5 / 6.5 / 20 / 100 |
 | Added per shot / recovery time | 7 mrad / 0.36 s | 40 mrad / 0.30 s |
 
-**Knife:** every stab that reaches kills, 1.7 m, 2 stabs a second, 6.35 m/s, no headshots, no reach through walls. Allowed in pistol rounds. The server judges a stab like a shot, with lag compensation.
+**Knife:** a slice from right to left. Every slice that reaches kills, 1.7 m, 2 slices a second, 6.35 m/s, no headshots, no reach through walls. Allowed in pistol rounds. The server judges a slice like a shot, with lag compensation.
 
 **Aiming (right click):** rifle 1.7x with a red dot sight, cone x0.6, speed x0.65. Pistol 1.3x without a sight, cone x0.7, speed x0.8. It takes 11 ticks. A press of up to 14 ticks stays until the next one; a longer one ends when it is let go. Reloading, changing the weapon and dying end it. Recoil stays the same. The mouse slows down by the zoom. The red dot is drawn in the middle of the picture, because that is the line of the shot.
 
@@ -88,7 +88,7 @@ A rifle headshot kills through a helmet out to 30 m. The rifle is useless while 
 |---|---|---|---|
 | x4 | x1 | x1.25 | x0.75, armour ignored |
 
-- Hitboxes: head sphere (about 0.12 m radius) plus capsules, posed from networked state on the server, not from the rendered animation.
+- Hitboxes: capsules, posed from networked state on the server, not from the rendered animation. The head is fitted to the drawn helmet and face (radius 0.12 m) and follows the view up and down. `node tools/look/heads.mjs` measures how well it agrees with the picture; run it after any change to the soldier.
 - **Tagging** [start]: a hit caps the target's speed at 45% (rifle) or 55% (pistol), recovering over 0.5 s. Send it to the victim for prediction, or it looks like lag.
 
 ## Gun feel
@@ -142,7 +142,7 @@ Layout [start]:
 ## Done when
 
 - [x] The counter-strafe test passes
-- [x] Standing first shots aimed at a head hit about 80% of the time at 25 m; running rifle shots mostly miss
+- [x] Standing first shots aimed at a head hit about 85% of the time at 25 m; running rifle shots mostly miss
 - [x] The same spray on a wall repeats its overall shape every time
 - [x] Damage matches the table for every body part, with and without armour
 - [x] Map checks pass

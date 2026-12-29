@@ -49,7 +49,7 @@ export function guideParts(keys: Keys, onEnd: (() => void) | null): HTMLElement[
       list('Tips',
         'Stand still when you shoot. Aim at head height.',
         `${k('aim')} brings the gun to your eye: click it, or hold it. The rifle has a red dot sight.`,
-        `${k('slot3')} takes the knife. One stab kills, but only up close.`,
+        `${k('slot3')} takes the knife. One slice kills, but only up close.`,
         `Listen for steps. ${k('walk')} makes yours silent.`)),
     keysLine(keys),
   ];

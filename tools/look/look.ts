@@ -6,7 +6,7 @@ import { MAP } from '../../src/shared/map.ts';
 import { clamp } from '../../src/shared/math.ts';
 import { freshPlayer } from '../../src/shared/player.ts';
 import { Renderer } from '../../src/client/render/renderer.ts';
-import { hitboxes } from '../../src/shared/hitboxes.ts';
+import { hitboxes, type Pose } from '../../src/shared/hitboxes.ts';
 import { KNIFE, VIEW, WEAPONS, type Quality, type Slot } from '../../src/shared/config.ts';
 
 const params = new URLSearchParams(location.search);
@@ -27,20 +27,20 @@ export interface Shot {
   fire?: boolean;
   /** How far the gun is at the eye, 0 to 1. The world comes closer with it. */
   aim?: number;
-  /** Milliseconds since a stab with the knife began. */
-  stab?: number;
+  /** Milliseconds since a slice with the knife began. */
+  slice?: number;
   /** Bullets that hit the map: where from and where to. */
   hits?: [[number, number, number], [number, number, number]][];
   /** Seconds after the last hit. */
   after?: number;
   /** Looks at our own gun from another place: position and target, seen from the eye. */
   from?: [[number, number, number], [number, number, number]];
-  foe?: { x: number; y: number; z: number; yaw: number; pitch?: number; crouch?: number; slot?: Slot; alive?: boolean; vx?: number; vz?: number; seconds?: number; reload?: number; stab?: number };
+  foe?: { x: number; y: number; z: number; yaw: number; pitch?: number; crouch?: number; slot?: Slot; alive?: boolean; vx?: number; vz?: number; seconds?: number; reload?: number; slice?: number };
 }
 const actions = { reload: 1, ticks: [150, 126, 1] } as const;
 const overlay = new THREE.Group();
 const see = { head: 0xff4040, chest: 0xffd040, stomach: 0x40ff60, legs: 0x40a0ff } as const;
-function drawBoxes(pose: { x: number; y: number; z: number; yaw: number; crouch: number }): void {
+function drawBoxes(pose: Pose): void {
   r.world.scene.add(overlay);
   for (const c of hitboxes(pose)) {
     const [a, b] = [new THREE.Vector3(...c.a), new THREE.Vector3(...c.b)];
@@ -65,6 +65,95 @@ function measure(): { low: number; high: number; head: number[] } {
   const head = r.opponent.root.getObjectByName('Bip01_Head')!.getWorldPosition(v);
   return { low, high, head: r.opponent.root.worldToLocal(head).toArray() };
 }
+/** What the soldier shows at a point of its skin. Helmet and face are the head; the collar and the neck are not. */
+const SHOWN = ['air', 'head', 'neck', 'body'] as const;
+/** Corners in the world, nine numbers for each triangle, and what each triangle belongs to, as a place in SHOWN. */
+function skin(): { corners: Float32Array; shown: number[] } {
+  const corners: number[] = [];
+  const shown: number[] = [];
+  const v = new THREE.Vector3();
+  r.opponent.root.updateMatrixWorld(true);
+  r.opponent.root.traverse((o) => {
+    if (!(o instanceof THREE.SkinnedMesh)) return;
+    const { index, attributes } = o.geometry as THREE.BufferGeometry;
+    const [joint, weight] = [attributes.skinIndex!, attributes.skinWeight!];
+    const names = o.skeleton.bones.map((b: THREE.Bone) => b.name);
+    const body = /^Bip01_(Pelvis|Spine\d?|[LR]_.*)$/;
+    const all = [...Array(attributes.position!.count).keys()];
+    const part = all.map((i) => {
+      let best = 0;
+      for (let k = 1; k < 4; k++) if (weight.getComponent(i, k) > weight.getComponent(i, best)) best = k;
+      const bone = names[joint.getComponent(i, best)]!;
+      return body.test(bone) ? 3 : bone === 'Bip01_Neck' ? 2 : 1;
+    });
+    const at = all.map((i) => o.getVertexPosition(i, v).applyMatrix4(o.matrixWorld).toArray());
+    for (let i = 0; i < index!.count; i += 3) {
+      const three = [0, 1, 2].map((k) => index!.getX(i + k));
+      for (const k of three) corners.push(...at[k]!);
+      const parts = three.map((k) => part[k]!);
+      shown.push(parts.filter((x) => x === 1).length > 1 ? 1 : parts.includes(3) ? 3 : 2);
+    }
+  });
+  return { corners: new Float32Array(corners), shown };
+}
+/** What can be seen at the head from some places: straight lines 1 cm apart, HALF to each side of its middle. */
+export interface HeadCheck { foe: NonNullable<Shot['foe']>; from: [number, number, number][] }
+const HALF = 26;
+function heads({ foe: f, from }: HeadCheck): { centre: number[]; size: number[]; views: { aim: number[]; cells: string }[] } {
+  r.opponent.update(null, 0);
+  const steps = Math.round((f.seconds ?? 1) * 60);
+  const view = { y: f.y, yaw: f.yaw, pitch: f.pitch ?? 0, crouch: f.crouch ?? 0, slot: f.slot ?? 0, alive: true, tick: 0, x: 0, z: 0 };
+  for (let i = -60; i <= steps; i++) {
+    const t = (i - steps) / 60;
+    Object.assign(view, { x: f.x + (f.vx ?? 0) * t, z: f.z + (f.vz ?? 0) * t });
+    if (f.reload !== undefined && i === steps - Math.round(f.reload * actions.ticks[f.slot ?? 0]!)) r.opponent.reload();
+    r.opponent.update(view, 1 / 60);
+  }
+  const { corners: c, shown } = skin();
+  // The head in the player's own space: middle and size of the box around it.
+  const box = new THREE.Box3();
+  const v = new THREE.Vector3();
+  shown.forEach((x, i) => { if (x === 1) for (let k = 0; k < 9; k += 3) box.expandByPoint(r.opponent.root.worldToLocal(v.fromArray(c, i * 9 + k))); });
+  const centre = box.getCenter(new THREE.Vector3());
+  const aim = r.opponent.root.localToWorld(centre.clone());
+  const wide = 2 * HALF + 1;
+  const views = from.map((eye) => {
+    const dir = aim.clone().sub(v.fromArray(eye));
+    const far = dir.length();
+    dir.normalize();
+    const right = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize();
+    const up = new THREE.Vector3().crossVectors(right, dir);
+    // Every triangle is laid on the grid of lines. The nearest one wins, as on a screen.
+    const [cells, near] = [new Uint8Array(wide * wide), new Float32Array(wide * wide)];
+    const p = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    for (let i = 0; i < shown.length; i++) {
+      for (let k = 0; k < 9; k += 3) {
+        v.fromArray(c, i * 9 + k).sub(EYE.fromArray(eye));
+        const depth = v.dot(dir);
+        p[k] = (v.dot(right) / depth) * far * 100 + HALF;
+        p[k + 1] = (v.dot(up) / depth) * far * 100 + HALF;
+        p[k + 2] = 1 / depth;
+      }
+      const [ax, ay, az, bx, by, bz, dx, dy, dz] = p as [number, number, number, number, number, number, number, number, number];
+      const area = (bx - ax) * (dy - ay) - (dx - ax) * (by - ay);
+      if (Math.abs(area) < 1e-9) continue;
+      const [x1, y1] = [Math.min(2 * HALF, Math.floor(Math.max(ax, bx, dx))), Math.min(2 * HALF, Math.floor(Math.max(ay, by, dy)))];
+      for (let y = Math.max(0, Math.ceil(Math.min(ay, by, dy))); y <= y1; y++) {
+        for (let x = Math.max(0, Math.ceil(Math.min(ax, bx, dx))); x <= x1; x++) {
+          const wb = ((x - ax) * (dy - ay) - (dx - ax) * (y - ay)) / area;
+          const wd = ((bx - ax) * (y - ay) - (x - ax) * (by - ay)) / area;
+          if (wb < 0 || wd < 0 || wb + wd > 1) continue;
+          const close = az + (bz - az) * wb + (dz - az) * wd;
+          const at = y * wide + x;
+          if (close > near[at]!) [near[at], cells[at]] = [close, shown[i]!];
+        }
+      }
+    }
+    return { aim: aim.toArray(), cells: cells.join('') };
+  });
+  return { centre: centre.toArray(), size: box.getSize(new THREE.Vector3()).toArray(), views };
+}
+const EYE = new THREE.Vector3();
 function look(s: Shot): void {
   overlay.clear();
   r.camera.position.set(...s.at);
@@ -87,9 +176,9 @@ function look(s: Shot): void {
     r.viewmodel.update(p, s.yaw, s.pitch ?? 0, r.camera, 16, false, s.aim);
     r.effects.light(0, r.viewmodel.muzzle);
   }
-  if (s.stab !== undefined) {
+  if (s.slice !== undefined) {
     r.viewmodel.fired(KNIFE);
-    r.viewmodel.update(p, s.yaw, s.pitch ?? 0, r.camera, s.stab, false);
+    r.viewmodel.update(p, s.yaw, s.pitch ?? 0, r.camera, s.slice, false);
   }
   if (s.from) {
     const c = r.viewmodel.camera;
@@ -110,7 +199,7 @@ function look(s: Shot): void {
       const t = (i - steps) / 60;
       Object.assign(view, { x: f.x + (f.vx ?? 0) * t, z: f.z + (f.vz ?? 0) * t, alive: f.alive !== false || i < 0 });
       if (i === since) r.opponent.reload();
-      if (f.stab !== undefined && i === steps - Math.round(f.stab * 0.06)) r.opponent.fired(KNIFE);
+      if (f.slice !== undefined && i === steps - Math.round(f.slice * 0.06)) r.opponent.fired(KNIFE);
       r.opponent.update(view, 1 / 60);
       r.world.light(view, 1 / 60);
     }
@@ -240,4 +329,4 @@ async function plain(o: { ao?: number; map?: string; props?: string; reflections
     }
   });
 }
-Object.assign(window, { plain, pictures, compare, bounce, measure, look, r, THREE, loading: r.load(() => {}) });
+Object.assign(window, { heads, SHOWN, plain, pictures, compare, bounce, measure, look, r, THREE, loading: r.load(() => {}) });

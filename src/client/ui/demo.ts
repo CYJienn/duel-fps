@@ -24,7 +24,7 @@ export function loadDemo(): Promise<string> {
 export const DEMO: readonly { id: string; seconds: number; text: (key: (a: Action) => string) => string }[] = [
   { id: 'move', seconds: 5, text: (k) => `Move with ${k('forward')} ${k('left')} ${k('back')} ${k('right')} and look with the mouse. ${k('jump')} jumps. Running is loud: hold ${k('walk')} to walk without a sound.` },
   { id: 'spray', seconds: 4, text: (k) => `${k('fire')} fires. The gun climbs while you hold it, so pull the mouse down or shoot short bursts.` },
-  { id: 'reload', seconds: 7, text: (k) => `${k('reload')} reloads. Do it behind cover. ${k('slot2')} takes the pistol and ${k('slot3')} the knife: one stab kills, but only up close. ${k('slot1')} takes the rifle.` },
+  { id: 'reload', seconds: 7, text: (k) => `${k('reload')} reloads. Do it behind cover. ${k('slot2')} takes the pistol and ${k('slot3')} the knife: one slice kills, but only up close. ${k('slot1')} takes the rifle.` },
   { id: 'aim', seconds: 5, text: (k) => `${k('aim')} aims through the red dot sight. Stop before you shoot, or crouch with ${k('crouch')}: bullets of a running player miss. Go for the head.` },
   { id: 'win', seconds: 3, text: () => `Your opponent's health is gone: you win the round. The first to win ${MATCH.roundsToWin} rounds wins the duel.` },
 ];

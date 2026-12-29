@@ -167,7 +167,7 @@ export function stepWeapon(
       p.actionTicks = DERIVED[slot]!.reloadTicks;
     }
   } else if (ready && buttons & (BTN.fire | BTN.aim)) {
-    // Nothing to aim with, so both mouse buttons stab.
+    // Nothing to aim with, so both mouse buttons slice.
     return fire(p, yaw16, pitch16, seed, seat);
   }
   stepAim(p, buttons);

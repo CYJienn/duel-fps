@@ -54,7 +54,7 @@ test('knife, zoom with the pistol, the weapon list and the kill message in a due
   await a.keyboard.up('KeyW');
   await a.mouse.down();
   await a.waitForTimeout(70);
-  await a.screenshot({ path: 'test-results/knife-stab.png' });
+  await a.screenshot({ path: 'test-results/knife-slice.png' });
   await a.mouse.up();
   await expect.poll(() => kills(a)).toEqual(['You knife Ben']);
   await expect.poll(() => kills(b)).toEqual(['Ann knife You']);
@@ -109,7 +109,7 @@ test('the red dot sight of the rifle and the headshot sign, in practice', async 
   await expect.poll(() => zoom(page)).toBeCloseTo(1, 2);
   await expect.poll(() => crosshair(page)).toBe(true);
 
-  // The right button stabs as well.
+  // The right button slices as well.
   await page.keyboard.press('Digit3');
   await expect.poll(async () => {
     await face(true);

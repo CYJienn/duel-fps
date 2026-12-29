@@ -10,7 +10,7 @@ import { makeGuns, type Gun, type GunFiles, type Guns } from './gun.ts';
 import { curlFingers, Limb, readBones, setWorldRotation } from './ik.ts';
 import { easeKeyLight, lampLight, newKeyLight } from './lighting.ts';
 import { FIST, handOnGun, THUMB } from './opponent.ts';
-import { reloadPose, stabPose } from './reload.ts';
+import { reloadPose, slicePose } from './reload.ts';
 
 const RAD = Math.PI / 180;
 
@@ -20,9 +20,12 @@ const REST = [
   { at: [0.088, -0.098, -0.43], turn: [1.4, 5.0, -2.5] },
   { at: [0.135, -0.130, -0.36], turn: [22, 30, -24] },
 ] as const;
-/** The knife at the end of a stab. */
-const STAB = { at: [0.035, -0.082, -0.52], turn: [6, 5, -12] } as const;
-/** The body leans into a stab, and into a pistol held out in front of the eye. */
+/** The knife during a slice, from right (-1) to left (1): the hand on a flat arc, the edge ahead, the tip up at the crosshair. */
+const sliceAt = (across: number): { at: readonly number[]; turn: readonly number[] } => ({
+  at: [0.03 - 0.23 * across, -0.075 - 0.035 * across, -0.38 - 0.09 * (1 - across * across)], turn: [34, 66 * across, -66],
+});
+const NO_SLICE = { out: 0, across: -1, low: 0 } as const;
+/** The body leans into a slice, and into a pistol held out in front of the eye. */
 const LEAN = new THREE.Vector3(0, 0.05, -0.17);
 /** Both shoulders, for each gun. */
 const SHOULDER = [
@@ -53,7 +56,7 @@ export class ViewModel {
   private readonly light = newKeyLight();
   private readonly lightAim = newKeyLight();
   private sinceShot = 1e9;
-  private sinceStab = 1e9;
+  private sinceSlice = 1e9;
   private bobPhase = 0;
   private bob = 0;
   private sway = { x: 0, y: 0 };
@@ -118,7 +121,7 @@ export class ViewModel {
 
   fired(slot: Slot): void {
     if (slot === KNIFE) {
-      this.sinceStab = 0;
+      this.sinceSlice = 0;
       return;
     }
     this.sinceShot = 0;
@@ -129,7 +132,7 @@ export class ViewModel {
   /** aimed: how far the gun is at the eye, 0 to 1. */
   update(p: PlayerState, yaw: number, pitch: number, world: THREE.PerspectiveCamera, frameMs: number, calm: boolean, aimed = 0): void {
     this.sinceShot += frameMs;
-    this.sinceStab += frameMs;
+    this.sinceSlice += frameMs;
     this.scene.visible = this.guns !== null && p.hp > 0;
     if (!this.guns || !this.scene.visible) return;
     const seconds = frameMs / 1000;
@@ -184,11 +187,12 @@ export class ViewModel {
 
     const { holder } = this;
     const rest = REST[slot];
-    const out = slot === KNIFE ? stabPose(this.sinceStab) : 0;
-    const [atRest, turned] = [rest.at.map((v, i) => lerp(v, STAB.at[i]!, out)), rest.turn.map((v, i) => lerp(v, STAB.turn[i]!, out) * (1 - up))] as [number[], number[]];
+    const { out, across, low } = slot === KNIFE ? slicePose(this.sinceSlice) : NO_SLICE;
+    const slice = sliceAt(across);
+    const [atRest, turned] = [rest.at.map((v, i) => lerp(v, slice.at[i]!, out)), rest.turn.map((v, i) => lerp(v, slice.turn[i]!, out) * (1 - up))] as [number[], number[]];
     holder.position.set(
       atRest[0]! + Math.sin(this.bobPhase) * bob - tilt * (p.slot === 0 ? 0.03 : 0.015),
-      atRest[1]! - Math.abs(Math.cos(this.bobPhase)) * bob - draw * 0.30 + tilt * (p.slot === 0 ? 0.030 : 0.035) + bump * 0.008,
+      atRest[1]! - Math.abs(Math.cos(this.bobPhase)) * bob - draw * 0.30 - low * 0.12 + tilt * (p.slot === 0 ? 0.030 : 0.035) + bump * 0.008,
       atRest[2]! + kick * FX.kickBackM * strength + draw * 0.05,
     );
     if (up > 0) {
@@ -204,6 +208,8 @@ export class ViewModel {
     );
     const lean = slot === 1 ? up : out;
     this.arms!.R.upper.position.copy(SHOULDER[slot].R).addScaledVector(LEAN, lean);
+    // The body turns with the arm.
+    this.arms!.R.upper.position.x -= 0.12 * out * Math.max(0, across);
     this.arms!.L.upper.position.copy(SHOULDER[slot].L).addScaledVector(LEAN, lean);
     this.eye.updateMatrixWorld(true);
     this.hands(p, gun, t);

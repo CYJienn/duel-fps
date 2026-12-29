@@ -1,6 +1,6 @@
 import { NET } from '../shared/config.ts';
 import type { Pose } from '../shared/hitboxes.ts';
-import { clamp, lerp, lerpAngle, unpackYaw } from '../shared/math.ts';
+import { clamp, lerp, lerpAngle, unpackPitch, unpackYaw } from '../shared/math.ts';
 import type { PlayerState } from '../shared/player.ts';
 
 interface Record extends Pose {
@@ -15,8 +15,8 @@ export const REWIND_MAX_TICKS = Math.floor((NET.rewindMaxMs * 60) / 1000);
 export class History {
   private readonly ring: Record[] = [];
 
-  push(tick: number, p: PlayerState, yaw16: number): void {
-    this.ring.push({ tick, x: p.x, y: p.y, z: p.z, yaw: unpackYaw(yaw16), crouch: p.crouch, alive: p.hp > 0, life: p.life });
+  push(tick: number, p: PlayerState, yaw16: number, pitch16: number): void {
+    this.ring.push({ tick, x: p.x, y: p.y, z: p.z, yaw: unpackYaw(yaw16), pitch: unpackPitch(pitch16), crouch: p.crouch, alive: p.hp > 0, life: p.life });
     if (this.ring.length > NET.historyTicks) this.ring.shift();
   }
 
@@ -34,7 +34,7 @@ export class History {
     const f = b.tick === a.tick ? 1 : clamp((t - a.tick) / (b.tick - a.tick), 0, 1);
     return {
       x: lerp(a.x, b.x, f), y: lerp(a.y, b.y, f), z: lerp(a.z, b.z, f),
-      yaw: lerpAngle(a.yaw, b.yaw, f), crouch: lerp(a.crouch, b.crouch, f),
+      yaw: lerpAngle(a.yaw, b.yaw, f), pitch: lerp(a.pitch, b.pitch, f), crouch: lerp(a.crouch, b.crouch, f),
     };
   }
 }

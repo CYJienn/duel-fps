@@ -30,6 +30,12 @@ describe('ground movement', () => {
     }
   });
 
+  it('walking silently is slower than running and a little faster than crouching', () => {
+    expect(MOVE.walkSpeed).toBeLessThan(MOVE.runSpeed / 2);
+    expect(MOVE.walkSpeed / MOVE.crouchSpeed).toBeGreaterThan(1.15);
+    expect(MOVE.walkSpeed / MOVE.crouchSpeed).toBeLessThan(1.35);
+  });
+
   it('counter-strafing drops below 34% speed in 70 to 90 ms; releasing takes about 200 ms', () => {
     const timeToSlow = (buttons: number): number => {
       const s = at(0, 0);

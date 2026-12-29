@@ -117,7 +117,7 @@ export class Simulation {
     const wounds = this.wounds;
     this.wounds = [];
     for (const w of wounds) this.wound(w);
-    for (const p of this.players) p.history.push(this.tick, p.state, p.yaw);
+    for (const p of this.players) p.history.push(this.tick, p.state, p.yaw, p.pitch);
 
     const change = stepMatch(this.match, this.tick, [this.players[0].state.hp, this.players[1].state.hp], this.active);
     if (!change) return;

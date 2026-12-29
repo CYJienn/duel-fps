@@ -21,9 +21,19 @@ export interface ReloadPose {
   rack: number;
 }
 
-/** How far a stab is out, 0 to 1, this long after it began. Out in a moment, back at ease. */
-export function stabPose(ms: number): number {
-  return ms < 0 ? 0 : between(ms, 0, 75) * (1 - between(ms, 130, 400));
+export interface SlicePose {
+  /** How far the hand has left its place, 0 to 1. */
+  out: number;
+  /** From -1, far right, to 1, far left. */
+  across: number;
+  /** 0 to 1: on its way back the hand passes low, out of the view. */
+  low: number;
+}
+
+/** A slice with the knife, this long after it began: drawn to the right, across to the left in a moment, back at ease. */
+export function slicePose(ms: number): SlicePose {
+  const back = between(ms, 220, 470);
+  return { out: between(ms, 0, 45) * (1 - back), across: 2 * between(ms, 30, 165) - 1, low: 4 * back * (1 - back) };
 }
 
 /** Hands and magazine at this share of the reload. Our own hands and the opponent's follow the same clock. */

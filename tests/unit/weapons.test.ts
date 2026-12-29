@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { BODY, COMBAT, KNIFE, KNIFE_REACH_M, SOUND, TICK_RATE, WEAPONS, type Slot } from '../../src/shared/config.ts';
 import { damageFor } from '../../src/shared/damage.ts';
-import { hitboxes, hitPlayer, localHitboxes, PARTS, type Pose } from '../../src/shared/hitboxes.ts';
+import { slicePose } from '../../src/client/render/reload.ts';
+import { hitboxes, hitPlayer, localHitboxes, middleOf, PARTS, type Pose } from '../../src/shared/hitboxes.ts';
 import { MAP } from '../../src/shared/map.ts';
 import { packPitch, packYaw } from '../../src/shared/math.ts';
 import { bodyHeight, BTN, eyeHeight } from '../../src/shared/movement.ts';
@@ -129,21 +130,25 @@ describe('recoil and accuracy', () => {
     }
   });
 
-  /** Share of first shots that hit a head whose centre is under the crosshair. */
+  /** Share of first shots that hit the head of somebody who looks back, with its middle under the crosshair. */
   const headshots = (p: PlayerState, metres: number): number => {
     let hits = 0;
     const n = 4000;
+    const foe: Pose = { x: 0, y: 0, z: 0, yaw: Math.PI, pitch: 0, crouch: 0 };
+    const [x, y, z] = middleOf('head', foe);
+    foe.z = -metres - z;
+    foe.x = -x;
+    foe.y = p.y + eyeHeight(p.crouch) - y;
     for (let i = 0; i < n; i++) {
       const s = stepPlayer(floorOnly, Object.assign(structuredClone(p), { shotNumber: i }), BTN.fire, 0, 0, 7, 0)!;
-      const t = metres / -s.dir[2];
-      if (Math.hypot(s.dir[0] * t, s.dir[1] * t) < 0.12) hits++;
+      if (hitPlayer([0, s.origin[1], 0], s.dir, foe, 100)?.part === 'head') hits++;
     }
     return hits / n;
   };
 
-  it('standing first shots hit a head at 25 m about 80% of the time', () => {
-    expect(headshots(player(0), 25)).toBeGreaterThan(0.77);
-    expect(headshots(player(0), 25)).toBeLessThan(0.83);
+  it('standing first shots hit a head at 25 m about 85% of the time', () => {
+    expect(headshots(player(0), 25)).toBeGreaterThan(0.82);
+    expect(headshots(player(0), 25)).toBeLessThan(0.88);
   });
 
   it('running ruins the rifle but only bothers the pistol', () => {
@@ -209,8 +214,8 @@ describe('aiming', () => {
 });
 
 describe('knife', () => {
-  const pose = (z: number, over: Partial<Pose> = {}): Pose => ({ x: 0, y: 0, z, yaw: 0, crouch: 0, ...over });
-  const stab = (at: Pose, dir: readonly [number, number, number] = [0, 0, -1], solids: typeof MAP.solids = []) =>
+  const pose = (z: number, over: Partial<Pose> = {}): Pose => ({ x: 0, y: 0, z, yaw: 0, pitch: 0, crouch: 0, ...over });
+  const slice = (at: Pose, dir: readonly [number, number, number] = [0, 0, -1], solids: typeof MAP.solids = []) =>
     strike(solids, { slot: KNIFE, origin: [0, 1.6, 0], dir }, at).hit;
 
   it('comes out with its own key, also in pistol rounds, and needs no ammunition', () => {
@@ -220,10 +225,10 @@ describe('knife', () => {
     const ticks = Math.round(WEAPONS[KNIFE].deploySeconds * TICK_RATE);
     expect(run(p, BTN.fire, ticks - 1)).toHaveLength(0);
     const before = [...p.mags, ...p.spare];
-    const stabs = run(p, BTN.fire | BTN.reload, 3 * TICK_RATE);
+    const slices = run(p, BTN.fire | BTN.reload, 3 * TICK_RATE);
     // Two a second, and the first one at once.
-    expect(stabs.length).toBe(7);
-    expect(stabs.every((s) => s.slot === KNIFE && Math.abs(s.dir[0]) + Math.abs(s.dir[1]) < 1e-4)).toBe(true);
+    expect(slices.length).toBe(7);
+    expect(slices.every((s) => s.slot === KNIFE && Math.abs(s.dir[0]) + Math.abs(s.dir[1]) < 1e-4)).toBe(true);
     expect([...p.mags, ...p.spare, p.action]).toEqual([...before, ACTION.none]);
     // The rifle does not exist in a pistol round.
     step(p, BTN.slot1);
@@ -236,31 +241,45 @@ describe('knife', () => {
     expect(WEAPONS[KNIFE].runSpeed).toBeGreaterThan(Math.max(WEAPONS[0].runSpeed, WEAPONS[1].runSpeed));
   });
 
-  it('one stab kills wherever it lands, with or without armour', () => {
+  it('one slice kills wherever it lands, with or without armour', () => {
     for (const part of PARTS) for (const [armour, helmet] of [[0, false], [100, true], [5, true]] as const) {
       expect(damageFor(KNIFE, part, 1, armour, helmet).hp, `${part} ${armour}`).toBeGreaterThanOrEqual(COMBAT.hp);
     }
   });
 
   it('reaches only somebody who is close and in front', () => {
-    expect(stab(pose(-1))).toMatchObject({ part: 'chest' });
-    expect(stab(pose(-1.6))).not.toBeNull();
-    expect(stab(pose(-1.9 - KNIFE_REACH_M * 0.3))).toBeNull();
-    expect(stab(pose(1))).toBeNull();
+    expect(slice(pose(-1))).toMatchObject({ part: 'chest' });
+    expect(slice(pose(-1.6))).not.toBeNull();
+    expect(slice(pose(-1.9 - KNIFE_REACH_M * 0.3))).toBeNull();
+    expect(slice(pose(1))).toBeNull();
     // Slightly beside the crosshair is enough, far beside is not.
-    expect(stab(pose(-1.2, { x: 0.38 }))).not.toBeNull();
-    expect(stab(pose(-1.2, { x: 0.9 }))).toBeNull();
+    expect(slice(pose(-1.2, { x: 0.38 }))).not.toBeNull();
+    expect(slice(pose(-1.2, { x: 0.9 }))).toBeNull();
+  });
+
+  it('is drawn from right to left, and is back before the next slice', () => {
+    expect(slicePose(1e9)).toMatchObject({ out: 0, low: 0 });
+    const cut = Array.from({ length: 13 }, (_, i) => slicePose(45 + i * 10));
+    for (const [i, s] of cut.entries()) {
+      expect(s.out).toBeCloseTo(1, 5);
+      if (i > 0) expect(s.across).toBeGreaterThan(cut[i - 1]!.across);
+    }
+    expect(cut[0]!.across).toBeLessThan(-0.9);
+    expect(cut.at(-1)!.across).toBe(1);
+    // It crosses the middle a tenth of a second after the click.
+    expect(slicePose(100).across).toBeGreaterThan(0);
+    expect(slicePose(60_000 / WEAPONS[KNIFE].rpm).out).toBe(0);
   });
 
   it('does not reach through a wall', () => {
     const wall = { ...MAP.solids[0]!, id: 'wall', min: [-3, 0, -0.75], max: [3, 3, -0.65] } as unknown as (typeof MAP.solids)[number];
-    expect(stab(pose(-1.2))).not.toBeNull();
-    expect(stab(pose(-1.2), [0, 0, -1], [wall])).toBeNull();
+    expect(slice(pose(-1.2))).not.toBeNull();
+    expect(slice(pose(-1.2), [0, 0, -1], [wall])).toBeNull();
   });
 });
 
 describe('hitboxes', () => {
-  const pose = (crouch = 0): Pose => ({ x: 0, y: 0, z: 0, yaw: 0, crouch });
+  const pose = (crouch = 0, pitch = 0): Pose => ({ x: 0, y: 0, z: 0, yaw: 0, pitch, crouch });
 
   it('stay inside the height used for collision', () => {
     for (let c = 0; c <= BODY.crouchTicks; c++) {
@@ -286,6 +305,27 @@ describe('hitboxes', () => {
     expect(at(1.68, BODY.crouchTicks)).toBeUndefined();
     expect(at(1.22, BODY.crouchTicks)).toBe('head');
     expect(eyeHeight(BODY.crouchTicks)).toBeCloseTo(1.17, 5);
+  });
+
+  it('the head follows the view, as in the picture', () => {
+    // From the side: looking down brings it forward and lower, looking up takes it back.
+    const side = (fwd: number, y: number, p: Pose): string | undefined => hitPlayer([10, y, -fwd], [-1, 0, 0], p, 100)?.part;
+    const RAD = Math.PI / 180;
+    expect(side(0.07, 1.7, pose())).toBe('head');
+    expect(side(0.2, 1.65, pose(0, -35 * RAD))).toBe('head');
+    expect(side(0.2, 1.65, pose())).not.toBe('head');
+    expect(side(-0.08, 1.69, pose(0, 35 * RAD))).toBe('head');
+    expect(side(-0.08, 1.69, pose())).not.toBe('head');
+    // Nothing else moves.
+    for (const crouch of [0, BODY.crouchTicks]) expect(hitboxes(pose(crouch, 0.5)).slice(1)).toEqual(hitboxes(pose(crouch)).slice(1));
+  });
+
+  it('knows the middle of every part, for the mark where somebody was hit', () => {
+    for (const crouch of [0, BODY.crouchTicks]) for (const part of PARTS) {
+      const [x, y, z] = middleOf(part, pose(crouch));
+      expect(hitPlayer([x, y, z - 0.001], [0, 0, 1], pose(crouch), 100)?.dist, `${part} ${crouch}`).toBe(0);
+    }
+    expect(middleOf('head', pose(BODY.crouchTicks))[1]).toBeLessThan(BODY.crouchHeight);
   });
 
   it('misses beside, above, behind and out of range', () => {
@@ -315,7 +355,7 @@ describe('hitboxes', () => {
       const to = [r() * 0.7, 1 + r(), r() * 0.7];
       const len = Math.hypot(...to.map((t, k) => t - o[k]!));
       const d = to.map((t, k) => (t - o[k]!) / len) as [number, number, number];
-      const p = { ...pose(Math.random() * 9), yaw: r() * 4 };
+      const p = { ...pose(Math.random() * 9, r() * 1.55), yaw: r() * 4 };
       const slow = hitboxes(p).some((c) => {
         for (let t = 0; t < len + 1.5; t += 0.02) {
           const q = o.map((v, k) => v + d[k]! * t);

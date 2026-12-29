@@ -93,7 +93,7 @@ describe('right mouse button', () => {
     expect(press(key, '..')).toBe('..');
   });
 
-  it('stabs once with a knife instead of holding on', () => {
+  it('slices once with a knife instead of holding on', () => {
     expect(press(new AimKey(), 'x...', me({ slot: KNIFE }))).toBe('x...');
   });
 });
@@ -207,7 +207,7 @@ describe('practice round', () => {
     expect([accuracy(p.score), accuracy({ ...p.score, shots: 0 })]).toEqual([50, 0]);
   });
 
-  it('the knife kills with one stab, but only from close by', () => {
+  it('the knife kills with one slice, but only from close by', () => {
     const { p, log, run, aim } = round('still', true);
     run(1, BTN.slot3);
     run(Math.round(WEAPONS[KNIFE].deploySeconds * TICK_RATE));

@@ -261,8 +261,8 @@ export class AudioEngine {
 
   ownShot(slot: Slot): void {
     if (slot === KNIFE) {
-      this.count('own-stab');
-      this.plain('knife-swing', SOUND.level.own.stab, SOUND.send.own / 2);
+      this.count('own-slice');
+      this.plain('knife-swing', SOUND.level.own.slice, SOUND.send.own / 2);
       return;
     }
     this.count('own-shot');
@@ -277,9 +277,9 @@ export class AudioEngine {
 
   otherShot(slot: Slot, at: Vec3): void {
     if (slot === KNIFE) {
-      this.count('stab');
+      this.count('slice');
       const far = this.distanceTo(at);
-      const gain = SOUND.level.other.stab * noiseGain(far, SOUND.range.stab);
+      const gain = SOUND.level.other.slice * noiseGain(far, SOUND.range.slice);
       if (gain > 0) this.positioned([this.source('knife-swing', gain)], at, far, SOUND.send.noise, false);
       return;
     }
@@ -351,7 +351,7 @@ export class AudioEngine {
   }
 
   /** Our knife went in. Confirmed by the server. */
-  stabbed(): void {
+  sliced(): void {
     this.count('hit-knife');
     this.plain('hit-knife', SOUND.level.hit);
   }

@@ -632,6 +632,39 @@ One test was fragile and is fixed: it took a picture while holding the trigger, 
 
 ---
 
+### Slicing knife, headshots and silent walking (29 December 2026)
+
+You asked for three things: a knife that slices from right to left as in Valorant instead of stabbing, a check whether headshots are correct, and a silent walk that is slower than running and a little faster than crouching.
+
+**Knife.** The hand goes out to the right, and the blade crosses the middle of the screen a tenth of a second after the click, with its edge ahead. The opponent's arm and body make the same movement. Only the movement changed: one slice still kills, up to 1.7 m, twice a second.
+
+**Headshots were not good enough, so they were changed.** `tools/look/heads.mjs` looks along lines 1 cm apart at the drawn soldier, in 19 poses and from six sides, and compares what each line meets in the picture with what the game says.
+
+| All poses together | Before | Now |
+|---|---|---|
+| Drawn head that counts as a headshot | 68% | 89% |
+| Drawn head where the shot went through without any hit | 30% | 10% |
+| Headshots that were beside the head, in the air | 16% | 8% |
+| The same while the soldier looks 35 degrees down | 60% | 12% |
+
+There were two reasons. The head was a ball of 24 cm, but helmet and face are 31 cm high. And the drawn head goes forward when the soldier looks down and back when they look up, while the ball stayed where it was. Now the shape is as high as the head and follows the view. The server remembers the view of the last second for this, as it does for the position. What is left is about 1 cm at the edge, less than a pixel at 12 m on a 1080p screen.
+
+A third thing looked wrong: the red puff of a hit was always shown at standing height, so on a crouched opponent it appeared above the head. It is now at the part that was hit.
+
+The larger head is a little easier to hit: 85% of careful first shots at 25 m instead of 80%. The rest is the spread of the bullets, which is meant to be there. While the rifle is sprayed, bullets also land above the crosshair, as in CS:GO, so shots at the chest can hit the head.
+
+**Silent walk** (hold Shift): 2.3 m/s with the rifle. It was 2.84 m/s. Running is 5.46 and crouching 1.85.
+
+The movement changed, so the protocol version is now 7. A page that is still open from before is told to reload. The demo video was filmed again with the new slice.
+
+**The bots** are as strong as before: the times they need for a kill were measured again (`node tools/arena.ts range 150`) and differ only by chance.
+
+**Tests:** types, 178 unit tests (4 new) and 31 room tests pass. Of the 28 browser tests, 26 passed in one run and the other two when they were repeated, with no change to the game. The laptop went to sleep during one of the two. The other, a full match at +150 ms, lost its connection after less than a minute and the reason was not found. The same match then passed three times in a row.
+
+**Not tested:** how the slice, the new head and the silent walk feel with a real mouse and a real opponent, the live site with this version, other browsers.
+
+---
+
 ## 8. Risks
 
 | # | Risk | Effect | What I will do |
