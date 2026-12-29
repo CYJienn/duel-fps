@@ -95,8 +95,9 @@ for (const rtt of [0, 150]) {
     await a.waitForTimeout(900);
     await a.mouse.down();
     await expect.poll(async () => (await combat(a)).mags[0], { timeout: 5000, intervals: [30] }).toBe(0);
-    if (rtt === 0) await a.screenshot({ path: 'test-results/spray.png' });
+    // Let go first: on a slow computer a picture takes longer than a reload, and the rifle would go on firing.
     await a.mouse.up();
+    if (rtt === 0) await a.screenshot({ path: 'test-results/spray.png' });
     await a.waitForTimeout(rtt + 300);
     const end = await combat(a);
     expect(end.counts.fired - after.counts.fired).toBe(30);

@@ -624,7 +624,11 @@ The messages between browser and server changed (protocol version 6). A page tha
 | The same, laptop slowed down | 6.1 s | 5.6 to 6.0 s |
 | Middle frame time, two players in one browser | 10.4 and 11.2 ms | 10.2 and 11.1 ms |
 
-**Not tested:** aiming and the knife with a real mouse and a real opponent, the live site with this version, other browsers.
+**On the live site** (version `f794e8fb`): all 15 files are the same as here, and all 9 browser tests chosen for it passed: knife, zoom and kill messages between two players, the red dot sight and a headshot in practice, shooting (7 of 7 shots on target hit, 0 of 8 aimed 2 m ahead), a refresh at +0 and +150 ms, the full room, the bot, own keys, and the guide. Only 5 of the 9 passed the first time. The others passed when repeated, two of them on the third try. In the bad runs the ping went up to 8.5 s and one connection was cut, while the server recorded no errors in the second run (191 entries, at most 18 ms of processor time each). After a refresh at +150 ms the map is ready in 5.5 to 6.0 s.
+
+One test was fragile and is fixed: it took a picture while holding the trigger, so on a slow computer the rifle reloaded and went on firing.
+
+**Not tested:** aiming and the knife with a real mouse and a real opponent, other browsers.
 
 ---
 
