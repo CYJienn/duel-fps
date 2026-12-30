@@ -230,7 +230,7 @@ describe('server combat rules', () => {
     expect([victim.state.x, victim.state.shotNumber, victim.state.hp]).toEqual([x, shots, 0]);
     expect(sim.match.score).toEqual([1, 0]);
     for (let i = 0; i < RESULT_TICKS; i++) sim.step();
-    expect(victim.state).toMatchObject({ hp: 100, armour: 100, life: 1, mags: [30, 13] });
+    expect(victim.state).toMatchObject({ hp: 100, armour: 0, primary: null, life: 1, mags: [0, 13] });
     expect(sim.layout.defend.some((d) => d.x === victim.state.x && d.z === victim.state.z)).toBe(true);
     // Shooting where the body was a moment ago does nothing.
     sim.match.phase = 'live';

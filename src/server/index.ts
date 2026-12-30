@@ -28,7 +28,7 @@ async function createRoom(request: Request, env: Cloudflare.Env): Promise<Respon
   // ?hint=none exists so both placements can be measured without a redeploy.
   const query = new URL(request.url).searchParams;
   const setup = setupFrom({
-    size: Number(query.get('size') ?? DEFAULT_SETUP.size), map: query.get('map') ?? DEFAULT_SETUP.map,
+    size: Number(query.get('size') ?? DEFAULT_SETUP.size), mode: query.get('mode') ?? DEFAULT_SETUP.mode, map: query.get('map') ?? DEFAULT_SETUP.map,
     bots: query.get('bots') !== '0', level: query.get('level') ?? DEFAULT_SETUP.level,
   });
   if (!setup) return json({ error: 'setup' }, 400);

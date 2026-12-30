@@ -4,7 +4,7 @@ Every asset needs an entry here before it is added to the game. `node tools/lice
 
 ## Our own work
 
-The three maps with their layouts and buildings, the sky pictures, the textures `own_setts`, `own_slabs`, `own_blocks` and `own_tiles` (`tools/bake/patterns.py`), the bomb, the soldiers' team colours, the small map, the knife, the red dot sight on the rifle, the weapon and headshot symbols, the glove fabric, bullet marks, muzzle flash, smoke, chips, sparks, shell cases, page icon, the signal tones, all sounds of the bomb, the deep thump in shots and slices, the air behind the knife and the echo of the hall are made by our own code (`tools/bake/`, `tools/audio/`, `src/client/`). The letters on the walls were made with Blender's built-in font.
+The three maps with their layouts and buildings, the sky pictures, the textures `own_setts`, `own_slabs`, `own_blocks` and `own_tiles` (`tools/bake/patterns.py`), the bomb, the soldiers' team colours, the small map, the knife, the red dot sight on the rifle, the sniper and the machine gun (`tools/bake/build_arms.py`, designed after no real model), the weapon, armour and headshot symbols, the glove fabric, bullet marks, muzzle flash, smoke, chips, sparks, shell cases, page icon, the signal tones, all sounds of the bomb, the deep thump in shots and slices, the air behind the knife and the echo of the hall are made by our own code (`tools/bake/`, `tools/audio/`, `src/client/`). The letters on the walls were made with Blender's built-in font.
 
 The demo video (`public/assets/demo.mp4`) is our own recording of this game, made with `tools/demo/`. It shows the assets listed below and has no sound.
 

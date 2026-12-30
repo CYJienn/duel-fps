@@ -69,14 +69,22 @@ test('a player who aims well beats the easy bot', async ({ browser }) => {
     // Ann brings the bomb to a zone and plants it. The bot stops her or comes to defuse it, so they meet.
     const { at } = await zoneSpot(page);
     let doing: 'nothing' | 'running' | 'planting' | 'shooting' = 'nothing';
+    const lying = (): Promise<[number, number] | null> => page.evaluate(() => {
+      const { bomb } = (window as any).duel.game;
+      return bomb?.state === 'dropped' ? [bomb.x, bomb.z] : null;
+    });
     for (let v = await look(page); v.phase === 'live'; v = await look(page)) {
       const [me, foe] = [v.me!, v.opponent];
       if (!foe || !(await inSight(page, [foe.x, foe.y + 1.3, foe.z]))) {
         if (doing === 'shooting') await aim(page, null);
         if (doing === 'nothing' || doing === 'shooting') {
-          await steer(page, at);
+          await steer(page, await lying() ?? at);
           doing = 'running';
-        } else if (doing === 'running' && await arrived(page)) {
+        } else if (doing === 'running' && await arrived(page) && !(await lying())) {
+          if (Math.hypot(me.x - at[0], me.z - at[1]) > 1) {
+            await steer(page, at);
+            continue;
+          }
           await steer(page, null);
           await page.keyboard.down('KeyE');
           doing = 'planting';

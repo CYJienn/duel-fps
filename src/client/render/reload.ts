@@ -1,4 +1,4 @@
-import type { GunSlot } from '../../shared/config.ts';
+import { PISTOL, type GunSlot } from '../../shared/config.ts';
 import { clamp } from '../../shared/math.ts';
 
 /** 0 before a, 1 after b, smooth in between. */
@@ -36,12 +36,17 @@ export function slicePose(ms: number): SlicePose {
   return { out: between(ms, 0, 45) * (1 - back), across: 2 * between(ms, 30, 165) - 1, low: 4 * back * (1 - back) };
 }
 
+/** The right hand works the bolt of the sniper after every shot: how far it is there, and how far the bolt is back. */
+export function boltPose(ms: number): { hand: number; rack: number } {
+  return { hand: between(ms, 190, 360) - between(ms, 800, 980), rack: between(ms, 390, 540) - between(ms, 580, 740) };
+}
+
 /** Hands and magazine at this share of the reload. Our own hands and the opponent's follow the same clock. */
 export function reloadPose(slot: GunSlot, r: number): ReloadPose {
   const pose: ReloadPose = { tilt: 0, magDown: 0, magSeen: true, toMag: 0, toBolt: 0, handDown: 0, rack: 0 };
   if (r <= 0) return pose;
   pose.tilt = between(r, 0, 0.12) - between(r, 0.82, 0.98);
-  if (slot === 0) {
+  if (slot !== PISTOL) {
     pose.magDown = pose.handDown = 0.34 * (between(r, 0.18, 0.34) - between(r, 0.44, 0.62));
     pose.toMag = between(r, 0.04, 0.17) - between(r, 0.66, 0.75);
     pose.toBolt = between(r, 0.66, 0.74) - between(r, 0.80, 0.95);

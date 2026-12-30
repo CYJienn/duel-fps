@@ -1,5 +1,6 @@
 import { TICK_RATE } from '../../src/shared/config.ts';
 import { newBomb } from '../../src/shared/bomb.ts';
+import { FULL_KIT } from '../../src/shared/player.ts';
 import { HOME, type Vec3 } from '../../src/shared/map.ts';
 import { newMatch } from '../../src/shared/match.ts';
 import { packPitch, packYaw } from '../../src/shared/math.ts';
@@ -91,7 +92,10 @@ export interface Take {
 export function demo(): Take {
   // Round 5 at 3 to 1. We attack from the west and carry the bomb.
   const match = { ...newMatch(0, 1, HOME, SEED), round: 5, score: [3, 1] as [number, number], layout: 0, bomb: newBomb(0) };
-  const sim = new Simulation({ seed: SEED, map: HOME, size: 1 }, { tick: 0, match, players: null, seats: [0, 5], tallies: [] });
+  const sim = new Simulation({ seed: SEED, map: HOME, size: 1 }, {
+    tick: 0, match, players: null, seats: [0, 5], tallies: [], streaks: [0, 0], items: [], estates: [0, 1].map(() => ({ money: 0, kit: FULL_KIT, alive: true })),
+  });
+  sim.match.bomb = newBomb(0);
   const me = new Hands(0, -90 * RAD);
   const them = new Hands(5, 90 * RAD);
   const tick = (commands: [Command, Command]): void => {

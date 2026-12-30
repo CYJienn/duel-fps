@@ -1,7 +1,7 @@
 import type { Bomb } from '../../shared/bomb.ts';
-import { MATCH, TEAM, TICK_RATE, type Team, type TeamSize } from '../../shared/config.ts';
+import { MATCH, TEAM, TICK_RATE, type Mode, type Team, type TeamSize } from '../../shared/config.ts';
 import type { ZoneName } from '../../shared/map.ts';
-import { attackersIn, isPistolRound, matchWinner, roundTicks, sidesChanged } from '../../shared/match.ts';
+import { attackersIn, isExtraStart, isPistolRound, matchWinner, roundTicks, sidesChanged } from '../../shared/match.ts';
 import type { Phase, RoundInfo } from '../../shared/protocol.ts';
 
 export interface RoundView {
@@ -12,6 +12,7 @@ export interface RoundView {
   /** Of the player at the camera. */
   team: Team | null;
   size: TeamSize;
+  mode: Mode;
   /** What stands for each side: two names in a duel, two teams otherwise. */
   names: readonly [string, string];
   /** Ticks until the current part of the round ends. */
@@ -42,16 +43,19 @@ export function clockText(v: RoundView, frozenTicks: number): string {
 const either = (names: readonly string[], word: string): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} ${word} ${names.at(-1)}`);
 
 /** What this side has to do, before the start. */
-function orders({ round, team, zones, closed, carrier }: RoundView): string {
+function orders({ round, team, zones, closed, carrier, mode, size }: RoundView): string {
+  if (mode === 'deathmatch') return size === 1 ? 'Take the other one down' : 'The last team alive wins';
   const open = zones.filter((z) => z !== closed);
   const attack = attackersIn(round.number);
   if (team === null) return `${TEAM.names[attack]} attacks ${either(open, 'or')}`;
-  if (team === attack) return `${carrier ? 'You carry the bomb. ' : ''}Plant it at ${either(open, 'or')}`;
-  return `Defend ${either(open, 'and')}`;
+  if (team === attack) return `${carrier ? 'You carry the bomb. Plant it' : 'Pick up the bomb and plant it'} at ${either(open, 'or')}`;
+  return `Defend ${either(zones, 'and')}`;
 }
 
-function resultDetail({ round, team, size, names }: RoundView): string {
+function resultDetail({ round, team, size, names, mode }: RoundView): string {
   const { winner, reason } = round.result!;
+  if (winner === null) return reason === 'time' ? 'The time is up, and both sides are equal' : 'Everybody fell at the same moment';
+  if (reason === 'time' && mode === 'deathmatch') return size > 1 ? 'The time is up. More of them are left' : 'The time is up. The healthier one wins';
   const loser = (1 - winner) as Team;
   switch (reason) {
     case 'time': return 'The bomb was not planted in time';
@@ -70,8 +74,8 @@ export function roundText(v: RoundView): { title: string; detail: string } {
     const continued = round.liveTicks < roundTicks(size);
     const news = [
       sidesChanged(round.number) && 'Sides changed.',
-      round.number === 2 * MATCH.halfRounds + 1 && `First to ${MATCH.longRoundsToWin} wins now.`,
-      isPistolRound(round.number) && 'Pistols only, no helmets.',
+      isExtraStart(score) && `First to ${MATCH.longRoundsToWin} wins now. Everybody has the same money again.`,
+      isPistolRound(round.number) && 'Pistol round.',
     ].filter(Boolean);
     return {
       title: `Round ${round.number}${continued ? ' continues' : ''}`,
@@ -80,6 +84,7 @@ export function roundText(v: RoundView): { title: string; detail: string } {
   }
   if (phase !== 'roundEnd' || !round.result) return { title: '', detail: '' };
   const { winner } = round.result;
+  if (winner === null) return { title: 'Nobody wins the round', detail: resultDetail(v) };
   const what = matchWinner({ score }) !== null ? 'match' : 'round';
   const title = team === null ? `${names[winner]} wins the ${what}` : `You ${winner === team ? 'win' : 'lose'} the ${what}`;
   return { title, detail: resultDetail(v) };

@@ -28,6 +28,8 @@ export class Touch {
   private readonly fingers = new Map<number, Finger>();
   private readonly use: HTMLButtonElement;
   private readonly drop: HTMLButtonElement;
+  private readonly toss: HTMLButtonElement;
+  private readonly shop: HTMLButtonElement;
   private readonly crouch: HTMLButtonElement;
   private readonly aim: HTMLButtonElement;
   private readonly keyboard: Keyboard;
@@ -39,6 +41,10 @@ export class Touch {
     this.mouse = mouse;
     this.onChange = onChange;
     this.use = this.button('use', 'bomb', 'Hold to plant or defuse', BTN.use);
+    this.use.append(icon('hand'));
+    this.toss = this.button('toss', 'toss', 'Drop your gun', BTN.toss, true);
+    this.shop = h('button', { cls: 'shop', ariaLabel: 'Shop' }, icon('cart'));
+    this.shop.onpointerup = () => keyboard.onShop();
     this.drop = this.button('drop', 'drop', 'Drop the bomb', BTN.drop, true);
     this.crouch = this.toggle('crouch', 'crouch', 'Crouch', BTN.crouch);
     this.aim = this.aimButton();
@@ -52,7 +58,7 @@ export class Touch {
     };
     table.onpointerup = table.onpointercancel = () => keyboard.onTable(false);
     this.root.append(this.stick, this.fire('fire'), this.fire('fire left'), this.aim, this.button('jump', 'jump', 'Jump', BTN.jump, true),
-      this.crouch, this.button('reload', 'reload', 'Reload', BTN.reload, true), this.use, this.drop, menu, table);
+      this.crouch, this.button('reload', 'reload', 'Reload', BTN.reload, true), this.use, this.drop, this.toss, menu, table, this.shop);
     document.body.append(this.root);
     // The weapon list at the bottom of the screen: a tap takes that weapon.
     const slots = [BTN.slot1, BTN.slot2, BTN.slot3];
@@ -89,13 +95,17 @@ export class Touch {
     this.onChange();
   }
 
-  /** The bomb buttons are there only when they can do something. alive: stances end with a life. */
-  update(canUse: boolean, canDrop: boolean, alive: boolean): void {
-    if (this.use.hidden === canUse) {
-      this.use.hidden = !canUse;
-      if (!canUse) this.hold(BTN.use, false);
+  /** Most of these buttons are there only when they can do something. alive: stances end with a life. */
+  update({ use, drop, toss, shop, alive }: { use: 'bomb' | 'gun' | null; drop: boolean; toss: boolean; shop: boolean; alive: boolean }): void {
+    if (this.use.hidden === (use !== null)) {
+      this.use.hidden = use === null;
+      if (use === null) this.hold(BTN.use, false);
     }
-    this.drop.hidden = !canDrop;
+    this.use.classList.toggle('gun', use === 'gun');
+    this.drop.hidden = !drop;
+    this.toss.hidden = !toss;
+    this.shop.hidden = !shop;
+    this.root.classList.toggle('watching', !alive);
     if (alive) return;
     for (const [b, bit] of [[this.crouch, BTN.crouch], [this.aim, BTN.aim]] as const) if (b.classList.contains('on')) this.set(b, bit, false);
   }

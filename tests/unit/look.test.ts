@@ -92,9 +92,9 @@ describe('art files', () => {
     }
   });
 
-  it('has every part and point of both guns', () => {
-    for (const [name, moving] of [['rifle', 'bolt'], ['pistol', 'slide']] as const) {
-      const file = readFileSync(`public/assets/${name}.glb`);
+  it('has every part and point of all guns', () => {
+    for (const [name, moving, from] of [['rifle', 'bolt', 'rifle'], ['pistol', 'slide', 'pistol'], ['sniper', 'bolt', 'arms'], ['heavy', 'bolt', 'arms']] as const) {
+      const file = readFileSync(`public/assets/${from}.glb`);
       const { nodes } = JSON.parse(file.toString('utf8', 20, 20 + file.readUInt32LE(12))) as { nodes: { name: string }[] };
       for (const id of ['body', 'mag', moving, 'muzzle', 'port', 'grip-right', 'grip-left', 'grip-mag', 'grip-bolt']) expect(nodes.map((n) => n.name)).toContain(`${name}-${id}`);
     }

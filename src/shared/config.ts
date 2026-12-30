@@ -1,6 +1,6 @@
 // Every tuning value lives here. Units: metres, seconds, radians unless the name says otherwise.
 
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 9;
 
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
@@ -132,39 +132,114 @@ export interface WeaponSpec {
   tagSpeed: number;
   /** Aiming with the right mouse button: how much closer everything looks, and what is left of the cone and the speed. */
   aim: { zoom: number; cone: number; speed: number } | null;
+  /** Aiming shows a round picture with a black edge instead of the gun. */
+  scope: boolean;
+  /** Dollars in the shop, and for every kill with it. */
+  price: number;
+  reward: number;
 }
 
-export type Slot = 0 | 1 | 2;
+/** Every weapon by its number. The rifle, the sniper and the machine gun share one place: nobody carries two of them. */
+export type Slot = 0 | 1 | 2 | 3 | 4;
+export const RIFLE = 0;
+export const PISTOL = 1;
 export const KNIFE = 2;
+export const SNIPER = 3;
+export const HEAVY = 4;
+/** The big guns. They are bought, dropped and picked up. */
+export type Primary = 0 | 3 | 4;
+export const PRIMARIES: readonly Primary[] = [RIFLE, SNIPER, HEAVY];
+export const isPrimary = (v: unknown): v is Primary => PRIMARIES.includes(v as Primary);
 /** The weapons that need ammunition. */
-export type GunSlot = 0 | 1;
+export type GunSlot = 0 | 1 | 3 | 4;
 export const isGun = (slot: Slot): slot is GunSlot => slot !== KNIFE;
+/** Where the ammunition of a gun is counted: the big gun first, then the pistol. */
+export const pocketOf = (slot: GunSlot): 0 | 1 => (slot === PISTOL ? 1 : 0);
 
-export const WEAPONS: readonly [WeaponSpec, WeaponSpec, WeaponSpec] = [
+export const WEAPONS: readonly [WeaponSpec, WeaponSpec, WeaponSpec, WeaponSpec, WeaponSpec] = [
   {
     name: 'Rifle', damage: 35, armourRatio: 0.75, rangeKeep: 0.98, rpm: 620, auto: true,
     magazine: 30, spare: 90, reloadSeconds: 2.5, deploySeconds: 0.7, runSpeed: 5.46,
     cone: { crouch: 4.5, stand: 6, run: 160, jump: 140 },
     conePerShot: 7, coneRecovery: 0.36, coneLanding: 40, tagSpeed: 0.45,
     // Fast enough that feet can still be heard: walking stays the only silent way to move.
-    aim: { zoom: 1.7, cone: 0.6, speed: 0.65 },
+    aim: { zoom: 1.7, cone: 0.6, speed: 0.65 }, scope: false, price: 2700, reward: 300,
   },
   {
     name: 'Pistol', damage: 32, armourRatio: 0.52, rangeKeep: 0.9, rpm: 380, auto: false,
     magazine: 13, spare: 39, reloadSeconds: 2.1, deploySeconds: 0.45, runSpeed: 6.1,
     cone: { crouch: 5, stand: 6.5, run: 20, jump: 100 },
     conePerShot: 40, coneRecovery: 0.3, coneLanding: 20, tagSpeed: 0.55,
-    aim: { zoom: 1.3, cone: 0.7, speed: 0.8 },
+    aim: { zoom: 1.3, cone: 0.7, speed: 0.8 }, scope: false, price: 0, reward: 300,
   },
   {
-    // Two slices kill, wherever they land and whatever the armour. rpm is the time between two slices.
-    name: 'Knife', damage: 50, armourRatio: 1, rangeKeep: 1, rpm: 120, auto: true,
+    // One slice kills, wherever it lands and whatever the armour. rpm is the time between two slices.
+    name: 'Knife', damage: 150, armourRatio: 1, rangeKeep: 1, rpm: 120, auto: true,
     magazine: 0, spare: 0, reloadSeconds: 0, deploySeconds: 0.45, runSpeed: 6.35,
     cone: { crouch: 0, stand: 0, run: 0, jump: 0 },
     conePerShot: 0, coneRecovery: 0.3, coneLanding: 0, tagSpeed: 0.55,
-    aim: null,
+    aim: null, scope: false, price: 0, reward: 1500,
+  },
+  {
+    // One hit above the legs kills, also through armour. From the hip it hits only what stands very close.
+    name: 'Sniper', damage: 115, armourRatio: 0.97, rangeKeep: 0.99, rpm: 44, auto: false,
+    magazine: 5, spare: 15, reloadSeconds: 3.3, deploySeconds: 1.1, runSpeed: 5,
+    cone: { crouch: 45, stand: 60, run: 400, jump: 400 },
+    conePerShot: 60, coneRecovery: 0.7, coneLanding: 60, tagSpeed: 0.3,
+    aim: { zoom: 3.6, cone: 0.045, speed: 0.4 }, scope: true, price: 4750, reward: 100,
+  },
+  {
+    // A hundred rounds without a break, but slow to carry, to take out and above all to reload.
+    name: 'Machine gun', damage: 31, armourRatio: 0.72, rangeKeep: 0.97, rpm: 720, auto: true,
+    magazine: 100, spare: 100, reloadSeconds: 5.2, deploySeconds: 1.1, runSpeed: 4.6,
+    cone: { crouch: 6, stand: 10, run: 190, jump: 190 },
+    conePerShot: 5, coneRecovery: 0.42, coneLanding: 50, tagSpeed: 0.45,
+    aim: { zoom: 1.4, cone: 0.65, speed: 0.6 }, scope: false, price: 4200, reward: 300,
   },
 ];
+
+export const MODES = ['classic', 'deathmatch'] as const;
+/** Classic: the bomb. Deathmatch: rounds without it, the last team alive wins. */
+export type Mode = (typeof MODES)[number];
+export const isMode = (v: unknown): v is Mode => MODES.includes(v as Mode);
+
+/** Dollars. Kept for the whole half, and never more than most. */
+export const MONEY = {
+  start: 800,
+  most: 16_000,
+  /** At the start of the extra rounds after 6 to 6. */
+  extra: 10_000,
+  /** For everybody in the team: a round won, and one won by the bomb. */
+  win: 3250,
+  winBomb: 3500,
+  /** For a round lost: more after every further round lost in a row. */
+  loss: [1900, 2400, 2900, 3400],
+  /** On top for the attackers who planted and still lost. */
+  planted: 800,
+  /** For one player: planting or defusing, and being alive at the end of the round. */
+  work: 300,
+  survive: 300,
+} as const;
+
+/** What the shop sells besides guns. The full set also covers the head. */
+export const ARMOUR = { vest: 650, full: 1000, helmet: 350 } as const;
+
+export const SHOP = {
+  /** The shop stays open this long after the start, for those who are still near where they started. */
+  liveMs: 15_000,
+  reachM: 9,
+} as const;
+
+/** Guns on the floor. */
+export const FLOOR = {
+  pickupM: 1.1,
+  /** How far a gun flies when it is dropped. */
+  throwM: 1.7,
+  /** Whoever dropped it does not take it back at once. */
+  blockMs: 900,
+  /** More than this many: the oldest one goes. */
+  most: 16,
+} as const;
 /** From the eye to the body of the other player. */
 export const KNIFE_REACH_M = 1.7;
 
@@ -198,13 +273,15 @@ export const MATCH = {
   halfRounds: 6,
   longRoundsToWin: 8,
   /** Players stand still at the start of a round. Longer when the sides have just changed. */
-  freezeMs: 5000,
-  switchFreezeMs: 8000,
+  freezeMs: 8000,
+  switchFreezeMs: 10_000,
   /** Time to plant the bomb, for 1 to 5 players a team. */
   roundMs: [75_000, 75_000, 90_000, 100_000, 100_000],
-  resultMs: 4000,
-  /** Pistol only, without helmets. */
+  resultMs: 5000,
+  /** Everybody starts again with a pistol, a knife and little money. */
   pistolRounds: [1, 7] as readonly number[],
+  /** Deathmatch: this long before the end everybody is shown on the small map, so that nobody can hide. */
+  revealMs: 25_000,
   /** After this many rounds in a row without any input the match ends, so the server can stop. */
   idleRounds: 3,
 } as const;
@@ -394,10 +471,12 @@ export const SOUND = {
 } as const;
 
 /** When each part of a reload is heard, as a share of its time. Matches the hands in viewmodel.ts. */
-export const RELOAD_SOUNDS: readonly [readonly (readonly [number, string])[], readonly (readonly [number, string])[]] = [
-  [[0.17, 'rifle-mag-out'], [0.6, 'rifle-mag-in'], [0.745, 'rifle-bolt']],
-  [[0.09, 'pistol-mag-out'], [0.555, 'pistol-mag-in'], [0.71, 'pistol-slide']],
-];
+export const RELOAD_SOUNDS: Readonly<Record<GunSlot, readonly (readonly [number, string])[]>> = {
+  0: [[0.17, 'rifle-mag-out'], [0.6, 'rifle-mag-in'], [0.745, 'rifle-bolt']],
+  1: [[0.09, 'pistol-mag-out'], [0.555, 'pistol-mag-in'], [0.71, 'pistol-slide']],
+  3: [[0.17, 'rifle-mag-out'], [0.6, 'rifle-mag-in'], [0.745, 'rifle-bolt']],
+  4: [[0.17, 'rifle-mag-out'], [0.6, 'rifle-mag-in'], [0.745, 'rifle-bolt']],
+};
 
 /** How the map's light reaches players and guns. The map itself is baked: see tools/bake. */
 export const LIGHT = {
@@ -503,13 +582,15 @@ export const FX = {
   damageArrowMs: 900,
   viewmodelFov: 54,
   /** Aiming: the lens for our own hands, how far the sight is from the eye, and the share of bob and sway that is left. */
-  aimFov: [38, 44],
-  aimDistanceM: [0.135, 0.48],
+  aimFov: [38, 44, 54, 30, 42],
+  aimDistanceM: [0.135, 0.48, 0.4, 0.1, 0.17],
   aimSteady: 0.12,
   /** The picture follows the hands into and out of aiming with this delay. */
   aimEaseMs: 26,
   /** How long a line about a kill stays at the top right, and how many there can be. */
   killLineMs: 5000,
+  /** Bodies are taken away this long after the fall, so that nobody hides behind them. */
+  bodyMs: 1000,
   killLines: 5,
   /** The small map: metres from side to side, and its share of the height of the screen. */
   radarM: 38,

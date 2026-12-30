@@ -1,15 +1,18 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
-import { isGun, KNIFE, type Slot } from '../../shared/config.ts';
+import { HEAVY, KNIFE, PISTOL, RIFLE, SNIPER, type Slot } from '../../shared/config.ts';
 import { between } from './reload.ts';
 import { sightGlass } from './sight.ts';
 
 export type Grip = 'grip-right' | 'grip-left' | 'grip-mag' | 'grip-bolt';
 /** eye: the middle of the sight, which comes in front of the eye when aiming. The muzzle of the knife is its tip. */
 export type Point = 'muzzle' | 'port' | 'eye' | Grip;
-const NAMES = ['rifle', 'pistol', 'knife'] as const;
+const NAMES = ['rifle', 'pistol', 'knife', 'sniper', 'heavy'] as const;
 /** How far the bolt or slide opens, how far the magazine moves back for each metre down, and how far it rocks forward first. */
-const MOVES = [{ bolt: 0.085, back: 0.05, rock: 0.42 }, { bolt: 0.036, back: 0.36, rock: 0 }, { bolt: 0, back: 0, rock: 0 }] as const;
+const MOVES = [
+  { bolt: 0.085, back: 0.05, rock: 0.42 }, { bolt: 0.036, back: 0.36, rock: 0 }, { bolt: 0, back: 0, rock: 0 }, { bolt: 0.07, back: 0.02, rock: 0.12 }, { bolt: 0.05, back: 0.02, rock: 0 },
+] as const;
+const GRIPS = ['muzzle', 'port', 'grip-right', 'grip-left', 'grip-mag', 'grip-bolt'] as const;
 /** The line over both iron sights of the pistol. The rifle has a red dot sight instead. */
 const PISTOL_EYE = new THREE.Vector3(0, 0.0325, 0.045);
 
@@ -20,10 +23,15 @@ export interface GunFiles {
   pistol: GLTF;
   /** The knife and the red dot sight. */
   gear: GLTF;
+  /** The sniper and the machine gun. */
+  arms: GLTF;
 }
-export type Guns = readonly [Gun, Gun, Gun];
+export type Guns = readonly [Gun, Gun, Gun, Gun, Gun];
 /** One of each. Only our own sight shows the dot, because it is always drawn in the middle of the picture. */
-export const makeGuns = (files: GunFiles, own: boolean): Guns => [new Gun(files, 0, own), new Gun(files, 1, own), new Gun(files, KNIFE, own)];
+export const makeGuns = (files: GunFiles, own: boolean): Guns => {
+  const make = (slot: Slot): Gun => new Gun(files, slot, own);
+  return [make(RIFLE), make(PISTOL), make(KNIFE), make(SNIPER), make(HEAVY)];
+};
 
 /** One weapon with its moving parts and the named points that hands, flashes and shells use. */
 export class Gun {
@@ -37,10 +45,10 @@ export class Gun {
   private readonly magHome: THREE.Vector3;
   private readonly boltHome: THREE.Vector3;
 
-  constructor({ rifle, pistol, gear }: GunFiles, slot: Slot, own: boolean) {
+  constructor({ rifle, pistol, gear, arms }: GunFiles, slot: Slot, own: boolean) {
     this.slot = slot;
     const name = NAMES[slot];
-    const extra = gear.scene.clone(true);
+    const extra = (slot === SNIPER || slot === HEAVY ? arms : gear).scene.clone(true);
     extra.updateMatrixWorld(true);
     const find = (from: THREE.Object3D, id: string): THREE.Object3D => {
       const o = from.getObjectByName(id);
@@ -48,12 +56,18 @@ export class Gun {
       return o;
     };
     const place = (from: THREE.Object3D, id: string): THREE.Vector3 => find(from, id).getWorldPosition(new THREE.Vector3());
-    if (isGun(slot)) {
+    if (slot === SNIPER || slot === HEAVY) {
+      this.root = new THREE.Group();
+      this.mag = find(extra, `${name}-mag`);
+      this.bolt = find(extra, `${name}-bolt`);
+      for (const id of [...GRIPS, 'eye'] as const) this.points.set(id, place(extra, `${name}-${id}`));
+      this.root.add(find(extra, `${name}-body`), this.mag, this.bolt);
+    } else if (slot !== KNIFE) {
       this.root = (slot === 0 ? rifle : pistol).scene.clone(true);
       this.mag = find(this.root, `${name}-mag`);
       this.bolt = find(this.root, `${name}-${slot === 0 ? 'bolt' : 'slide'}`);
       this.root.updateMatrixWorld(true);
-      for (const id of ['muzzle', 'port', 'grip-right', 'grip-left', 'grip-mag', 'grip-bolt'] as const) this.points.set(id, place(this.root, `${name}-${id}`));
+      for (const id of GRIPS) this.points.set(id, place(this.root, `${name}-${id}`));
       this.points.set('eye', slot === 0 ? place(extra, 'sight-eye') : PISTOL_EYE);
       if (slot === 0) this.root.add(find(extra, 'sight-body'));
     } else {

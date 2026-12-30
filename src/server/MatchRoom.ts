@@ -2,7 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { NET, PROTOCOL_VERSION, ROOM, SEATS, TEAM, TEAM_BOT, teamOf, TICK_MS, TICK_RATE, type BotLevel, type Team } from '../shared/config.ts';
 import { botLook, type Look } from '../shared/look.ts';
 import { MAP_IDS, MAPS, MAPS_HASH, type MapId } from '../shared/map.ts';
-import { matchWinner } from '../shared/match.ts';
+import { attackersIn, matchWinner } from '../shared/match.ts';
 import { percentile } from '../shared/math.ts';
 import {
   CLOSE, decodeInput, encodeSnapshot, parseClientMessage,
@@ -41,8 +41,14 @@ function drawMap({ map, size }: Setup, last: MapId | null): MapId {
   const others = MAP_IDS.filter((m) => m !== last && size <= MAPS[m].upTo);
   return others[crypto.getRandomValues(new Uint32Array(1))[0]! % others.length]!;
 }
+/** How often the table and the floor are looked at for news. */
+const NEWS_TICKS = 6;
+const randomNumber = (): number => crypto.getRandomValues(new Uint32Array(1))[0]!;
 const emptySeats = (): (Seat | null)[] => ALL_SEATS.map(() => null);
-export const DEFAULT_SETUP: Setup = { size: 1, map: 'random', bots: true, level: 'medium' };
+export const DEFAULT_SETUP: Setup = { size: 1, mode: 'classic', map: 'random', bots: true, level: 'medium' };
+
+/** Centimetres are enough for things on the floor. */
+const short = (m: number): number => Math.round(m * 100) / 100;
 
 /** Everything here is written to storage when it changes, never per tick. */
 interface StoredRoom {
@@ -61,6 +67,8 @@ interface StoredRoom {
   score: [number, number];
   match: number;
   seed: number;
+  /** Decides where everybody starts. The browsers never hear of it. */
+  secret: number;
   /** Written at every change of round, and in full at a pause. Null outside a match. */
   saved: SavedSim | null;
   end: { winner: Team | null; reason: EndReason } | null;
@@ -83,6 +91,9 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
   private lastLoopReportTick = 0;
   private callbackGaps: number[] = [];
   private lastCallback = 0;
+  private lastNewsTick = 0;
+  /** What every seat was told last about the table and the floor. */
+  private told: { table: string; floor: string }[] = [];
   private colo = '';
 
   constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
@@ -103,7 +114,7 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
   async create(setup: Setup = DEFAULT_SETUP): Promise<void> {
     if (this.room) return;
     this.room = {
-      protocol: PROTOCOL_VERSION, seed: 0, expiresAt: Date.now() + ROOM.expiryMs, phase: 'lobby', setup, map: drawMap(setup, null), owner: null,
+      protocol: PROTOCOL_VERSION, seed: 0, secret: 0, expiresAt: Date.now() + ROOM.expiryMs, phase: 'lobby', setup, map: drawMap(setup, null), owner: null,
       seats: emptySeats(), score: [0, 0], match: 0, saved: null, end: null,
     };
     await this.save();
@@ -207,6 +218,10 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
     if (seat === null || !room || !mine) return;
     // Every packet of a match comes through here too, so nothing is stored for this one.
     if (m.t === 'watch') return this.sim?.watch(seat, m.seat);
+    if (m.t === 'buy') {
+      if (this.sim?.buy(seat, m.good)) this.sendNews();
+      return;
+    }
     const owner = mine.token === room.owner;
     switch (m.t) {
       case 'look':
@@ -483,7 +498,7 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
     const room = this.room!;
     const { setup } = room;
     room.match++;
-    room.seed = crypto.getRandomValues(new Uint32Array(1))[0]!;
+    [room.seed, room.secret] = [randomNumber(), randomNumber()];
     room.phase = 'live';
     room.end = null;
     for (const s of ALL_SEATS) {
@@ -491,7 +506,7 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
       if (!this.person(s)) room.seats[s] = used && setup.bots ? this.botSeat(s) : null;
       else Object.assign(room.seats[s]!, { wants: null, tally: noTally() });
     }
-    this.sim = new Simulation({ seed: room.seed, map: MAPS[room.map], size: setup.size, seats: seatsFor(setup.size).filter((s) => room.seats[s]) });
+    this.sim = new Simulation({ seed: room.seed, secret: room.secret, mode: setup.mode, map: MAPS[room.map], size: setup.size, seats: seatsFor(setup.size).filter((s) => room.seats[s]) });
     this.fillSim();
     room.saved = this.sim.checkpoint();
     this.startLoop();
@@ -526,7 +541,7 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
     const room = this.room!;
     if (this.decided() !== null) return this.endMatch(null, 'score');
     room.phase = 'live';
-    this.sim = new Simulation({ seed: room.seed, map: MAPS[room.map], size: room.setup.size }, room.saved ?? undefined);
+    this.sim = new Simulation({ seed: room.seed, secret: room.secret, map: MAPS[room.map], size: room.setup.size }, room.saved ?? undefined);
     this.fillSim();
     room.saved = this.sim.checkpoint();
     this.startLoop();
@@ -570,6 +585,8 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
     this.lastSnapshotTick = this.lastLoopReportTick = this.sim!.tick;
     this.lastCallback = now;
     this.callbackGaps = [];
+    this.told = [];
+    this.lastNewsTick = 0;
     this.timer = setInterval(() => this.onTimer(), NET.loopIntervalMs);
   }
 
@@ -598,6 +615,7 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
         if (this.sockets[s] && (sim.players[s] || sim.watchers.has(s))) this.trySend(this.sockets[s], encodeSnapshot(sim.snapshotFor(s, now)));
       }
     }
+    if (sim.tick - this.lastNewsTick >= NEWS_TICKS) this.sendNews();
     if (sim.tick - this.lastLoopReportTick >= TICK_RATE * 5) {
       this.lastLoopReportTick = sim.tick;
       const g = this.callbackGaps;
@@ -605,6 +623,34 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
       const report: ServerMessage = { t: 'loop', p50: percentile(g, 0.5), p95: percentile(g, 0.95), max: Math.max(...g), rewindMs: Math.round(sim.rewindMs) };
       sim.rewindMs = 0;
       for (const ws of this.sockets) this.send(ws, report);
+    }
+  }
+
+  /** The table of players and the things on the floor, for everybody for whom something has changed. */
+  private sendNews(): void {
+    const sim = this.sim!;
+    this.lastNewsTick = sim.tick;
+    const fallen = sim.fallen.map(({ seat, x, z }) => ({ seat, x: short(x), z: short(z) }));
+    // Before the start a gun on the floor would tell the other team where somebody waits.
+    const floorFor = (team: Team | null): string => JSON.stringify({
+      t: 'floor', fallen, items: sim.items.filter((i) => team === null || sim.match.phase !== 'freeze' || teamOf(i.by) === team)
+        .map(({ id, gun, x, y, z }) => ({ id, gun, x: short(x), y: short(y), z: short(z) })),
+    } satisfies ServerMessage);
+    const floors = [floorFor(0), floorFor(1), floorFor(null)];
+    const tally = PLAYER_SEATS.map((s) => {
+      const t = sim.players[s]?.tally;
+      return t ? ([t.kills, t.deaths, t.assists] as const) : null;
+    });
+    for (const s of ALL_SEATS) {
+      const ws = this.sockets[s];
+      if (!ws) continue;
+      const team = teamOf(s);
+      const money = PLAYER_SEATS.map((o) => (team !== null && teamOf(o) === team ? (sim.players[o]?.money ?? null) : null));
+      const table = JSON.stringify({ t: 'table', tally, money, shop: sim.canShop(s) } satisfies ServerMessage);
+      const floor = floors[team ?? 2]!;
+      const told = (this.told[s] ??= { table: '', floor: '' });
+      if (told.table !== table) this.trySend(ws, (told.table = table));
+      if (told.floor !== floor) this.trySend(ws, (told.floor = floor));
     }
   }
 
@@ -633,7 +679,7 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
     let changed = false;
     if (room.protocol !== PROTOCOL_VERSION) {
       // The game was updated while this room was open. Its players must reload, so empty the room.
-      Object.assign(room, { protocol: PROTOCOL_VERSION, phase: 'lobby', setup: DEFAULT_SETUP, map: drawMap(DEFAULT_SETUP, null), owner: null, seed: 0, saved: null, end: null, score: [0, 0], seats: emptySeats() } satisfies Partial<StoredRoom>);
+      Object.assign(room, { protocol: PROTOCOL_VERSION, phase: 'lobby', setup: DEFAULT_SETUP, map: drawMap(DEFAULT_SETUP, null), owner: null, seed: 0, secret: 0, saved: null, end: null, score: [0, 0], seats: emptySeats() } satisfies Partial<StoredRoom>);
       this.sockets = ALL_SEATS.map(() => null);
       for (const ws of this.ctx.getWebSockets()) this.refuse(ws, 'version');
       changed = true;
@@ -689,11 +735,14 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
 
   // ---- Sending
 
-  private roomMessage(): RoomMessage {
+  /** seat: whom it is for. The defenders are not told where the others start. */
+  private roomMessage(seat: number): RoomMessage {
     const room = this.room!;
     const now = Date.now();
     const match = this.sim?.match ?? room.saved?.match;
     const owner = room.seats.findIndex((s) => s?.token != null && s.token === room.owner);
+    const team = teamOf(seat);
+    const mayKnow = match?.mode === 'classic' && (team === null || team === attackersIn(match.round));
     const info = (seat: Seat | null, s: number): PlayerInfo | null => seat && {
       name: seat.name, look: seat.look, bot: seat.bot, connected: this.isHere(s), wants: seat.wants,
       loading: seat.token !== null && seat.loaded !== room.map,
@@ -708,7 +757,7 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
       owner: owner < 0 ? null : owner,
       seats: room.seats.map(info),
       score: match?.score ?? room.score,
-      round: match ? { number: match.round, layout: match.layout, liveTicks: match.liveTicks, result: match.result } : null,
+      round: match ? { number: match.round, layout: mayKnow ? match.layout : null, liveTicks: match.liveTicks, result: match.result } : null,
       match: room.match,
       seed: room.seed,
       end: room.end,
@@ -717,8 +766,7 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
 
   private broadcastRoom(): void {
     if (!this.room) return;
-    const m = this.roomMessage();
-    for (const ws of this.sockets) this.send(ws, m);
+    this.sockets.forEach((ws, seat) => ws && this.send(ws, this.roomMessage(seat)));
   }
 
   private send(ws: WebSocket | null, m: ServerMessage): void {
@@ -740,6 +788,8 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
 
   private attach(ws: WebSocket, seat: number): void {
     this.sockets[seat] = ws;
+    // Somebody new here has not heard anything yet.
+    delete this.told[seat];
     ws.serializeAttachment({ seat } satisfies Attachment);
   }
 

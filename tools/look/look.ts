@@ -51,7 +51,7 @@ export interface Shot {
   from?: [[number, number, number], [number, number, number]];
   foe?: { x: number; y: number; z: number; yaw: number; pitch?: number; crouch?: number; slot?: Slot; alive?: boolean; vx?: number; vz?: number; seconds?: number; reload?: number; slice?: number; bare?: boolean; busy?: boolean; team?: Team; look?: Look };
 }
-const actions = { reload: 1, ticks: [150, 126, 1] } as const;
+const actions = { reload: 1, ticks: [150, 126, 1, 198, 312] } as const;
 const overlay = new THREE.Group();
 const see = { head: 0xff4040, chest: 0xffd040, stomach: 0x40ff60, legs: 0x40a0ff } as const;
 function drawBoxes(pose: Pose): void {

@@ -14,6 +14,7 @@
     <canvas id="view" tabindex="-1"></canvas>
     <div id="hud" hidden>
       <div id="red"></div>
+      <div id="scope" hidden><i></i></div>
       <div id="crosshair"></div>
       <div id="aim" hidden></div>
       <div id="hitmarker" hidden></div>
@@ -25,7 +26,8 @@
       <div id="tags"></div>
       <div id="note" hidden></div>
       <div id="task" hidden><span></span><i></i></div>
-      <div id="watch" hidden><b></b><span></span></div>
+      <div id="watch" hidden><button id="watch-before" type="button" aria-label="Previous player"></button><div><b></b><span></span></div><button id="watch-next" type="button" aria-label="Next player"></button></div>
+      <div id="cash" hidden><b id="money"></b><span id="shop-hint"></span></div>
       <div id="health"><span>Health</span> <b id="hp"></b> <span>Armour</span> <b id="armour"></b></div>
       <div id="corner">
         <div id="arms"></div>
@@ -33,6 +35,7 @@
       </div>
       <div id="side"><canvas id="radar"></canvas><div id="below"><span id="place"></span><span id="ping"></span></div><div id="kills"></div></div>
       <div id="table" hidden></div>
+      <div id="shop" hidden></div>
       <div id="middle"><div id="banner"></div><div id="detail"></div></div>
       <pre id="debug" hidden></pre>
     </div>

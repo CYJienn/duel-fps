@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { aim, duel, go, openProxy, phase, test } from './helpers.ts';
+import { aim, buy, duel, go, openProxy, phase, test } from './helpers.ts';
 
 interface CombatView {
   counts: { fired: number; hits: number; kills: number; hurt: number; enemyShots: number };
@@ -83,6 +83,10 @@ for (const rtt of [0, 150]) {
     await strafe;
     await expect.poll(async () => (await combat(b)).life, { timeout: 5000 }).toBe(1);
     expect((await combat(b)).hp).toBe(100);
+    // The win has paid for a rifle.
+    await buy(a, 1);
+    await expect.poll(() => a.evaluate(() => (window as any).duel.game.prediction.state.primary)).toBe(0);
+    await expect.poll(() => a.evaluate(() => (window as any).duel.mouse.locked)).toBe(true);
     await phase(a, 'live');
 
     // A full rifle spray at a wall: every bullet drawn in the browser is where the server put it.

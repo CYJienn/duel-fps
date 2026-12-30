@@ -21,12 +21,12 @@ describe('a match with bots', () => {
     // Four team-mates in every message, and no enemy: they are far away behind walls.
     expect(a.snapshots[0]!.bodies.map((b) => b.seat)).toEqual([1, 2, 3, 4]);
     expect(a.snapshots[0]!.alive).toBe(1023);
-    // A person carries the bomb, not a bot.
-    expect(a.snapshots.at(-1)!.bomb).toMatchObject({ state: 'carried', seat: 0 });
+    // It waits on the floor for whoever comes first.
+    expect(a.snapshots.at(-1)!.bomb).toMatchObject({ state: 'dropped', seat: null });
   });
 
   it('refuses levels, sizes and maps that do not exist', async () => {
-    for (const q of ['level=god', 'size=6', 'size=0', 'map=nowhere']) {
+    for (const q of ['level=god', 'mode=race', 'size=6', 'size=0', 'map=nowhere']) {
       expect((await SELF.fetch(`${ORIGIN}/api/rooms?${q}`, { method: 'POST', headers: { Origin: ORIGIN } })).status, q).toBe(400);
     }
   });
@@ -34,7 +34,7 @@ describe('a match with bots', () => {
   it('changes level, size and map between matches, but not during one', async () => {
     const id = await createRoom('size=1&level=easy');
     const a = await Client.join(id, 'Ann');
-    const setup = { size: 3, map: 'depot', bots: true, level: 'expert' };
+    const setup = { size: 3, mode: 'deathmatch', map: 'depot', bots: true, level: 'expert' };
     a.send({ t: 'setup', setup });
     await until(() => a.room()?.setup.size === 3);
     a.send({ t: 'start' });

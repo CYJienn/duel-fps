@@ -52,7 +52,7 @@ describe('rounds over the network', () => {
     await until(() => a2.snapshots.length > 0 && b2.snapshots.length > 0 && a2.room()!.phase === 'freeze');
     expect([a2.seat, b2.seat]).toEqual([0, 5]);
     expect(a2.room()).toMatchObject({ score: [0, 1], round: { number: 2, liveTicks: 4500 } });
-    expect(a2.snapshots[0]!.you).toMatchObject({ hp: 100, slot: 0 });
+    expect(a2.snapshots[0]!.you).toMatchObject({ hp: 100, slot: 1 });
     expect(Math.abs(a2.snapshots[0]!.you!.x)).toBeGreaterThan(15);
   });
 

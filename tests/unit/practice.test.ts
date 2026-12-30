@@ -173,7 +173,7 @@ describe('practice round', () => {
     expect([accuracy(p.score), accuracy({ ...p.score, shots: 0 })]).toEqual([50, 0]);
   });
 
-  it('the knife kills with two slices, but only from close by', () => {
+  it('the knife kills with one slice, but only from close by', () => {
     const { p, log, run, aim } = round('still', true);
     run(1, BTN.slot3);
     run(Math.round(WEAPONS[KNIFE].deploySeconds * TICK_RATE));
@@ -187,11 +187,8 @@ describe('practice round', () => {
     run(40);
     aim(0, 1.3);
     run(1, BTN.fire);
-    expect(log.slice(1)).toEqual(['fired', 'chest']);
-    run(40);
-    run(1, BTN.fire);
-    expect(log.slice(3)).toEqual(['fired', 'chest kill', 'weapon 3', `${PRACTICE.points.kill}`]);
-    expect(p.score).toMatchObject({ shots: 3, hits: 2, kills: 1, heads: 0 });
+    expect(log.slice(1)).toEqual(['fired', 'chest kill', 'weapon 3', `${PRACTICE.points.kill}`]);
+    expect(p.score).toMatchObject({ shots: 2, hits: 1, kills: 1, heads: 0 });
   });
 
   it('takes as many bullets to the body as a match, and pays more for a moving bot', () => {

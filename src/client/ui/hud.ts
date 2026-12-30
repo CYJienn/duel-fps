@@ -1,12 +1,13 @@
 import type { Task } from '../../shared/bomb.ts';
-import { COMBAT, FX, isGun, TICK_RATE, WEAPONS, type Slot, type Team } from '../../shared/config.ts';
+import { COMBAT, FX, isGun, KNIFE, PISTOL, RIFLE, TICK_RATE, WEAPONS, type Slot, type Team } from '../../shared/config.ts';
 import type { PlayerState } from '../../shared/player.ts';
 import type { Weapon } from '../../shared/protocol.ts';
-import { ACTION, canTake, coneOf, recoilOffset } from '../../shared/weapons.ts';
+import { ACTION, ammoOf, canTake, coneOf, recoilOffset } from '../../shared/weapons.ts';
 import { defaultKeys, keyName, type Keys } from '../input/keys.ts';
 import { byId, h } from './dom.ts';
 import { icon, WEAPON_ICONS } from './icons.ts';
 import { roundText, type RoundView } from './roundText.ts';
+import { dollars } from './shop.ts';
 
 const set = (el: HTMLElement, text: string): void => {
   if (el.textContent !== text) el.textContent = text;
@@ -62,11 +63,19 @@ export class Hud {
   private readonly job = byId<HTMLElement>('task');
   private readonly over = byId<HTMLElement>('tags');
   private readonly watch = byId<HTMLElement>('watch');
+  private readonly cash = byId<HTMLElement>('cash');
+  private readonly money = byId<HTMLElement>('money');
+  private readonly shopHint = byId<HTMLElement>('shop-hint');
+  private readonly scope = byId<HTMLElement>('scope');
+  /** Called by the buttons at the name of the player we watch. */
+  onWatch: (step: 1 | -1) => void = () => undefined;
   private readonly where = byId<HTMLElement>('place');
   private readonly news = byId<HTMLElement>('bomb');
   private readonly body = [byId<HTMLElement>('health'), byId<HTMLElement>('corner')];
   private readonly names = new Map<number, HTMLElement>();
   private useKey = '';
+  private shopKey = '';
+  private sideKeys = '';
   /** On a phone there is a button instead of a key. */
   touch = false;
   private readonly marker = byId<HTMLElement>('hitmarker');
@@ -76,8 +85,10 @@ export class Hud {
   private readonly crosshair = byId<HTMLElement>('crosshair');
   private readonly aim = byId<HTMLElement>('aim');
   private readonly kills = byId<HTMLElement>('kills');
-  /** The three weapons, by slot. */
-  private readonly arms: { row: HTMLElement; key: HTMLElement }[];
+  /** The big gun, the pistol and the knife. */
+  private readonly arms: { row: HTMLElement; key: HTMLElement; name: HTMLElement }[];
+  /** What the first of them shows. */
+  private shown: Slot = RIFLE;
   private killLines: { line: HTMLElement; left: number }[] = [];
   private markerLeft = 0;
   private arrowLeft = 0;
@@ -85,10 +96,19 @@ export class Hud {
   private noteLeft = 0;
 
   constructor() {
-    this.arms = WEAPONS.map((w, slot) => {
-      const key = h('kbd', {});
-      return { key, row: h('div', { cls: 'arm' }, key, h('span', {}, w.name), icon(WEAPON_ICONS[slot]!)) };
+    this.arms = ([RIFLE, PISTOL, KNIFE] as const).map((slot) => {
+      const [key, name] = [h('kbd', {}), h('span', {}, WEAPONS[slot].name)];
+      return { key, name, row: h('div', { cls: 'arm' }, key, name, icon(WEAPON_ICONS[slot])) };
     });
+    for (const [id, picture, step] of [['watch-before', 'before', -1], ['watch-next', 'next', 1]] as const) {
+      const b = byId<HTMLElement>(id);
+      b.append(icon(picture));
+      b.onpointerdown = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.onWatch(step);
+      };
+    }
     byId<HTMLElement>('arms').replaceChildren(...this.arms.map((a) => a.row));
     this.weaponKeys(defaultKeys());
   }
@@ -96,7 +116,9 @@ export class Hud {
   /** The keys that the player has chosen. */
   weaponKeys(keys: Keys): void {
     this.useKey = keyName(keys.use);
-    this.arms.forEach(({ key }, slot) => set(key, keyName(keys[(['slot1', 'slot2', 'slot3'] as const)[slot]!])));
+    this.shopKey = keyName(keys.shop);
+    this.sideKeys = `${keyName(keys.left)} and ${keyName(keys.right)}`;
+    this.arms.forEach(({ key }, i) => set(key, keyName(keys[(['slot1', 'slot2', 'slot3'] as const)[i]!])));
   }
 
   killed({ killer, victim, weapon, headshot, ours, teams }: KillLine): void {
@@ -169,6 +191,23 @@ export class Hud {
     this.job.style.setProperty('--share', String(now.share));
   }
 
+  /** A gun on the floor that can be had for our own. */
+  offer(gun: Slot | null): void {
+    if (gun === null) return;
+    this.job.hidden = false;
+    set(this.job.firstElementChild as HTMLElement, `${this.touch ? 'Tap the hand button' : `Press ${this.useKey}`} to swap your gun for the ${WEAPONS[gun].name.toLowerCase()}`);
+    this.job.classList.remove('busy');
+  }
+
+  /** Our dollars, and whether the shop is open. money is null when there is none, open when it does not matter. */
+  purse(money: number | null, open: boolean): void {
+    this.cash.hidden = money === null && !open;
+    if (this.cash.hidden) return;
+    set(this.money, money === null ? '' : dollars(money));
+    set(this.shopHint, open ? (this.touch ? '' : `${this.shopKey}  Shop`) : '');
+    this.cash.classList.toggle('open', open);
+  }
+
   /** Names over team-mates. They get smaller and paler with distance. */
   tags(tags: readonly Tag[]): void {
     const seen = new Set(tags.map((t) => t.seat));
@@ -195,8 +234,8 @@ export class Hud {
     this.watch.hidden = !who;
     if (!who) return;
     this.watch.className = `team${who.team}`;
-    set(this.watch.firstElementChild as HTMLElement, who.name);
-    set(this.watch.lastElementChild as HTMLElement, this.touch ? 'Tap Fire for the next player' : 'Left and right click change the player');
+    set(this.watch.querySelector('b')!, who.name);
+    set(this.watch.querySelector('span')!, this.touch ? 'Watching' : `${this.sideKeys} change the player`);
   }
 
   place(name: string, bomb: string): void {
@@ -225,7 +264,8 @@ export class Hud {
   }
 
   /** viewYaw is the mouse direction; the camera adds the share of recoil it shows. sighted: a dot in the sight takes the place of the crosshair. */
-  update(p: PlayerState | null, viewYaw: number, frameMs: number, showAim: boolean, sighted: boolean, fov: number): void {
+  update(p: PlayerState | null, viewYaw: number, frameMs: number, showAim: boolean, sighted: boolean, fov: number, scoped = false): void {
+    this.scope.hidden = !scoped;
     for (const e of this.body) e.hidden = !p;
     if (p) this.showBody(p);
     for (const k of this.killLines) {
@@ -265,13 +305,22 @@ export class Hud {
     const { slot } = p;
     this.ammo.hidden = this.spare.hidden = !isGun(slot);
     if (isGun(slot)) {
-      set(this.ammo, String(p.mags[slot]));
-      this.ammo.classList.toggle('low', p.mags[slot] <= WEAPONS[slot].magazine * 0.2);
-      set(this.spare, `/ ${p.spare[slot]}`);
+      const { mag, spare } = ammoOf(p, slot);
+      set(this.ammo, String(mag));
+      this.ammo.classList.toggle('low', mag <= WEAPONS[slot].magazine * 0.2);
+      set(this.spare, `/ ${spare}`);
+    }
+    const [first] = this.arms;
+    first!.row.hidden = p.primary === null;
+    if (p.primary !== null && p.primary !== this.shown) {
+      this.shown = p.primary;
+      set(first!.name, WEAPONS[p.primary].name);
+      first!.row.lastElementChild!.replaceWith(icon(WEAPON_ICONS[p.primary]));
     }
     this.arms.forEach(({ row }, i) => {
-      row.classList.toggle('now', i === slot);
-      row.classList.toggle('none', !canTake(p, i as Slot));
+      const weapon: Slot = i === 0 ? (p.primary ?? RIFLE) : i === 1 ? PISTOL : KNIFE;
+      row.classList.toggle('now', weapon === slot);
+      row.classList.toggle('none', !canTake(p, weapon));
     });
   }
 }

@@ -8,6 +8,7 @@ import type { BodyView } from '../net/interpolation.ts';
 import { loadAssets, loadMap, type Assets } from './assets.ts';
 import { BombModel } from './bomb.ts';
 import { Effects, flashTexture } from './effects.ts';
+import { FloorGuns } from './items.ts';
 import { breathe, patchShaders, shareProbes, sunOf } from './lighting.ts';
 import { OpponentModel } from './opponent.ts';
 import { createPost } from './post.ts';
@@ -30,6 +31,7 @@ export class Renderer {
   private readonly bySeat = new Map<number, OpponentModel>();
   readonly world = new World();
   readonly bomb = new BombModel();
+  readonly floor = new FloorGuns();
   readonly effects: Effects;
   readonly viewmodel: ViewModel;
   /** Name of the graphics chip the browser is really using. */
@@ -64,7 +66,7 @@ export class Renderer {
     const flash = flashTexture();
     this.effects = new Effects(flash);
     this.viewmodel = new ViewModel(flash);
-    this.world.scene.add(this.bomb.root, this.effects.group);
+    this.world.scene.add(this.bomb.root, this.floor.root, this.effects.group);
     addEventListener('resize', () => this.fit());
     this.fit();
   }
@@ -114,6 +116,7 @@ export class Renderer {
         this.effects.show(on);
         this.viewmodel.show(on);
         this.bomb.root.visible = on;
+        this.floor.warm(on);
       });
       this.map = id;
     }
@@ -123,6 +126,7 @@ export class Renderer {
   private async prepare(assets: Assets): Promise<void> {
     const { soldier } = assets;
     this.viewmodel.setModels(soldier, assets);
+    this.floor.setModels(assets);
     await breathe();
     const still = clone(soldier.scene);
     this.another = () => {

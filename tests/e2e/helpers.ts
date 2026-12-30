@@ -93,15 +93,16 @@ export const look = (page: Page): Promise<View> =>
 export const phase = (page: Page, want: string, timeout = 15_000): Promise<void> =>
   expect.poll(async () => (await look(page)).phase, { timeout, intervals: [50] }).toBe(want);
 
-/** Exactly the zone that is closed this round is painted red on the floor. */
+/** Exactly the zone that is closed this round is painted red on the floor, for those who may know it. */
 export const closedOnFloor = (page: Page): Promise<boolean> => page.evaluate(`(() => {
   const { game, renderer } = window.duel;
   const red = [...renderer.world.marking.paints].filter(([, m]) => m.uniforms.colour.value.g < 0.5).map(([name]) => name);
-  return !!game.layout && red.join() === (game.layout.closed ?? '');
+  // The defenders are not told which one it is.
+  return !!game.room.round && red.join() === (game.layout?.closed ?? '');
 })()`) as Promise<boolean>;
 
 /** What the owner of a room has chosen before. Without one the page starts as it does for everybody. */
-export const DUEL: Setup = { size: 1, map: 'depot', bots: false, level: 'easy' };
+export const DUEL: Setup = { size: 1, mode: 'classic', map: 'depot', bots: false, level: 'easy' };
 
 /** briefed: has seen the guide before. */
 export async function newPlayer(browser: Browser, proxy: Proxy, errors: string[] = [], o: { setup?: Setup; briefed?: boolean; phone?: boolean } = {}): Promise<{ page: Page; errors: string[] }> {
@@ -235,6 +236,26 @@ export async function go(page: Page, x: number, z: number): Promise<void> {
   const way = navOf(MAPS[map]).findPath(at, [x, 0, z]);
   expect(way, `a way to ${x}, ${z}`).not.toBeNull();
   await walk(page, [...way!.map((p): [number, number] => [p[0], p[2]]), [x, z]]);
+}
+
+/** Runs to the bomb, unless this player has it already. */
+export async function fetchBomb(page: Page): Promise<void> {
+  const at = await page.evaluate(() => {
+    const { bomb } = (window as any).duel.game;
+    return bomb?.state === 'dropped' ? [bomb.x, bomb.z] as [number, number] : null;
+  });
+  if (at) await go(page, ...at);
+  await expect.poll(() => page.evaluate(() => {
+    const { bomb, seat } = (window as any).duel.game;
+    return bomb?.state === 'carried' && bomb.seat === seat;
+  })).toBe(true);
+}
+
+/** Buys the thing with this number in the shop. The mouse is captured again afterwards. */
+export async function buy(page: Page, n: number): Promise<void> {
+  await page.keyboard.press('KeyB');
+  await expect(page.locator('#shop')).toBeVisible();
+  await page.keyboard.press(`Digit${n}`);
 }
 
 /** Brings both players to places on the way between them from which they see each other, at least so many metres apart. */
