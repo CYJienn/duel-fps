@@ -1,6 +1,6 @@
 // Every tuning value lives here. Units: metres, seconds, radians unless the name says otherwise.
 
-export const PROTOCOL_VERSION = 9;
+export const PROTOCOL_VERSION = 10;
 
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
@@ -73,6 +73,8 @@ export const MOVE = {
   runSpeed: 5.46,
   /** Silent, and a little faster than crouching. */
   walkSpeed: 2.3,
+  /** Sprinting forward: this many times the speed of running. Not while shooting, aiming, crouching or going back. */
+  sprint: 1.28,
   crouchSpeed: 1.85,
   friction: 5.2,
   accel: 5.5,
@@ -114,6 +116,8 @@ export interface WeaponSpec {
   damage: number;
   /** Share of the damage that gets through armour. */
   armourRatio: number;
+  /** The same for a helmet, when it is not equally good. */
+  helmetRatio?: number;
   /** Damage kept for every 12.7 m of distance. */
   rangeKeep: number;
   rpm: number;
@@ -140,25 +144,36 @@ export interface WeaponSpec {
 }
 
 /** Every weapon by its number. The rifle, the sniper and the machine gun share one place: nobody carries two of them. */
-export type Slot = 0 | 1 | 2 | 3 | 4;
+export type Slot = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 export const RIFLE = 0;
 export const PISTOL = 1;
 export const KNIFE = 2;
 export const SNIPER = 3;
 export const HEAVY = 4;
+export const GRENADE = 5;
+export const FLASHBANG = 6;
 /** The big guns. They are bought, dropped and picked up. */
 export type Primary = 0 | 3 | 4;
 export const PRIMARIES: readonly Primary[] = [RIFLE, SNIPER, HEAVY];
 export const isPrimary = (v: unknown): v is Primary => PRIMARIES.includes(v as Primary);
+/** What is thrown: it is used up. */
+export type ThrownSlot = 5 | 6;
+export const THROWN: readonly ThrownSlot[] = [GRENADE, FLASHBANG];
+export const isThrown = (slot: Slot): slot is ThrownSlot => slot >= GRENADE;
+/** Where they are counted: the grenade first, then the flashbangs. */
+export const pouchOf = (slot: ThrownSlot): 0 | 1 => (slot === GRENADE ? 0 : 1);
 /** The weapons that need ammunition. */
 export type GunSlot = 0 | 1 | 3 | 4;
-export const isGun = (slot: Slot): slot is GunSlot => slot !== KNIFE;
+export const isGun = (slot: Slot): slot is GunSlot => slot !== KNIFE && !isThrown(slot);
 /** Where the ammunition of a gun is counted: the big gun first, then the pistol. */
 export const pocketOf = (slot: GunSlot): 0 | 1 => (slot === PISTOL ? 1 : 0);
 
-export const WEAPONS: readonly [WeaponSpec, WeaponSpec, WeaponSpec, WeaponSpec, WeaponSpec] = [
+const NO_CONE = { crouch: 0, stand: 0, run: 0, jump: 0 } as const;
+
+export const WEAPONS: readonly [WeaponSpec, WeaponSpec, WeaponSpec, WeaponSpec, WeaponSpec, WeaponSpec, WeaponSpec] = [
   {
-    name: 'Rifle', damage: 35, armourRatio: 0.75, rangeKeep: 0.98, rpm: 620, auto: true,
+    // A helmet stops the first shot to the head from any distance, and not the second one.
+    name: 'Rifle', damage: 35, armourRatio: 0.75, helmetRatio: 0.68, rangeKeep: 0.98, rpm: 620, auto: true,
     magazine: 30, spare: 90, reloadSeconds: 2.5, deploySeconds: 0.7, runSpeed: 5.46,
     cone: { crouch: 4.5, stand: 6, run: 160, jump: 140 },
     conePerShot: 7, coneRecovery: 0.36, coneLanding: 40, tagSpeed: 0.45,
@@ -196,7 +211,64 @@ export const WEAPONS: readonly [WeaponSpec, WeaponSpec, WeaponSpec, WeaponSpec, 
     conePerShot: 5, coneRecovery: 0.42, coneLanding: 50, tagSpeed: 0.45,
     aim: { zoom: 1.4, cone: 0.65, speed: 0.6 }, scope: false, price: 4200, reward: 300,
   },
+  {
+    // The damage in the middle of the blast. See THROW for the rest.
+    name: 'Grenade', damage: 98, armourRatio: 0.57, rangeKeep: 1, rpm: 60, auto: false,
+    magazine: 0, spare: 0, reloadSeconds: 0, deploySeconds: 0.45, runSpeed: 6.1, cone: NO_CONE,
+    conePerShot: 0, coneRecovery: 0.3, coneLanding: 0, tagSpeed: 0.6, aim: null, scope: false, price: 300, reward: 300,
+  },
+  {
+    name: 'Flashbang', damage: 0, armourRatio: 1, rangeKeep: 1, rpm: 60, auto: false,
+    magazine: 0, spare: 0, reloadSeconds: 0, deploySeconds: 0.45, runSpeed: 6.1, cone: NO_CONE,
+    conePerShot: 0, coneRecovery: 0.3, coneLanding: 0, tagSpeed: 1, aim: null, scope: false, price: 200, reward: 300,
+  },
 ];
+
+/** Grenades and flashbangs. Their flight is the same in the browser and on the server. */
+export const THROW = {
+  /** How many somebody can carry of each. */
+  most: [1, 2],
+  /** Pulling the pin, and the arm following through. */
+  pinMs: 220,
+  followMs: 260,
+  /** Metres per second: with the fire button, and gently with the aim button. */
+  speed: 15.5,
+  soft: 7,
+  /** Thrown a little above the crosshair, and less so when looking up or down. */
+  upDeg: 9,
+  /** Share of the thrower's own speed that is added. */
+  carry: 0.8,
+  gravity: 12,
+  radiusM: 0.06,
+  /** Speed kept into and along a surface at every bounce. */
+  bounce: 0.4,
+  slide: 0.75,
+  /** Slower than this on the floor it lies still. */
+  restSpeed: 0.7,
+  /** From the throw to the bang, for each. */
+  fuseMs: [1700, 1500],
+  /** An enemy hears it fall this close, also round a corner. */
+  hearM: 11,
+} as const;
+
+/** The blast of a grenade: weaker with distance, and nothing at the end of its reach. Walls stop it. */
+export const BLAST = { reachM: 8.5, fullM: 1 } as const;
+
+/** Being blinded by a flashbang. */
+export const BLIND = {
+  mostMs: 3800,
+  /** Up to here it is as strong as can be, and it gets weaker as far as this. */
+  nearM: 7,
+  farM: 34,
+  /** What is left at the far end, and for somebody who looks away. */
+  farShare: 0.3,
+  awayShare: 0.14,
+  /** Looking at it means inside the first angle. Outside the second one somebody looks away. */
+  seenDeg: 48,
+  awayDeg: 115,
+  /** The picture stays white for this share of the time and then comes back. */
+  whole: 0.4,
+} as const;
 
 export const MODES = ['classic', 'deathmatch'] as const;
 /** Classic: the bomb. Deathmatch: rounds without it, the last team alive wins. */
@@ -365,28 +437,31 @@ export interface BotSpec {
   clever: boolean;
   /** From this share of planting or defusing on it finishes, even with an enemy in sight. */
   commit: number;
+  /** How often it throws something when that could help, and how many degrees off. */
+  throws: number;
+  throwErrorDeg: number;
 }
 
 export const BOT: Readonly<Record<BotLevel, BotSpec>> = {
   easy: {
     name: 'Easy bot', reactionMs: 620, trackMs: 240, aimErrorDeg: 2.5, flickError: 0.2, settleMs: 480, turnGain: 0.08, turnDegPerS: 220,
     headShare: 0, recoilControl: 0.3, patienceM: 0.8, triggerM: 0.85, burst: [6, 4, 3], pauseMs: [450, 900], clickMs: 310,
-    strafe: 0.15, counterStrafe: false, crouch: 0.05, hearing: 0.35, hearError: 0.35, memoryMs: 5000, push: 0.5, sneak: 0, clever: false, commit: 0.2,
+    strafe: 0.15, counterStrafe: false, crouch: 0.05, hearing: 0.35, hearError: 0.35, memoryMs: 5000, push: 0.5, sneak: 0, clever: false, commit: 0.2, throws: 0.15, throwErrorDeg: 7,
   },
   medium: {
     name: 'Medium bot', reactionMs: 430, trackMs: 170, aimErrorDeg: 1.35, flickError: 0.13, settleMs: 340, turnGain: 0.11, turnDegPerS: 320,
     headShare: 0.12, recoilControl: 0.6, patienceM: 0.45, triggerM: 0.45, burst: [10, 5, 3], pauseMs: [300, 600], clickMs: 245,
-    strafe: 0.5, counterStrafe: false, crouch: 0.15, hearing: 0.75, hearError: 0.2, memoryMs: 8000, push: 0.6, sneak: 0.15, clever: false, commit: 0.45,
+    strafe: 0.5, counterStrafe: false, crouch: 0.15, hearing: 0.75, hearError: 0.2, memoryMs: 8000, push: 0.6, sneak: 0.15, clever: false, commit: 0.45, throws: 0.35, throwErrorDeg: 4,
   },
   hard: {
     name: 'Hard bot', reactionMs: 290, trackMs: 110, aimErrorDeg: 0.75, flickError: 0.08, settleMs: 220, turnGain: 0.17, turnDegPerS: 520,
     headShare: 0.35, recoilControl: 0.82, patienceM: 0.3, triggerM: 0.25, burst: [14, 6, 3], pauseMs: [200, 400], clickMs: 215,
-    strafe: 0.8, counterStrafe: true, crouch: 0.25, hearing: 1, hearError: 0.11, memoryMs: 12_000, push: 0.55, sneak: 0.35, clever: true, commit: 0.65,
+    strafe: 0.8, counterStrafe: true, crouch: 0.25, hearing: 1, hearError: 0.11, memoryMs: 12_000, push: 0.55, sneak: 0.35, clever: true, commit: 0.65, throws: 0.6, throwErrorDeg: 2,
   },
   expert: {
     name: 'Expert bot', reactionMs: 200, trackMs: 70, aimErrorDeg: 0.42, flickError: 0.05, settleMs: 140, turnGain: 0.25, turnDegPerS: 760,
     headShare: 0.65, recoilControl: 0.94, patienceM: 0.24, triggerM: 0.2, burst: [18, 7, 3], pauseMs: [130, 280], clickMs: 175,
-    strafe: 0.95, counterStrafe: true, crouch: 0.3, hearing: 1, hearError: 0.06, memoryMs: 16_000, push: 0.5, sneak: 0.5, clever: true, commit: 0.75,
+    strafe: 0.95, counterStrafe: true, crouch: 0.3, hearing: 1, hearError: 0.06, memoryMs: 16_000, push: 0.5, sneak: 0.5, clever: true, commit: 0.75, throws: 0.8, throwErrorDeg: 1,
   },
 };
 
@@ -426,6 +501,14 @@ export const BOT_BODY = {
   holdMs: [1200, 3800],
   /** Shots from further away than this are somebody else's fight. */
   shotRangeM: 28,
+  /** Throwing: from this far to that far away, how long it remembers a place well enough, and how long it thinks between two ideas. */
+  throwM: [8, 25],
+  throwMemoryMs: 3500,
+  throwThinkMs: [500, 1100],
+  /** It runs from a grenade that will go off this close. */
+  fleeM: 6.5,
+  /** Being blinded, it sees again after this share of the time. */
+  blindShare: 0.8,
 } as const;
 
 export const SOUND = {
@@ -433,10 +516,12 @@ export const SOUND = {
   strideM: 1.75,
   /** Below this share of run speed feet make no sound. Walking is 0.42, crouching 0.34. */
   loudShare: 0.62,
+  /** Above this share they are the feet of somebody who sprints, and heard from further away. */
+  sprintShare: 1.1,
   /** Falling slower than this is silent, in m/s. */
   landSpeed: 3,
   /** Furthest away each noise can be heard. Shots are heard everywhere. */
-  range: { step: 24, jump: 14, land: 26, reload: 16, deploy: 10, slice: 12, bomb: 22, beep: 45 },
+  range: { step: 24, sprint: 32, jump: 14, land: 26, reload: 16, deploy: 10, slice: 12, bomb: 22, beep: 45, clink: 18 },
   /** Share of the range that is left behind a wall. */
   wallRangeShare: 0.75,
   /** Height of a player's noises above the feet, and how far beside them we listen for a gap in a wall. */
@@ -457,9 +542,9 @@ export const SOUND = {
   roomSeconds: 0.9,
   /** Volume of each kind, 0 to 1, for the player's own sounds and for the opponent's. */
   level: {
-    own: { crack: 0.5, body: 0.72, mech: 0.28, tail: 0.2, step: 0.2, jump: 0.14, land: 0.26, reload: 0.22, deploy: 0.2, bomb: 0.3, shell: 0.1, slice: 0.4 },
-    other: { crack: 0.9, body: 1, tail: 0.36, step: 0.95, jump: 0.5, land: 1, reload: 0.7, deploy: 0.55, bomb: 0.9, slice: 0.9 },
-    impact: 0.9, hit: 0.6, kill: 0.4, hurt: 0.5, signal: 0.22, beep: 0.5, blast: 1.3,
+    own: { crack: 0.5, body: 0.72, mech: 0.28, tail: 0.2, step: 0.2, sprint: 0.27, jump: 0.14, land: 0.26, reload: 0.22, deploy: 0.2, bomb: 0.3, shell: 0.1, slice: 0.4 },
+    other: { crack: 0.9, body: 1, tail: 0.36, step: 0.95, sprint: 1.2, jump: 0.5, land: 1, reload: 0.7, deploy: 0.55, bomb: 0.9, slice: 0.9 },
+    impact: 0.9, hit: 0.6, kill: 0.4, hurt: 0.5, signal: 0.22, beep: 0.5, blast: 1.3, grenade: 1.15, flash: 1, clink: 0.55, ring: 0.05,
   },
   /** Share of each sound that also goes into the room echo. */
   send: { own: 0.16, shot: 0.32, noise: 0.1 },
@@ -513,9 +598,14 @@ export const TOUCH = {
   stickPx: 58,
   stickDead: 0.16,
   stickWalk: 0.62,
+  /** Touching the stick again this soon after letting go, and pushing it forward, is a sprint. */
+  sprintTapMs: 350,
   /** A shorter touch of the aim button keeps the gun at the eye. A longer one lasts as long as the finger stays. */
   aimTapMs: 220,
 } as const;
+
+/** Pressing the forward key twice within this time is a sprint, for as long as it stays down. */
+export const DOUBLE_TAP_MS = 320;
 
 /** Graphics levels. Low has no corner shading and no moving shadows. */
 export const QUALITY = {
@@ -582,8 +672,8 @@ export const FX = {
   damageArrowMs: 900,
   viewmodelFov: 54,
   /** Aiming: the lens for our own hands, how far the sight is from the eye, and the share of bob and sway that is left. */
-  aimFov: [38, 44, 54, 30, 42],
-  aimDistanceM: [0.135, 0.48, 0.4, 0.1, 0.17],
+  aimFov: [38, 44, 54, 30, 42, 54, 54],
+  aimDistanceM: [0.135, 0.48, 0.4, 0.1, 0.17, 0.4, 0.4],
   aimSteady: 0.12,
   /** The picture follows the hands into and out of aiming with this delay. */
   aimEaseMs: 26,
@@ -592,6 +682,10 @@ export const FX = {
   /** Bodies are taken away this long after the fall, so that nobody hides behind them. */
   bodyMs: 1000,
   killLines: 5,
+  /** A grenade going off, how long the signs of it and of noises stay on the small map. */
+  grenadeMs: 420,
+  grenadeLight: 260,
+  signMs: { step: 1300, shot: 1800, burst: 1900 },
   /** The small map: metres from side to side, and its share of the height of the screen. */
   radarM: 38,
   /** Names over team-mates get smaller with distance, down to this size. */

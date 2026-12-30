@@ -81,7 +81,20 @@ The user asked for the last two: a sniper with few rounds and much damage, and a
 
 **Aiming (right click):** rifle 1.7x with a red dot sight, cone x0.6, speed x0.65. Pistol 1.3x without a sight, cone x0.7, speed x0.8. Sniper 3.6x through a scope that fills the picture. Machine gun 1.4x over iron sights. It takes 11 ticks. It lasts for as long as the button is held. Reloading, changing the weapon and dying end it. Recoil stays the same. The mouse slows down by the zoom. The red dot is drawn in the middle of the picture, because that is the line of the shot.
 
-A rifle headshot kills through a helmet out to 30 m. The rifle is useless while running, while the pistol is only mildly affected. That contrast is a large part of the CS feel.
+**Helmet** (the user's rule since the evening of 30 December): with armour and a helmet the first shot to the head from the rifle or the machine gun leaves somebody with full health at least 5 HP at any distance, and the second one kills. The rifle has its own `helmetRatio` of 0.68 for that. A helmet stops its share down to the last bit of armour. The sniper still kills with one shot. The pistol does the least damage of all guns to somebody with armour. The rifle is useless while running, while the pistol is only mildly affected. That contrast is a large part of the CS feel.
+
+### Grenades and sprint [start]
+
+| | Grenade | Flashbang |
+|---|---|---|
+| Price / carried at most | 300 / 1 | 200 / 2 |
+| Time from the throw | 1.7 s | 1.5 s |
+| Effect | 98 HP within 1 m, 0.57 of it through armour, bell-shaped down to nothing at 8.5 m. Walls stop it. Enemies and the thrower, not team-mates | White for up to 3.8 s within 7 m, 30% of that at 34 m. 14% for somebody who looks away. Friend and enemy |
+
+- **Throwing:** keys 4 and 5. The button pulls the pin (0.22 s), and letting it go throws: 15.5 m/s with the fire button, 7 m/s with the aim button, 9° above the crosshair, plus 80% of the own speed. Another weapon puts the pin back. A broken connection throws nothing.
+- **The flight** (`src/shared/grenade.ts`) is the same code in the browser and on the server, so the server says once where a throw began, and every screen works out the rest. Own team at once; an enemy when they see it or are within 11 m. Everybody hears the bang.
+- **Sprint:** the forward key twice within 0.32 s, or the stick of a phone pushed forward twice. 1.28 times the running speed for as long as it stays down. Firing, aiming, crouching, walking, planting and going back end it. Its steps carry 32 m instead of 24.
+- **Bots** buy both, throw them where they know or expect somebody, wait until they have gone off, run away from a grenade, turn away from a flashbang, and see nothing while they are blinded.
 
 **Original spray pattern:** shots 1 to 8 climb about 6° with under 0.5° sideways; 9 to 16 drift one way about 2.5°; 17 to 24 swing back about 4°; 25 to 30 return slightly. Write it by hand; do not trace a CS pattern.
 
@@ -146,15 +159,16 @@ Rules for a map, partly from [Mapcore](https://www.mapcore.org/forums/thread/193
 - Two teams of 1 to 5. **The sides change after 6 rounds.**
 - **The bomb lies on the floor** about 2.5 m in front of the attackers, out of reach of all of them. Whoever walks over it carries it, and the team reads who that is. Bots leave it for 6 s to a person who is close.
 - **First to 7 wins. At 6 to 6 it goes on until somebody has 8.** From round 13 on the sides change after every round. This rule is the user's; CS:GO and Valorant play longer.
-- Freeze 8 s (10 s before round 1 and after a change of sides), long enough to shop, then 75 to 100 s to plant (more for bigger teams), then a 40 s fuse. Result 5 s, with the table of players.
+- Freeze 8 s (10 s before round 1 and after a change of sides), long enough to shop, then 75 to 100 s to plant (more for bigger teams), then a 40 s fuse. Result 5 s, with the name of the team that has won. The table of players comes only with its key or button.
 - **Planting** takes 3.2 s with the use key held, standing still on the ground, in a zone. **The zone in which the attackers start is closed for that round** and painted red, but only for the attackers and spectators. The server does not send the defenders where the others start. **What this cannot hide:** on Harbour and Old Town every start of the defenders belongs to one start of the attackers, and Depot has only two sides, so somebody who knows the maps can work it out from their own start. The bots know it in the same way. **Defusing** takes 7 s within 1.5 m. Letting go starts it again from the beginning. When a player's connection stands still for more than 250 ms, the work waits and goes on afterwards.
 - The layout is drawn for every round. The second half repeats the first half's list, so both teams attack from the same places.
 - The attackers win when the bomb goes off or no defender is left. The defenders win when the bomb is defused, when time runs out, or when no attacker is left and no bomb ticks.
 - The bomb kills within 7 m and hurts up to 19 m; walls stop it. The carrier can drop it, and it falls when they die. Only attackers can pick it up.
-- 100 HP every round. **Rounds 1 and 7 start with a pistol, a knife and 800 $.** Whoever lives to the end of a round keeps gun, armour, helmet; magazines are full again. Whoever dies starts with a pistol.
+- 100 HP every round. **Rounds 1 and 7 start with a pistol, a knife and 800 $.** Whoever lives to the end of a round keeps gun, armour, helmet and grenades; magazines are full again. Whoever dies starts with a pistol.
 - **Money** (`MONEY` in `config.ts`): win 3250, or 3500 by the bomb; loss 1900, 2400, 2900, 3400 for every further loss in a row; kill 300 (sniper 100, knife 1500); alive at the end 300; plant or defuse 300; 800 for the attackers when it was planted and they lose. At most 16000. At 6 to 6 everybody has 10000 and no gear.
 - **Shop:** in the freeze, and for 15 s after it within 9 m of the start. A new gun leaves the old one on the floor.
 - **Guns on the floor:** dropped with a key, left behind by the fallen, taken by walking over them without a big gun, or swapped with the use key. Anybody can take them, also an enemy. What is left in the magazine stays in it. At most 16 lie around.
+- **Signs on the small map:** feet for steps, a gun for shots, the shape of the grenade while it flies, and a star where it went off. They stand where the browser was told a noise came from, so they show nothing that could not be heard, and fade after 1.3 to 1.9 s.
 - **Who sees what:** kills, deaths, assists and the place of every death for everybody; money only for the own team, not even for spectators.
 - No friendly fire. The dead watch their own team. Spectators can watch everybody.
 - After 3 rounds in a row in which no person touched anything, the match ends.

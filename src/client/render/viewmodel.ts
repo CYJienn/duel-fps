@@ -2,15 +2,15 @@ import * as THREE from 'three';
 import type { LightProbeGridWebGL } from 'three/addons/lighting/LightProbeGridWebGL.js';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
-import { FX, isGun, isPrimary, KNIFE, LIGHT, PISTOL, SNIPER, WEAPONS, type Slot } from '../../shared/config.ts';
+import { FX, isGun, isPrimary, isThrown, KNIFE, LIGHT, PISTOL, SNIPER, SOUND, WEAPONS, type Slot } from '../../shared/config.ts';
 import { clamp, lerp } from '../../shared/math.ts';
 import type { PlayerState } from '../../shared/player.ts';
-import { ACTION, ammoOf, deployTicks, reloadTicks } from '../../shared/weapons.ts';
+import { ACTION, ammoOf, deployTicks, isWoundUp, reloadTicks } from '../../shared/weapons.ts';
 import { makeGuns, type Gun, type GunFiles, type Guns } from './gun.ts';
 import { curlFingers, Limb, readBones, setWorldRotation } from './ik.ts';
 import { easeKeyLight, lampLight, newKeyLight } from './lighting.ts';
 import { FIST, handOnGun, THUMB } from './opponent.ts';
-import { boltPose, reloadPose, slicePose } from './reload.ts';
+import { boltPose, reloadPose, slicePose, throwPose } from './reload.ts';
 
 const RAD = Math.PI / 180;
 
@@ -21,6 +21,8 @@ const REST = [
   { at: [0.135, -0.130, -0.36], turn: [22, 30, -24] },
   { at: [0.108, -0.134, -0.285], turn: [0.6, 2.0, -1.5] },
   { at: [0.122, -0.138, -0.285], turn: [0.6, 2.4, -2.5] },
+  { at: [0.128, -0.128, -0.36], turn: [-6, -18, -14] },
+  { at: [0.128, -0.128, -0.36], turn: [-6, -18, -16] },
 ] as const;
 /** The knife during a slice, from right (-1) to left (1): the hand on a flat arc, the edge ahead, the tip up at the crosshair. */
 const sliceAt = (across: number): { at: readonly number[]; turn: readonly number[] } => ({
@@ -36,6 +38,8 @@ const SHOULDER = [
   { R: new THREE.Vector3(0.29, -0.31, 0.09), L: new THREE.Vector3(-0.20, -0.33, 0.07) },
   { R: new THREE.Vector3(0.29, -0.30, 0.06), L: new THREE.Vector3(-0.24, -0.42, 0.10) },
   LONG, LONG,
+  { R: new THREE.Vector3(0.29, -0.31, 0.07), L: new THREE.Vector3(-0.22, -0.34, 0.07) },
+  { R: new THREE.Vector3(0.29, -0.31, 0.07), L: new THREE.Vector3(-0.22, -0.34, 0.07) },
 ] as const;
 
 /**
@@ -61,6 +65,11 @@ export class ViewModel {
   private readonly lightAim = newKeyLight();
   private sinceShot = 1e9;
   private sinceSlice = 1e9;
+  /** Milliseconds since the pin was pulled, or -1, and since something was thrown. */
+  private sincePin = -1;
+  private sinceThrow = 1e9;
+  /** How far the gun is lowered by a sprint, 0 to 1. */
+  private rush = 0;
   private bobPhase = 0;
   private bob = 0;
   private sway = { x: 0, y: 0 };
@@ -141,6 +150,10 @@ export class ViewModel {
       this.sinceSlice = 0;
       return;
     }
+    if (isThrown(slot)) {
+      this.sinceThrow = 0;
+      return;
+    }
     this.sinceShot = 0;
     this.flash.rotation.z = Math.floor(Math.random() * 4) * 1.4 + Math.random();
     this.flash.scale.setScalar(0.8 + Math.random() * 0.5);
@@ -150,6 +163,8 @@ export class ViewModel {
   update(p: PlayerState, yaw: number, pitch: number, world: THREE.PerspectiveCamera, frameMs: number, calm: boolean, aimed = 0): void {
     this.sinceShot += frameMs;
     this.sinceSlice += frameMs;
+    this.sinceThrow += frameMs;
+    this.sincePin = isWoundUp(p) ? (this.sincePin < 0 ? 0 : this.sincePin + frameMs) : -1;
     this.scene.visible = this.guns !== null && p.hp > 0;
     if (!this.guns || !this.scene.visible) return;
     const seconds = frameMs / 1000;
@@ -178,6 +193,9 @@ export class ViewModel {
     this.bobPhase += frameMs * 0.0095 * (0.4 + speed);
     this.bob += (speed - this.bob) * Math.min(1, frameMs / 90);
     const bob = this.bob * FX.bobM * (calm ? 0.3 : 1) * steady;
+    // Nobody holds a gun up while sprinting. It comes back at once when it is needed.
+    const rushing = p.grounded && speed > SOUND.sprintShare && p.action !== ACTION.reload && !isWoundUp(p);
+    this.rush += ((rushing ? 1 : 0) - this.rush) * (1 - Math.exp(-frameMs / (this.sinceShot < 80 || p.triggerUsed ? 18 : 75)));
 
     // The gun lags slightly behind the mouse.
     const max = FX.swayDeg * RAD;
@@ -215,6 +233,26 @@ export class ViewModel {
       atRest[1]! - Math.abs(Math.cos(this.bobPhase)) * bob - (draw + this.away) * 0.30 - low * 0.12 + tilt * (long ? 0.030 : 0.035) + bump * 0.008,
       atRest[2]! + kick * FX.kickBackM * strength + draw * 0.05,
     );
+    if (isThrown(slot)) {
+      // Back over the shoulder, then forward and out of the picture.
+      const { back, ahead } = throwPose(this.sincePin, p.action === ACTION.follow ? this.sinceThrow : 1e9);
+      const gone = p.action === ACTION.follow ? clamp((this.sinceThrow - 90) / 150, 0, 1) : 0;
+      gun.root.visible = this.forced || p.action !== ACTION.follow;
+      holder.position.x += 0.06 * back - 0.12 * ahead;
+      holder.position.y += 0.085 * back + 0.06 * ahead - 0.4 * gone * gone;
+      holder.position.z += 0.13 * back - 0.16 * ahead;
+      turned[0]! += 34 * back - 48 * ahead;
+      turned[2]! += -10 * back;
+    }
+    if (this.rush > 0.001) {
+      const k = this.rush * (1 - up);
+      holder.position.x -= (long ? 0.05 : 0.02) * k;
+      holder.position.y -= (long ? 0.055 : 0.075) * k;
+      holder.position.z += 0.03 * k;
+      turned[0]! += (long ? -16 : -26) * k;
+      turned[1]! += (long ? 38 : 14) * k;
+      turned[2]! += (long ? 12 : 6) * k;
+    }
     if (up > 0) {
       // The sight comes to the middle of the picture. Bob and kick stay on top of it, but smaller.
       const eye = gun.point('eye');
@@ -244,7 +282,7 @@ export class ViewModel {
     this.eye.updateMatrixWorld(true);
     this.hands(p, gun, t);
 
-    const lit = t < FX.flashMs && slot !== KNIFE;
+    const lit = t < FX.flashMs && isGun(slot);
     const muzzle = gun.point('muzzle');
     this.flash.visible = lit || this.forced;
     this.flash.position.copy(muzzle);
@@ -302,6 +340,18 @@ export class ViewModel {
       curlFingers(this.bones, 'R', FIST, THUMB);
       // The other hand stays below the picture.
       arms.L.reach(this.handAt.set(-0.28, -0.62, 0.05).applyMatrix4(this.eye.matrixWorld), this.pole.set(-1, -1, 0.15).applyQuaternion(this.eye.quaternion));
+      return;
+    }
+    if (isThrown(slot)) {
+      const { pull, ahead } = throwPose(this.sincePin, p.action === ACTION.follow ? this.sinceThrow : 1e9);
+      const open = 1 - 0.75 * ahead;
+      curlFingers(this.bones, 'R', [0.72 * open, 0.86 * open, 0.92 * open, 0.98 * open], [0.12, 0.2, 0.42]);
+      // The other hand comes up only for the pin.
+      handOnGun(gun, 'grip-left', null, this.otherAt, this.otherTurn);
+      this.handAt.set(-0.28, -0.62, 0.05).applyMatrix4(this.eye.matrixWorld).lerp(this.otherAt, pull);
+      arms.L.reach(this.handAt, this.pole.set(-1, -1, 0.15).applyQuaternion(this.eye.quaternion));
+      if (pull > 0) setWorldRotation(arms.L.end, this.otherTurn);
+      curlFingers(this.bones, 'L', [0.9, 1.1, 1.2, 1.2], [0.1, 0.2, 0.4]);
       return;
     }
     // The trigger finger rests on the guard and pulls with each shot.

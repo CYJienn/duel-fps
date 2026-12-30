@@ -89,7 +89,7 @@ export const cloneMatch = (m: MatchState): MatchState => ({
 
 /** Before the start players may look around, aim, change weapon and reload, but not move or shoot. */
 export const buttonsIn = (phase: string, buttons: number, slot: Slot): number =>
-  phase === 'freeze' ? buttons & (BTN.slot1 | BTN.slot2 | BTN.slot3 | BTN.reload | BTN.drop | BTN.toss | BTN.use | (isGun(slot) ? BTN.aim : 0)) : buttons;
+  phase === 'freeze' ? buttons & (BTN.slot1 | BTN.slot2 | BTN.slot3 | BTN.slot4 | BTN.slot5 | BTN.reload | BTN.drop | BTN.toss | BTN.use | (isGun(slot) ? BTN.aim : 0)) : buttons;
 
 function freeze(m: MatchState, tick: number, liveTicks: number): void {
   Object.assign(m, { phase: 'freeze', phaseEndTick: tick + freezeTicks(m.round), liveTicks, result: null } satisfies Partial<MatchState>);

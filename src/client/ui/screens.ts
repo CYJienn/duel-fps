@@ -377,7 +377,7 @@ export function paused(name: string, secondsLeft: () => number, leave: () => voi
   return () => clearInterval(timer);
 }
 
-/** While the key is held, and for a moment after every round: how everybody is doing. */
+/** Only while the player asks for it: how everybody is doing. */
 export function table(game: Game | null): void {
   const box = byId<HTMLElement>('table');
   box.hidden = !game?.room?.round;

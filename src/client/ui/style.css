@@ -69,6 +69,8 @@ html, body { margin: 0; height: 100%; background: #101316; color: var(--ink); ov
 .arm.now kbd { background: var(--accent); border-color: var(--accent); color: #1b1405; text-shadow: none; }
 .arm.now .icon { filter: drop-shadow(0 0 5px #e8b04b); }
 .arm.none { opacity: 0.4; }
+.arm { position: relative; }
+.arm .count { position: absolute; right: 5px; bottom: 1px; font-size: 13px; line-height: 1; text-shadow: 0 0 3px #000, 0 1px 2px #000; }
 .icon { display: block; height: 18px; width: auto; }
 .icon.knife { height: 13px; }
 #side { position: absolute; right: calc(16px + env(safe-area-inset-right)); top: calc(14px + env(safe-area-inset-top)); display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
@@ -133,6 +135,10 @@ html, body { margin: 0; height: 100%; background: #101316; color: var(--ink); ov
 #scope::after { width: 1.5px; height: calc(2 * var(--r)); translate: -50% -50%; }
 #scope i { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: calc(2 * var(--r)); height: calc(2 * var(--r)); border-radius: 50%;
   background: linear-gradient(#000 0 0) 0 50% / 38% 5px no-repeat, linear-gradient(#000 0 0) 100% 50% / 38% 5px no-repeat, linear-gradient(#000 0 0) 50% 100% / 5px 38% no-repeat; }
+/* Blinded: white over the game, under the small map and the buttons. Dark for people who cannot bear bright flashes. */
+#hud[hidden] ~ #glare { display: none; }
+#glare { position: fixed; inset: 0; z-index: 1; pointer-events: none; background: #fbfdff; }
+#glare.calm { background: #20262a; }
 #kills { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .killed { display: flex; align-items: center; gap: 10px; padding: 5px 12px; background: #000000a6; border: 1px solid #ffffff1f; border-radius: 4px; font-size: 15px; font-weight: 600; animation: arrive 0.14s ease-out; transition: opacity 0.4s; }
 .killed.going { opacity: 0; }
@@ -145,6 +151,8 @@ html, body { margin: 0; height: 100%; background: #101316; color: var(--ink); ov
 #health b.low, #gun b.low { color: #ff7461; }
 #middle { position: absolute; left: 0; right: 0; top: 11%; text-align: center; text-shadow: 0 2px 8px #000; }
 #banner { font-size: 36px; font-weight: 600; line-height: 1.25; }
+/* The team that has won the round. */
+#banner[class] { color: var(--team, inherit); }
 /* Never as wide as the small map. Long lines break in the middle. */
 #detail { font-size: 18px; max-width: min(620px, 58vw); margin: 0 auto; text-wrap: balance; }
 #debug { position: absolute; left: 12px; top: 8px; margin: 0; padding: 8px 10px; background: #000a; font: 12px/1.45 ui-monospace, Consolas, monospace; }
@@ -291,11 +299,18 @@ button.small { padding: 5px 11px; font-size: 14px; white-space: nowrap; }
 .touch #gun { position: absolute; left: calc(50% + 6px); bottom: 56px; padding: 3px 10px; font-size: 13px; white-space: nowrap; }
 .touch #arms { display: flex; pointer-events: auto; }
 .touch .arm { grid-template-columns: 1fr; justify-items: center; min-width: 64px; min-height: 48px; padding: 6px 10px; }
-.touch .arm > :not(.icon) { display: none; }
+.touch .arm > :not(.icon, .count) { display: none; }
 .touch .arm .icon { justify-self: center; }
+/* With grenades there are up to five of them, between the two thumbs. */
+.touch #arms:has(.arm:nth-child(n + 4):not([hidden])) .arm { min-width: 50px; padding: 6px 6px; }
+.touch #arms:has(.arm:nth-child(n + 4):not([hidden])) .icon:not(.grenade, .flash) { height: 15px; }
+#touch button.scores.on { background: #e8b04b8c; }
+#touch .stick.fast { border-color: var(--accent); }
+#touch .stick.fast i { background: var(--accent); }
 .touch #banner { font-size: 24px; }
 .touch #detail { font-size: 14px; }
 .touch #middle { top: 21%; }
+.touch #note { top: 55%; font-size: 17px; }
 .touch #score { width: 46vw; font-size: 13px; }
 .touch #watch { bottom: calc(10px + env(safe-area-inset-bottom)); }
 /* The buttons for the player who is watched need the place of the weapons. */
@@ -308,12 +323,15 @@ button.small { padding: 5px 11px; font-size: 14px; white-space: nowrap; }
 .touch #table { padding: 8px 12px; }
 .touch .tables td { padding: 3px 4px; font-size: 13px; }
 .touch .tables th { padding: 0 4px 3px; font-size: 12px; }
-.touch #shop { padding: 8px 12px; width: min(620px, 80vw); z-index: 4; }
-.touch #shop .head { margin-bottom: 6px; }
+/* Two columns: seven things below each other are higher than a phone held sideways. */
+.touch #shop { padding: 8px 12px; width: min(760px, 96vw); max-height: calc(100dvh - 12px); z-index: 4; display: grid; grid-template-columns: 1fr 1fr; gap: 5px 8px; }
+.touch #shop[hidden] { display: none; }
+.touch #shop .head { grid-column: 1 / -1; margin-bottom: 0; }
+@media (max-width: 560px) { .touch #shop { grid-template-columns: 1fr; } }
 .touch #shop p { display: none; }
-.touch .good { grid-template-columns: 60px 1fr auto; min-height: 44px; margin-bottom: 4px; padding: 3px 12px; }
+.touch .good { grid-template-columns: 52px 1fr auto; gap: 10px; min-height: 48px; margin-bottom: 0; padding: 3px 10px; }
 .touch .good small { font-size: 12px; }
-/* The table takes the place of the long words at the end of a round. */
+/* Beside the table there is little room for long words. */
 .touch #hud.results #middle { top: calc(40px + env(safe-area-inset-top)); }
 .touch #hud.results #banner { font-size: 17px; line-height: 1.2; }
 .touch #hud.results #detail { font-size: 12px; }

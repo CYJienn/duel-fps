@@ -1,25 +1,26 @@
 import { blastAt, newBomb, onFloor, taskFor, taskTicks, FUSE_TICKS, type Bomb, type Stage, type Task } from '../shared/bomb.ts';
 import { blocked, trace } from '../shared/collision.ts';
 import {
-  BOMB, COMBAT, FLOOR, MATCH, MONEY, NET, SEATS, SHOP, SIGHT, SOUND, TEAM, teamOf, TICK_MS, TICK_RATE, WEAPONS,
+  BOMB, COMBAT, FLASHBANG, FLOOR, GRENADE, MATCH, MONEY, NET, pouchOf, SEATS, SHOP, SIGHT, SOUND, TEAM, teamOf, THROW, TICK_MS, TICK_RATE, WEAPONS,
   type Mode, type Primary, type Slot, type Team, type TeamSize,
 } from '../shared/config.ts';
-import { damageFor } from '../shared/damage.ts';
+import { blastFor, damageFor, type Damage } from '../shared/damage.ts';
+import { blindMs, reached, startOf, stepFlight, type Flight } from '../shared/grenade.ts';
 import type { Part } from '../shared/hitboxes.ts';
 import { zoneAt, type GameMap, type Layout, type Spawn, type Vec3 } from '../shared/map.ts';
 import {
   attackersIn, buttonsIn, cloneMatch, isExtraStart, isPistolRound, newMatch, resumeMatch, stepMatch, type MatchChange, type MatchState,
 } from '../shared/match.ts';
-import { clamp, packYaw, unpackYaw } from '../shared/math.ts';
-import { BTN, eyeHeight } from '../shared/movement.ts';
+import { clamp, packYaw, unpackPitch, unpackYaw } from '../shared/math.ts';
+import { bodyHeight, BTN, eyeHeight } from '../shared/movement.ts';
 import { navOf } from '../shared/nav.ts';
 import { clonePlayer, freshPlayer, kitOf, NOTHING, stepPlayer, type Kit, type PlayerState } from '../shared/player.ts';
 import type { BodyState, Command, GameEvent, Item, Mark, Snapshot } from '../shared/protocol.ts';
 import { shotRandom } from '../shared/rng.ts';
-import { gunOf, lossMoney, priceFor, purse, rewardFor, type Good } from '../shared/shop.ts';
+import { gunOf, lossMoney, priceFor, purse, rewardFor, thrownOf, type Good } from '../shared/shop.ts';
 import { NoiseMaker } from '../shared/sounds.ts';
 import { strikeFirst } from '../shared/strike.ts';
-import { giveGun, loseGun, type Shot } from '../shared/weapons.ts';
+import { giveGun, isThrow, isWoundUp, loseGun, type Shot, type Throw } from '../shared/weapons.ts';
 import { canHear } from './audibility.ts';
 import type { Bot } from './bot/bot.ts';
 import { InputQueue } from './inputQueue.ts';
@@ -67,6 +68,15 @@ export interface FloorGun extends Item {
   spare: number;
   /** Who dropped it. */
   by: number;
+}
+
+/** A grenade in the air or on the floor, until it goes off. */
+export interface Grenade extends Flight {
+  id: number;
+  /** Who threw it. */
+  seat: number;
+  /** Who has been told about it. */
+  told: Set<number>;
 }
 
 /** Somebody in a seat for spectators. */
@@ -168,6 +178,8 @@ export class Simulation {
   /** Guns on the floor. */
   items: FloorGun[] = [];
   private nextItem = 1;
+  grenades: Grenade[] = [];
+  private nextGrenade = 0;
   /** Where somebody has fallen in this round. */
   fallen: { seat: number; x: number; z: number }[] = [];
   private streaks: [number, number];
@@ -307,8 +319,9 @@ export class Simulation {
       for (const c of commands) this.apply(seat, c);
       if (commands.length === 0 && p.queue.starvedTicks > NET.starvedTicksBeforeIdle) {
         // A short break in the connection must not cost seven seconds of defusing: the work waits.
+        // Neither may it throw a grenade whose pin is out.
         const { use } = p.state;
-        stepPlayer(this.map, p.state, use > 0 ? BTN.crouch : 0, p.yaw, p.pitch, this.seed, seat);
+        stepPlayer(this.map, p.state, use > 0 ? BTN.crouch : isWoundUp(p.state) ? BTN.fire : 0, p.yaw, p.pitch, this.seed, seat);
         if (p.state.hp > 0) p.state.use = use;
         this.listen(seat);
       }
@@ -321,6 +334,7 @@ export class Simulation {
       const p = this.players[s]!;
       p.history.push(this.tick, p.state, p.yaw, p.pitch);
     }
+    this.stepGrenades();
     if (this.match.phase === 'live' && this.classic) this.stepBomb();
     this.finished = [];
     this.pickUpGuns();
@@ -350,6 +364,7 @@ export class Simulation {
       Object.assign(p, this.atSpawn(seat, kit, p.state.shotNumber), { hurtBy: [], noBombUntil: 0, noGunUntil: 0, money, home: { x, z } });
     }
     this.items = [];
+    this.grenades = [];
     this.fallen = [];
     this.planted = false;
     this.shopUntil = this.match.phaseEndTick + SHOP_TICKS;
@@ -393,7 +408,9 @@ export class Simulation {
     if (price === null || price > p.money) return false;
     p.money -= price;
     const gun = gunOf(good);
-    if (gun !== null) {
+    const thrown = thrownOf(good);
+    if (thrown !== null) state.pouch[pouchOf(thrown)]++;
+    else if (gun !== null) {
       // The old one stays here, for a team-mate.
       this.layGun(seat, 0);
       giveGun(state, gun);
@@ -471,7 +488,8 @@ export class Simulation {
     const buttons = buttonsIn(this.match.phase, c.buttons, p.state.slot);
     const task = taskFor(this.stage(), p.state, seat);
     const shot = stepPlayer(this.map, p.state, buttons, c.yaw, c.pitch, this.seed, seat, task);
-    if (shot) this.resolve(seat, shot, c.viewTime / 256);
+    if (shot && isThrow(shot)) this.launch(seat, shot);
+    else if (shot) this.resolve(seat, shot, c.viewTime / 256);
     if (task !== 'none' && p.state.use >= taskTicks(task)) this.finished.push({ seat, task });
     const pressed = buttons & ~p.buttons;
     p.buttons = buttons;
@@ -541,6 +559,74 @@ export class Simulation {
     }
   }
 
+  // ---- Grenades
+
+  private launch(seat: number, { slot, origin, dir, vel }: Throw): void {
+    const g: Grenade = { ...startOf(this.map, slot, origin, dir, vel), id: this.nextGrenade, seat, told: new Set() };
+    this.nextGrenade = (this.nextGrenade + 1) & 0xff;
+    this.grenades.push(g);
+    this.tellOf(g);
+  }
+
+  /** Whoever may know about a grenade is told where it is and how it flies. The rest they work out themselves. */
+  private tellOf(g: Grenade): void {
+    const at: Vec3 = [g.x, g.y, g.z];
+    for (const to of this.listeners()) {
+      if (g.told.has(to)) continue;
+      const eyes = this.players[this.eyes[to]!]?.state;
+      const mate = to >= TEAM.players || teamOf(to) === teamOf(g.seat) || !eyes;
+      if (!mate) {
+        const eye: Vec3 = [eyes.x, eyes.y + eyeHeight(eyes.crouch), eyes.z];
+        if (Math.hypot(eye[0] - at[0], eye[1] - at[1], eye[2] - at[2]) > THROW.hearM && blocked(this.map.solids, eye, at)) continue;
+      }
+      g.told.add(to);
+      this.eventsOf(to)!.push({ t: 'thrown', id: g.id, seat: g.seat, slot: g.slot, left: g.left, at, vel: [g.vx, g.vy, g.vz] });
+    }
+  }
+
+  private stepGrenades(): void {
+    if (this.grenades.length === 0) return;
+    for (const g of this.grenades) {
+      stepFlight(this.map, g);
+      if (g.left > 0 && (this.tick + g.id) % 2 === 0) this.tellOf(g);
+    }
+    const now = this.grenades.filter((g) => g.left <= 0);
+    if (now.length === 0) return;
+    this.grenades = this.grenades.filter((g) => g.left > 0);
+    for (const g of now) {
+      for (const to of this.listeners()) this.eventsOf(to)!.push({ t: 'burst', id: g.id, seat: g.seat, slot: g.slot, x: g.x, y: g.y, z: g.z });
+      // Once the round is decided nobody can be hurt any more.
+      if (this.match.phase !== 'live') continue;
+      if (g.slot === FLASHBANG) this.dazzle(g);
+      else this.blast(g);
+    }
+  }
+
+  /** Blinds everybody who has it in view, friend or enemy. */
+  private dazzle(g: Grenade): void {
+    for (const s of this.seats) {
+      const { state, yaw, pitch } = this.players[s]!;
+      if (state.hp <= 0) continue;
+      const ms = blindMs(this.map.solids, [state.x, state.y + eyeHeight(state.crouch), state.z], unpackYaw(yaw), unpackPitch(pitch), [g.x, g.y, g.z]);
+      if (ms > 150) this.through(s, { t: 'blinded', ms });
+    }
+  }
+
+  /** Hurts enemies, and whoever threw it. Team-mates are safe, as with bullets. */
+  private blast(g: Grenade): void {
+    const from: Vec3 = [g.x, g.y + 0.05, g.z];
+    for (const s of this.seats) {
+      const { state } = this.players[s]!;
+      if (state.hp <= 0 || (s !== g.seat && teamOf(s) === teamOf(g.seat))) continue;
+      const height = bodyHeight(state.crouch);
+      const nearest = clamp(from[1], state.y, state.y + height);
+      const far = Math.hypot(state.x - from[0], nearest - from[1], state.z - from[2]);
+      const d = blastFor(far, state.armour);
+      if (d.hp <= 0 || !reached(this.map.solids, from, [state.x, state.y, state.z], height)) continue;
+      this.hurt(s, g.seat, GRENADE, 'chest', d, from, true);
+    }
+  }
+
   // ---- Sounds, shots and damage
 
   /** Passes on what this player's last step sounded like, to everybody who is close enough. */
@@ -585,7 +671,15 @@ export class Simulation {
     const target = this.players[victim]!;
     const { state } = target;
     if (state.hp <= 0 || by === null) return;
-    const d = damageFor(slot, part, distance, state.armour, state.helmet);
+    const me = this.players[by]!.state;
+    this.hurt(victim, by, slot, part, damageFor(slot, part, distance, state.armour, state.helmet), [me.x, me.y, me.z], false);
+  }
+
+  /** from: where it came from. blast: a grenade, not a bullet. */
+  private hurt(victim: number, by: number, slot: Slot, part: Part, d: Damage, from: Vec3, blast: boolean): void {
+    const target = this.players[victim]!;
+    const { state } = target;
+    const own = victim === by;
     const damage = Math.min(state.hp, d.hp);
     state.hp -= damage;
     state.armour = Math.max(0, state.armour - d.armour);
@@ -593,12 +687,13 @@ export class Simulation {
     const kick = ((d.armoured ? COMBAT.flinch.armoured : COMBAT.flinch.bare) * Math.PI) / 180;
     state.flinchUp = Math.round(kick * 1e5);
     state.flinchRight = Math.round(kick * 1e5 * (this.tick % 2 ? 0.35 : -0.35));
-    target.hurtBy[by] = (target.hurtBy[by] ?? 0) + damage;
     const kill = state.hp <= 0;
-    const me = this.players[by]!.state;
-    this.through(by, { t: 'hit', part, damage, armoured: d.armoured, kill });
-    this.through(victim, { t: 'damaged', part, damage, fromYaw: packYaw(Math.atan2(state.x - me.x, state.z - me.z)) });
-    if (kill) this.fell(victim, by, slot, part === 'head');
+    if (!own) {
+      target.hurtBy[by] = (target.hurtBy[by] ?? 0) + damage;
+      this.through(by, { t: 'hit', part, damage, armoured: d.armoured, kill, blast });
+    }
+    this.through(victim, { t: 'damaged', part, damage, fromYaw: packYaw(Math.atan2(state.x - from[0], state.z - from[2])) });
+    if (kill) this.fell(victim, own ? null : by, slot, part === 'head');
   }
 
   private fell(victim: number, by: number | null, weapon: Slot | 'bomb', headshot: boolean): void {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Simulation } from '../../src/server/simulation.ts';
-import { ARMOUR, BOMB, COMBAT, FLOOR, HEAVY, KNIFE, MATCH, MONEY, RIFLE, SHOP, SNIPER, TICK_RATE, WEAPONS, type Mode, type TeamSize } from '../../src/shared/config.ts';
+import { ARMOUR, BOMB, COMBAT, FLASHBANG, FLOOR, GRENADE, HEAVY, KNIFE, MATCH, MONEY, RIFLE, SHOP, SNIPER, THROW, TICK_RATE, WEAPONS, type Mode, type TeamSize } from '../../src/shared/config.ts';
 import { HOME, MAP_IDS, MAPS, type GameMap } from '../../src/shared/map.ts';
 import { packYaw } from '../../src/shared/math.ts';
 import { BTN } from '../../src/shared/movement.ts';
@@ -94,11 +94,11 @@ describe('money', () => {
 
 describe('the shop', () => {
   it('has a price for everything that is not owned yet', () => {
-    expect(GOODS.map((g) => priceFor(g, NOTHING))).toEqual([WEAPONS[RIFLE].price, WEAPONS[SNIPER].price, WEAPONS[HEAVY].price, ARMOUR.vest, ARMOUR.full]);
-    expect(GOODS.map((g) => priceFor(g, FULL_KIT))).toEqual([null, WEAPONS[SNIPER].price, WEAPONS[HEAVY].price, null, null]);
+    expect(GOODS.map((g) => priceFor(g, NOTHING))).toEqual([WEAPONS[RIFLE].price, WEAPONS[SNIPER].price, WEAPONS[HEAVY].price, ARMOUR.vest, ARMOUR.full, WEAPONS[GRENADE].price, WEAPONS[FLASHBANG].price]);
+    expect(GOODS.map((g) => priceFor(g, { ...FULL_KIT, pouch: [...THROW.most] }))).toEqual([null, WEAPONS[SNIPER].price, WEAPONS[HEAVY].price, null, null, null, null]);
     // Only the part that is missing is paid for.
-    expect(priceFor('full', { primary: null, armour: COMBAT.armour, helmet: false })).toBe(ARMOUR.helmet);
-    expect(priceFor('full', { primary: null, armour: 40, helmet: true })).toBe(ARMOUR.vest);
+    expect(priceFor('full', { ...NOTHING, armour: COMBAT.armour })).toBe(ARMOUR.helmet);
+    expect(priceFor('full', { ...NOTHING, armour: 40, helmet: true })).toBe(ARMOUR.vest);
     // Nobody can buy a big gun in a pistol round, but everybody a vest.
     expect(Math.min(...([RIFLE, SNIPER, HEAVY] as const).map((g) => WEAPONS[g].price))).toBeGreaterThan(MONEY.start);
     expect(ARMOUR.vest).toBeLessThanOrEqual(MONEY.start);
@@ -166,7 +166,9 @@ describe('the shop', () => {
   });
 
   it('gives bots sensible wishes', () => {
-    expect(wishes(800, 0.5)).toEqual(['rifle', 'full', 'vest']);
+    expect(wishes(800, 0.45)).toEqual(['rifle', 'full', 'vest']);
+    // Something to throw comes last, and not for everybody.
+    expect(wishes(800, 0.61)).toEqual(['rifle', 'full', 'vest', 'grenade', 'flash']);
     expect(wishes(9000, 0.05)[0]).toBe('sniper');
     expect(wishes(9000, 0.95)[0]).toBe('heavy');
   });

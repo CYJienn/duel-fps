@@ -9,6 +9,7 @@ import { loadAssets, loadMap, type Assets } from './assets.ts';
 import { BombModel } from './bomb.ts';
 import { Effects, flashTexture } from './effects.ts';
 import { FloorGuns } from './items.ts';
+import { FlyingNades } from './nade.ts';
 import { breathe, patchShaders, shareProbes, sunOf } from './lighting.ts';
 import { OpponentModel } from './opponent.ts';
 import { createPost } from './post.ts';
@@ -32,6 +33,7 @@ export class Renderer {
   readonly world = new World();
   readonly bomb = new BombModel();
   readonly floor = new FloorGuns();
+  readonly nades = new FlyingNades();
   readonly effects: Effects;
   readonly viewmodel: ViewModel;
   /** Name of the graphics chip the browser is really using. */
@@ -66,7 +68,7 @@ export class Renderer {
     const flash = flashTexture();
     this.effects = new Effects(flash);
     this.viewmodel = new ViewModel(flash);
-    this.world.scene.add(this.bomb.root, this.floor.root, this.effects.group);
+    this.world.scene.add(this.bomb.root, this.floor.root, this.nades.root, this.effects.group);
     addEventListener('resize', () => this.fit());
     this.fit();
   }
@@ -117,6 +119,7 @@ export class Renderer {
         this.viewmodel.show(on);
         this.bomb.root.visible = on;
         this.floor.warm(on);
+        this.nades.warm(on);
       });
       this.map = id;
     }

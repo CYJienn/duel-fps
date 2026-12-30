@@ -5,6 +5,8 @@ const DRAWINGS = {
   knife: [54, 14, '<rect x="1" y="4.4" width="17.4" height="6.4" rx="2.2"/><rect x="18.8" y="1.8" width="2.4" height="11" rx="1.1"/><path fill-rule="evenodd" d="M21.8 4.2H41L53 7.8C48.6 10.4 44.4 11 40 11H21.8ZM24.6 5.7V6.7H39.4V5.7Z"/>'],
   sniper: [70, 20, '<path d="M1 9.4 13.4 7.8V12.6L10 13 2.4 16.8Z"/><path d="M13.8 7.2H36V12H13.8Z"/><path d="M15.6 12H20L18.4 18.6H14.2Z"/><path d="M27 12H31.6V15.8H27Z"/><path d="M36.4 8.2H48V11.4H36.4Z"/><path d="M48 8.900H67.4V10.4H48Z"/><path d="M66 8.1H69.4V11.2H66Z"/><path d="M18 1.6H22.6L24.4 2.6H32.4L34.6 1.2H38.4V6H34.6L32.4 4.900H24.4L22.6 5.900H18Z"/><path d="M25.4 4.900H27V7.2H25.4ZM30.4 4.900H32V7.2H30.4Z"/>'],
   heavy: [70, 24, '<path d="M1 7.8 12.8 6.4V12.6L10 13 2 16.2Z"/><path d="M13.2 5.2H39V12.2H13.2Z"/><path d="M15.6 12.2H20.2L18.4 19H14.2Z"/><path d="M23.6 12.8H36.4V22H23.6Z"/><path d="M39.4 6.2H51V10.6H39.4Z"/><path d="M51 7.4H68V9H51Z"/><path d="M65.400 6.600H69.4V9.800H65.400Z"/><path d="M24 2H34V3.4H24Z"/><path d="M24 2H25.6V5.2H24ZM32.4 2H34V5.2H32.4Z"/><path d="M50 10.6 45.6 19.4M52 10.6 56.4 19.4" stroke="currentColor" stroke-width="1.6"/>'],
+  grenade: [18, 22, '<path d="M6.200 1H12.400L16.2 8.200 14.6 9 12 4.400H10.600V6.6H6.200Z"/><path d="M8.400 7.400a7 7 0 1 0 .01 0Z"/><path d="M1.400 14.4H15.400" stroke="#0009" stroke-width="1.2"/>'],
+  flash: [16, 24, '<path d="M6 1H11.200L14.8 9 13.2 9.700 10.4 4.200H9.600V6H6Z"/><path d="M3.600 6.6H11.600V9H3.600ZM3.600 20.6H11.600V23H3.600ZM4.400 9.600H10.800V20H4.400Z"/><path d="M6 12.4H7M8.200 12.4H9.200M6 16.800H7M8.200 16.800H9.200" stroke="#0009" stroke-width="1.6"/>'],
   bomb: [30, 20, '<path d="M2 7H28V19H2Z"/><path d="M8.5 7V19M15 7V19M21.5 7V19" stroke="#000a" stroke-width="1.2"/><path d="M9 2H21V6H9Z"/><circle cx="18.4" cy="4" r="1.1" fill="#ff5a47"/>'],
   vest: [22, 22, '<path d="M5 1H8.4C8.8 3.4 13.2 3.4 13.6 1H17V7.4C17 8.8 18 9.6 19.4 9.900V21H2.6V9.900C4 9.6 5 8.8 5 7.4Z"/><path d="M6 13H16M6 17H16" stroke="#0009" stroke-width="1.4"/>'],
   helmet: [24, 20, '<path d="M2 14.5C1.6 6 6 1.4 12.2 1.4S22.6 6 22.2 13.4L20.4 14.600H16.4L15 17.4H11.6L10.8 14.600Z"/><path d="M4.4 15.600 6.600 18.8H10" fill="none" stroke="currentColor" stroke-width="1.6"/>'],
@@ -24,7 +26,7 @@ const DRAWINGS = {
 } as const;
 export type Icon = keyof typeof DRAWINGS;
 /** By weapon. */
-export const WEAPON_ICONS = ['rifle', 'pistol', 'knife', 'sniper', 'heavy'] as const;
+export const WEAPON_ICONS = ['rifle', 'pistol', 'knife', 'sniper', 'heavy', 'grenade', 'flash'] as const;
 
 export function icon(name: Icon): SVGElement {
   const [w, h, inside] = DRAWINGS[name];

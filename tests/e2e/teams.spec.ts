@@ -179,6 +179,7 @@ test('a phone: every button is in reach, two thumbs move, turn and shoot', async
   const before = await inGame<number>(page, 'combat.counts.fired');
   await page.locator('#touch button.shop').tap();
   await expect(page.locator('#shop')).toBeVisible();
+  await expect(page.locator('#shop button')).toHaveCount(8);
   for (const row of await page.locator('#shop button').all()) await expect(row).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: 'test-results/phone-shop.png' });
   await page.locator('#buy-vest').tap();

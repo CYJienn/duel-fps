@@ -71,7 +71,7 @@ Click **Practice** on the first page. Four bots stand or run in front of you and
 | The last bullet hit the head | 50 more |
 | The bot was moving | 50 more |
 
-At the end you see your points, headshots and accuracy. Your best timed score for each kind of bot is kept in your browser. Guns, recoil, damage and speed are the same as in a match, except that you always have another magazine, and every gun in the shop (**B**) is free. Sensitivity and keys stay changed for every match.
+At the end you see your points, headshots and accuracy. Your best timed score for each kind of bot is kept in your browser. Guns, recoil, damage and speed are the same as in a match, except that you always have another magazine and new grenades, and every gun in the shop (**B**) is free. Sensitivity and keys stay changed for every match.
 
 ### On your own computer
 
@@ -103,10 +103,11 @@ These are the normal keys. You can change those marked with * in **Settings**, i
 |---|---|
 | W A S D * or arrow keys | Move |
 | Mouse | Look |
-| Left click * | Fire (hold for the rifle and the machine gun), or slice with the knife |
+| W twice, and hold it | Sprint: 28% faster, but heard from further away. Shooting, aiming and crouching end it |
+| Left click * | Fire (hold for the rifle and the machine gun), slice with the knife, or hold and let go to throw a grenade |
 | R * | Reload |
-| Right click * | Hold to aim. The gun goes down again when you let go. With the knife it slices |
-| 1 / 2 / 3 * | Big gun / pistol / knife. In the shop: buy the thing with this number |
+| Right click * | Hold to aim. The gun goes down again when you let go. With the knife it slices, and with a grenade it throws gently |
+| 1 / 2 / 3 / 4 / 5 * | Big gun / pistol / knife / grenade / flashbang. In the shop: buy the thing with this number |
 | B * | Open and close the shop |
 | Shift * | Hold to walk silently: slower than running, a little faster than crouching |
 | C * | Crouch |
@@ -115,13 +116,13 @@ These are the normal keys. You can change those marked with * in **Settings**, i
 | G * | Drop your gun |
 | X * | Drop the bomb for a team-mate |
 | M * | Large map, and small again |
-| Tab | Hold for the table of players |
+| Tab | Hold for the results: kills, deaths and assists of everybody |
 | A and D, or left and right arrow | While you watch: the player before, the next player |
 | Esc | Free the mouse, open the settings and change your place |
 | F3 | Ping, frame rate, network details and bullet cone |
 | F4 | Next graphics level |
 
-**On a phone:** the left thumb moves (push a little to walk silently), the right thumb turns. Fire, aim, jump, crouch and reload are buttons at the right. Hold the bomb button to plant or defuse. The buttons for the shop, for dropping your gun and for swapping guns appear when you can use them. Tap a weapon at the bottom to take it, and the small map to make it large. While you watch, two buttons beside the name change the player.
+**On a phone:** the left thumb moves (push a little to walk silently, **push forward twice to sprint**), the right thumb turns. Fire, aim, jump, crouch and reload are buttons at the right. Hold the bomb button to plant or defuse. The buttons for the shop, for dropping your gun and for swapping guns appear when you can use them. Tap a weapon or a grenade at the bottom to take it, and the small map to make it large. To throw, hold the fire button and let go; the aim button throws gently. The button with a person at the top left opens the results, and the next tap closes them. While you watch, two buttons beside the name change the player.
 
 ### Rules
 
@@ -143,8 +144,9 @@ These are the normal keys. You can change those marked with * in **Settings**, i
 
 - **The sides change after 6 rounds. The first to win 7 rounds wins. At 6 to 6 it goes on until a team has 8.**
 - **Rounds 1 and 7 are pistol rounds:** everybody starts again with a pistol, a knife and $800.
-- Health and ammunition are full again every round. Whoever survived keeps the gun, the armour and the helmet. Whoever died starts with a pistol.
-- Bullets do not hurt your own team, but the bomb hurts everybody.
+- Health and ammunition are full again every round. Whoever survived keeps the gun, the armour, the helmet and the grenades. Whoever died starts with a pistol.
+- Bullets and grenades do not hurt your own team, but your own grenade hurts you, a flashbang blinds everybody who looks at it, and the bomb hurts everybody.
+- After every round the name of the team that has won stands in the middle of the screen, in its colour.
 - Bodies disappear after one second. A cross on the small map of both teams shows where somebody fell, until the round ends.
 - When you die, you watch your team until the round ends.
 
@@ -168,6 +170,8 @@ The shop is open before the start and for 15 seconds after it, as long as you st
 | 3 Machine gun | $4,200 |
 | 4 Armour | $650 |
 | 5 Armour and helmet | $1,000, or $350 for the helmet alone |
+| 6 Grenade | $300. You can carry one |
+| 7 Flashbang | $200. You can carry two |
 
 Nobody can have more than $16,000. At 6 to 6 everybody starts again with $10,000.
 
@@ -191,13 +195,26 @@ While you aim, bullets spread less, you move slower, and the mouse slows down by
 
 Damage is multiplied by 4 for the head, 1.25 for the stomach and 0.75 for the legs. It falls with distance, and armour absorbs part of it.
 
+**With armour and a helmet you survive the first shot to the head** from the rifle and the machine gun, at any distance. The second one kills. The sniper still kills with one shot, and the pistol does the least damage.
+
+**Grenade:** goes off 1.7 seconds after the throw. It hurts enemies up to 8.5 m away, and most close to it: up to 98 without armour, about 55 with armour. Walls stop it.
+
+**Flashbang:** goes off after 1.5 seconds. Whoever looks at it from close by sees only white for a moment and needs almost 4 seconds to see well again. Turning away helps a lot. With **less shake and flash** in the settings the picture turns dark instead of white.
+
 ### On the screen
 
-- **Top right:** the small map with you, your team, the zones, and enemies that somebody in your team sees. Below it are the name of the place and your ping, then every kill for 5 seconds. Crosses mark who has fallen: team-mates in their colour, enemies in red.
+- **Top right:** the small map with you, your team, the zones, and enemies that somebody in your team sees. Below it are the name of the place and your ping, then every kill for 5 seconds. Crosses mark who has fallen: team-mates in their colour, enemies in red. Signs show what you hear and what flies:
+
+  | Sign | Meaning |
+  |---|---|
+  | Two feet | Steps of an enemy, close enough to be heard |
+  | A gun | An enemy has fired there |
+  | A round grenade or a tube | A grenade or a flashbang on its way: white from your team, red from the enemy, as soon as somebody could see or hear it |
+  | A star, orange or white | A grenade or a flashbang has gone off there |
 - **Top middle:** the score, the time, and who is still alive.
 - **Bottom left:** your money, health and armour.
 - **Bottom right:** your weapons with their keys. The one in your hand glows. Your ammunition is below.
-- **The table** (Tab, and by itself after every round) shows everybody's kills, deaths and assists. The gun and the money of a player are shown only to their own team.
+- **The results** (hold Tab, before the start or during the round) show everybody's kills, deaths and assists. The gun and the money of a player are shown only to their own team.
 - Team-mates have their name above them, also behind walls.
 
 ### Tips
@@ -206,8 +223,8 @@ Damage is multiplied by 4 for the head, 1.25 for the stomach and 0.75 for the le
 - **The rifle climbs in a fixed pattern.** Pull the mouse down while spraying, or fire short bursts.
 - **Aim for far shots.** Up close, shooting without aiming is quicker, and you move faster.
 - **The knife is the fastest way to run**, but you must get within 1.7 m.
-- A rifle shot to the head kills through a helmet up to about 30 m.
-- Running can be heard up to 24 m away. Walking and crouching are silent. Use headphones to hear the direction.
+- **Throw a flashbang round a corner before you go in,** and look away until it has gone off.
+- Running can be heard up to 24 m away, sprinting up to 32 m. Walking and crouching are silent. Use headphones to hear the direction.
 
 ### Settings
 

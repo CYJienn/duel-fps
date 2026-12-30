@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { beepGap, onFloor, taskTicks } from '../shared/bomb.ts';
-import { FX, HEAVY, KNIFE, RIFLE, SNIPER, TEAM, teamOf, TICK_RATE, VIEW, WEAPONS, type Slot } from '../shared/config.ts';
+import { FLASHBANG, FX, HEAVY, isThrown, KNIFE, RIFLE, SNIPER, TEAM, teamOf, TICK_RATE, VIEW, WEAPONS, type Slot } from '../shared/config.ts';
 import { middleOf } from '../shared/hitboxes.ts';
 import { DEFAULT_LOOK } from '../shared/look.ts';
 import { HOME, placeAt, type GameMap, type Vec3 } from '../shared/map.ts';
@@ -9,7 +9,7 @@ import type { PlayerState } from '../shared/player.ts';
 import type { GameEvent } from '../shared/protocol.ts';
 import { groundAt, NoiseMaker, surfaceOf } from '../shared/sounds.ts';
 import { strikeFirst } from '../shared/strike.ts';
-import { aimShare, recoilOffset, type Shot } from '../shared/weapons.ts';
+import { aimShare, isThrow, isWoundUp, recoilOffset, type Shot } from '../shared/weapons.ts';
 import type { AudioEngine } from './audio/engine.ts';
 import type { Eye, Game } from './game.ts';
 import type { Mouse } from './input/mouse.ts';
@@ -17,7 +17,7 @@ import type { BodyView } from './net/interpolation.ts';
 import { accuracy, type Practice, type PracticeFeedback } from './practice/practice.ts';
 import type { Dress, Renderer } from './render/renderer.ts';
 import type { Hud, Tag } from './ui/hud.ts';
-import { alone, Radar } from './ui/radar.ts';
+import { alone, Radar, type Sign } from './ui/radar.ts';
 import { clockText, minutes, type RoundView } from './ui/roundText.ts';
 
 const RAD = Math.PI / 180;
@@ -54,6 +54,7 @@ export class Combat implements PracticeFeedback {
   private aimedAt: BodyView | null = null;
   /** Through whose eyes the last picture was. */
   private lastCamera = 0;
+  private wasWound = false;
   private readonly renderer: Renderer;
   private readonly hud: Hud;
   private readonly audio: AudioEngine;
@@ -88,7 +89,7 @@ export class Combat implements PracticeFeedback {
     const { effects, viewmodel } = this.renderer;
     this.audio.ownShot(slot);
     viewmodel.fired(slot);
-    if (slot === KNIFE) return;
+    if (slot === KNIFE || isThrown(slot)) return;
     this.audio.shell();
     effects.light(0, viewmodel.muzzle);
     effects.puff(viewmodel.muzzle, 0xcfd3d6, 0.22, FX.smokeSeconds, 0.12, 0.35);
@@ -101,6 +102,11 @@ export class Combat implements PracticeFeedback {
   fired(shot: Shot): void {
     const { effects } = this.renderer;
     const { foes } = this;
+    if (isThrow(shot)) {
+      this.audio.ownShot(shot.slot);
+      this.renderer.viewmodel.fired(shot.slot);
+      return;
+    }
     this.counts.fired++;
     const { wall, reach, hit, who } = strikeFirst(this.map.solids, shot, foes);
     this.aimedAt = foes[who] ?? null;
@@ -116,6 +122,19 @@ export class Combat implements PracticeFeedback {
 
   stepped(me: PlayerState): void {
     for (const noise of this.noises.after(me)) this.audio.noise(noise, me.slot, groundAt(this.map.solids, me.x, me.y, me.z), null);
+    const wound = isWoundUp(me);
+    if (wound && !this.wasWound) this.audio.pin();
+    this.wasWound = wound;
+  }
+
+  bounced(at: Vec3, fast: number): void {
+    this.audio.clink(at, fast);
+  }
+
+  /** A sign on the small map for something an enemy did, or anybody when we only watch. */
+  private sign(kind: Sign['kind'], seat: number, x: number, z: number): void {
+    const { game } = this;
+    if (game && (game.isFoe(seat) || game.team === null)) this.radar.heard({ kind, seat, x, z });
   }
 
   event(e: GameEvent, hit?: BodyView): void {
@@ -133,6 +152,7 @@ export class Combat implements PracticeFeedback {
           break;
         }
         if (game?.isFoe(e.seat)) this.counts.enemyShots++;
+        if (e.slot !== KNIFE) this.sign('shot', e.seat, e.from[0], e.from[2]);
         const body = renderer.bodyOf(e.seat);
         const muzzle = body?.muzzle ?? new THREE.Vector3(...e.from);
         const from: Vec3 = [muzzle.x, muzzle.y, muzzle.z];
@@ -152,18 +172,44 @@ export class Combat implements PracticeFeedback {
         const slot = mine ? (this.me?.slot ?? 0) : (game?.views.get(e.seat)?.slot ?? 0);
         this.audio.noise(e.noise, slot, groundAt(this.map.solids, e.x, e.y, e.z), mine ? null : [e.x, e.y, e.z], e.seat);
         if (e.noise === 'reload') renderer.bodyOf(e.seat)?.reload();
+        if (!mine && (e.noise === 'step' || e.noise === 'sprint' || e.noise === 'jump' || e.noise === 'land')) this.sign('step', e.seat, e.x, e.z);
         break;
       }
+      case 'thrown': {
+        if (game?.eyes?.seat === e.seat) {
+          this.audio.ownShot(e.slot);
+          renderer.viewmodel.fired(e.slot);
+          break;
+        }
+        this.audio.otherShot(e.slot, e.at);
+        renderer.bodyOf(e.seat)?.fired(e.slot);
+        break;
+      }
+      case 'burst': {
+        const at: Vec3 = [e.x, e.y, e.z];
+        const flash = e.slot === FLASHBANG;
+        this.audio.bang(e.slot, at);
+        effects.bang(at, flash);
+        this.radar.heard({ kind: flash ? 'flash' : 'blast', seat: e.seat, x: e.x, z: e.z });
+        const far = Math.hypot(e.x - renderer.camera.position.x, e.y - renderer.camera.position.y, e.z - renderer.camera.position.z);
+        if (!flash && far < 14) this.shake = { pitch: 0, yaw: 0, roll: 1.6 * (1 - far / 14) * RAD, left: FX.shakeMs * 3.5 };
+        break;
+      }
+      case 'blinded':
+        this.hud.blind(e.ms, this.calm);
+        this.audio.ringing(e.ms);
+        break;
       case 'hit': {
         this.counts.hits++;
         if (e.kill) {
           this.counts.kills++;
           this.audio.kill();
         }
-        if (this.me?.slot === KNIFE) this.audio.sliced();
+        if (!e.blast && this.me?.slot === KNIFE) this.audio.sliced();
         else this.audio.hit(e.part === 'head' ? 'head' : e.armoured ? 'armour' : 'body');
         this.hud.hit(e.kill ? 'kill' : e.part === 'head' ? 'head' : 'body');
-        const at = hit ?? (this.aimedAt && game ? game.views.get(this.aimedAt.seat) : null) ?? this.aimedAt;
+        // Whom a blast has hit is somewhere else than where we aim.
+        const at = e.blast ? null : hit ?? (this.aimedAt && game ? game.views.get(this.aimedAt.seat) : null) ?? this.aimedAt;
         if (at) effects.puff([...middleOf(e.part, at)], 0x8c1f16, 0.3, 0.35, 0.6, 0);
         break;
       }
@@ -203,6 +249,8 @@ export class Combat implements PracticeFeedback {
     this.deadFor = 0;
     this.recoil = { up: 0, side: 0 };
     this.aimedAt = null;
+    this.hud.blind(0, this.calm);
+    this.radar.quiet();
     this.renderer.effects.clearDecals();
     this.audio.stopHandling('all');
   }
@@ -330,6 +378,7 @@ export class Combat implements PracticeFeedback {
       this.aimed = 0;
       this.zoom = 1;
       this.deadFor = 0;
+      this.hud.blind(0, this.calm);
     }
 
     // The camera follows part of the recoil: quickly up, slowly back.
@@ -379,12 +428,14 @@ export class Combat implements PracticeFeedback {
     if (p && !scoped) viewmodel.update(p, yaw, pitch, camera, frameMs, this.calm, this.aimed);
     else viewmodel.hide();
     renderer.floor.show(game?.floor.items ?? []);
+    const from = game ?? this.practice!;
+    renderer.nades.show(from.flights.list, from.alpha);
     effects.update(seconds);
     this.audio.solids = this.map.solids;
     this.audio.update([eye.x, eye.y, eye.z], yaw, pitch, views);
     // The dot in the sight of the rifle takes the place of the crosshair.
     this.hud.update(p, yaw, frameMs, showAim, p !== null && (p.slot === RIFLE || p.slot === SNIPER) && this.aimed > 0.5, camera.fov, scoped);
-    this.radar.update(game ?? alone(this.map, p), eye, yaw, seconds);
+    this.radar.update(game ?? alone(this.map, p, this.practice!.flights), eye, yaw, seconds);
     if (game) {
       this.showRound(game);
       this.hud.tags(this.tags(game));

@@ -1,7 +1,7 @@
 import { DEFAULT_LOOK, type Look } from '../shared/look.ts';
 import { FLOOR, NET, PROTOCOL_VERSION, ROOM, SEATS, TEAM, teamOf, TICK_MS, type Team } from '../shared/config.ts';
 import { taskFor, type Bomb, type Stage, type Task } from '../shared/bomb.ts';
-import { HOME, MAPS, MAPS_HASH, type GameMap, type Layout, type MapId } from '../shared/map.ts';
+import { HOME, MAPS, MAPS_HASH, type GameMap, type Layout, type MapId, type Vec3 } from '../shared/map.ts';
 import { attackersIn, buttonsIn } from '../shared/match.ts';
 import { packPitch, packYaw, percentile, unpackPitch, unpackYaw } from '../shared/math.ts';
 import { BTN, eyeHeight } from '../shared/movement.ts';
@@ -11,10 +11,12 @@ import {
 } from '../shared/protocol.ts';
 import type { PlayerState } from '../shared/player.ts';
 import type { Good } from '../shared/shop.ts';
-import type { Shot } from '../shared/weapons.ts';
+import { startOf } from '../shared/grenade.ts';
+import { isThrow, type Shot } from '../shared/weapons.ts';
 import type { Keyboard } from './input/keyboard.ts';
 import type { Mouse } from './input/mouse.ts';
 import { ServerClock } from './net/clock.ts';
+import { Flights } from './net/flights.ts';
 import { Bodies, type BodyView } from './net/interpolation.ts';
 import { Prediction } from './net/prediction.ts';
 import { openWebSocket, type Transport } from './net/transport.ts';
@@ -37,6 +39,8 @@ export interface GameFeedback {
   stepped(me: PlayerState): void;
   /** hit is the body that a hit belongs to, when it is known. */
   event(e: GameEvent, hit?: BodyView): void;
+  /** Something that was thrown has met a wall or the floor. */
+  bounced(at: Vec3, fast: number): void;
   /** We are back at a spawn, at the start of a round. */
   spawned(): void;
 }
@@ -72,6 +76,9 @@ export class Game {
   /** Who is alive, one bit for each seat. */
   aliveBits = 0;
   viewTick = 0;
+  readonly flights = new Flights();
+  /** Progress towards the next step, 0 to 1. */
+  alpha = 0;
   /** Guns on the floor, and where somebody has fallen in this round. */
   floor: Pick<FloorMessage, 'items' | 'fallen'> = { items: [], fallen: [] };
   /** Kills, deaths and assists of everybody, the money of our own team, and whether the shop is open for us. */
@@ -388,6 +395,7 @@ export class Game {
     this.views = new Map();
     this.outbox = [];
     this.delayed = [];
+    this.flights.clear();
     this.ownShots.clear();
     this.accumulator = 0;
     this.lastSnapshotAt = 0;
@@ -431,6 +439,7 @@ export class Game {
     this.facedLife = life;
     // Shots and noises from the last round that were not shown yet.
     this.delayed = [];
+    this.flights.clear();
     this.mouse.yaw = this.spawnYaw();
     this.mouse.pitch = 0;
     this.feedback.spawned();
@@ -444,8 +453,13 @@ export class Game {
   }
 
   private onEvent(e: GameEvent, tick: number): void {
-    if (e.t !== 'shot' && e.t !== 'noise') return this.feedback.event(e);
-    if (e.t === 'noise' || e.seat !== this.seat) {
+    if (e.t === 'thrown' && e.seat === this.seat) return this.flights.add(this.map, e, true);
+    if (e.t === 'burst') {
+      this.flights.burst(e.id, e.seat, e.slot);
+      this.delayed = this.delayed.filter((d) => d.e.t !== 'thrown' || d.e.id !== e.id);
+    }
+    if (e.t !== 'shot' && e.t !== 'noise' && e.t !== 'thrown') return this.feedback.event(e);
+    if (e.t !== 'shot' || e.seat !== this.seat) {
       this.delayed.push({ tick, e });
       return;
     }
@@ -485,17 +499,23 @@ export class Game {
       this.accumulator -= TICK_MS;
       this.step();
     }
-    while (this.delayed[0] && this.delayed[0].tick <= this.viewTick) this.feedback.event(this.delayed.shift()!.e);
+    this.alpha = this.accumulator / TICK_MS;
+    while (this.delayed[0] && this.delayed[0].tick <= this.viewTick) {
+      const { e } = this.delayed.shift()!;
+      if (e.t === 'thrown') this.flights.add(this.map, e, false);
+      this.feedback.event(e);
+    }
     const watched = this.eyes && views.get(this.eyes.seat);
     if (watched) {
       const { x, y, z, crouch, yaw, pitch } = watched;
       return { x, y: y + eyeHeight(crouch), z, turned: { yaw, pitch } };
     }
-    const eye = this.prediction.eye(this.accumulator / TICK_MS, frameMs / 1000);
+    const eye = this.prediction.eye(this.alpha, frameMs / 1000);
     return eye && { ...eye, turned: null };
   }
 
   private step(): void {
+    this.flights.step(this.map, (at, fast) => this.feedback.bounced(at, fast));
     // Read even when it is not used, or a click during the countdown would fire at the start.
     const buttons = this.keyboard.take();
     const pressed = buttons & ~this.lastButtons;
@@ -520,7 +540,8 @@ export class Game {
     };
     const shot = this.prediction.apply(command);
     if (shot) {
-      this.ownShots.set(shot.number, shot);
+      if (isThrow(shot)) this.flights.own(this.seat, startOf(this.map, shot.slot, shot.origin, shot.dir, shot.vel));
+      else this.ownShots.set(shot.number, shot);
       this.feedback.fired(shot);
     }
     if (this.prediction.state) this.feedback.stepped(this.prediction.state);

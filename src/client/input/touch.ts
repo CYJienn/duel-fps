@@ -32,6 +32,13 @@ export class Touch {
   private readonly shop: HTMLButtonElement;
   private readonly crouch: HTMLButtonElement;
   private readonly aim: HTMLButtonElement;
+  private readonly table: HTMLButtonElement;
+  private tableOn = false;
+  /** Something to throw is in the hand. Then the aim button throws it gently, and never stays down. */
+  private nade = false;
+  /** When the thumb last left the stick, and whether the next push forward is a sprint. */
+  private stickLeft = -1e9;
+  private twice = false;
   private readonly keyboard: Keyboard;
   private readonly mouse: Mouse;
   private readonly onChange: () => void;
@@ -52,16 +59,17 @@ export class Touch {
     // Not onclick: the touches in here are kept from the browser, so it never makes a click of them.
     menu.onpointerup = () => this.stop();
     const table = h('button', { cls: 'scores', ariaLabel: 'Table of players' }, icon('person'));
+    // One tap opens it and the next one closes it: a thumb that has to stay there cannot play.
     table.onpointerdown = (e) => {
       e.preventDefault();
-      keyboard.onTable(true);
+      keyboard.onTable(!this.tableOn);
     };
-    table.onpointerup = table.onpointercancel = () => keyboard.onTable(false);
+    this.table = table;
     this.root.append(this.stick, this.fire('fire'), this.fire('fire left'), this.aim, this.button('jump', 'jump', 'Jump', BTN.jump, true),
       this.crouch, this.button('reload', 'reload', 'Reload', BTN.reload, true), this.use, this.drop, this.toss, menu, table, this.shop);
     document.body.append(this.root);
     // The weapon list at the bottom of the screen: a tap takes that weapon.
-    const slots = [BTN.slot1, BTN.slot2, BTN.slot3];
+    const slots = [BTN.slot1, BTN.slot2, BTN.slot3, BTN.slot4, BTN.slot5];
     byId<HTMLElement>('arms').addEventListener('pointerdown', (e) => {
       const slot = [...byId<HTMLElement>('arms').children].findIndex((row) => row.contains(e.target as Node));
       if (slot >= 0) keyboard.tap(slots[slot]!);
@@ -96,7 +104,15 @@ export class Touch {
   }
 
   /** Most of these buttons are there only when they can do something. alive: stances end with a life. */
-  update({ use, drop, toss, shop, alive }: { use: 'bomb' | 'gun' | null; drop: boolean; toss: boolean; shop: boolean; alive: boolean }): void {
+  update({ use, drop, toss, shop, alive, nade, table }: { use: 'bomb' | 'gun' | null; drop: boolean; toss: boolean; shop: boolean; alive: boolean; nade: boolean; table: boolean }): void {
+    if (table !== this.tableOn) this.table.classList.toggle('on', (this.tableOn = table));
+    if (nade !== this.nade) {
+      this.nade = nade;
+      this.root.classList.toggle('nade', nade);
+      // Aiming with the gun must not pull a pin.
+      if (this.aim.classList.contains('on')) this.set(this.aim, BTN.aim, false);
+    }
+    this.stick.classList.toggle('fast', this.keyboard.sprinting);
     if (this.use.hidden === (use !== null)) {
       this.use.hidden = use === null;
       if (use === null) this.hold(BTN.use, false);
@@ -164,7 +180,7 @@ export class Touch {
       this.set(b, BTN.aim, true);
     });
     for (const t of ['pointerup', 'pointercancel'] as const) b.addEventListener(t, (e) => {
-      if (was || e.timeStamp - since > TOUCH.aimTapMs) this.set(b, BTN.aim, false);
+      if (was || this.nade || e.timeStamp - since > TOUCH.aimTapMs) this.set(b, BTN.aim, false);
     });
     return b;
   }
@@ -180,6 +196,7 @@ export class Touch {
     const kind = !button && free && x < innerWidth * 0.42 && y > innerHeight * 0.25 ? 'stick' : 'turn';
     this.fingers.set(e.pointerId, { kind, x, y });
     if (kind !== 'stick') return;
+    this.twice = e.timeStamp - this.stickLeft < TOUCH.sprintTapMs;
     this.stick.hidden = false;
     this.stick.style.transform = `translate(${x}px, ${y}px)`;
     this.push(0, 0);
@@ -200,6 +217,7 @@ export class Touch {
     this.fingers.delete(e.pointerId);
     if (f?.kind !== 'stick') return;
     this.stick.hidden = true;
+    this.stickLeft = e.timeStamp;
     this.push(0, 0);
   }
 
@@ -215,6 +233,11 @@ export class Touch {
       const way = Math.round((Math.atan2(dx, -dy) / Math.PI) * 4 + 8) % 8;
       bits = [forward, forward | right, right, back | right, back, back | left, left, forward | left][way]!;
       if (far < TOUCH.stickWalk) bits |= walk;
+      // The second push forward in a row is a sprint, for as long as the thumb stays.
+      else if (this.twice && bits & forward) {
+        this.keyboard.sprinting = true;
+        this.twice = false;
+      }
     }
     this.keyboard.extra = (this.keyboard.extra & ~(forward | back | left | right | walk)) | bits;
   }

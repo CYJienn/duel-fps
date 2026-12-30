@@ -1,3 +1,4 @@
+import { DOUBLE_TAP_MS } from '../../shared/config.ts';
 import { BTN } from '../../shared/movement.ts';
 import { buttonsByCode, loadKeys, saveKeys, type Keys } from './keys.ts';
 
@@ -7,6 +8,9 @@ const wheelCode = (e: WheelEvent): string => (e.deltaY < 0 ? 'WheelUp' : 'WheelD
 const ARROWS = [['ArrowUp', BTN.forward], ['ArrowDown', BTN.back], ['ArrowLeft', BTN.left], ['ArrowRight', BTN.right]] as const;
 const withArrows = (keys: Keys): Map<string, number> => new Map([...ARROWS, ...buttonsByCode(keys)]);
 
+/** A sprint ends with any of these. */
+const STOPS = BTN.back | BTN.walk | BTN.crouch | BTN.fire | BTN.aim | BTN.use;
+
 /** Keys and mouse buttons of the player. Which key does what comes from the settings. */
 export class Keyboard {
   keys: Keys = loadKeys();
@@ -14,6 +18,9 @@ export class Keyboard {
   private held = new Set<string>();
   /** Pressed since the last step. A click shorter than 1/60 s must still fire. */
   private tapped = 0;
+  /** The forward key was pressed twice and has stayed down since. */
+  sprinting = false;
+  private forwardAt = -1e9;
   /** Buttons that are held on a touch screen. */
   extra = 0;
   /** Set by the game: keys count only while the mouse is captured. */
@@ -64,7 +71,13 @@ export class Keyboard {
     if (!this.active || button === undefined || (this.shopping && /^(Mouse|Wheel)/.test(code))) return false;
     e.preventDefault();
     this.held.add(code);
-    if (!repeat) this.tapped |= button;
+    if (!repeat) {
+      this.tapped |= button;
+      if (button === BTN.forward) {
+        if (e.timeStamp - this.forwardAt < DOUBLE_TAP_MS) this.sprinting = true;
+        this.forwardAt = e.timeStamp;
+      }
+    }
     return true;
   }
 
@@ -79,6 +92,7 @@ export class Keyboard {
   clear(): void {
     this.held.clear();
     this.tapped = 0;
+    this.sprinting = false;
     this.onTable(false);
   }
 
@@ -98,6 +112,7 @@ export class Keyboard {
     let b = this.tapped | this.extra;
     this.tapped = 0;
     for (const code of this.held) b |= this.byCode.get(code) ?? 0;
-    return b;
+    if (!(b & BTN.forward) || b & STOPS) this.sprinting = false;
+    return this.sprinting ? b | BTN.sprint : b;
   }
 }

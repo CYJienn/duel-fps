@@ -1,16 +1,18 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
-import { HEAVY, KNIFE, PISTOL, RIFLE, SNIPER, type Slot } from '../../shared/config.ts';
+import { FLASHBANG, GRENADE, HEAVY, isThrown, KNIFE, PISTOL, RIFLE, SNIPER, type Slot } from '../../shared/config.ts';
+import { nadeMesh } from './nade.ts';
 import { between } from './reload.ts';
 import { sightGlass } from './sight.ts';
 
 export type Grip = 'grip-right' | 'grip-left' | 'grip-mag' | 'grip-bolt';
 /** eye: the middle of the sight, which comes in front of the eye when aiming. The muzzle of the knife is its tip. */
 export type Point = 'muzzle' | 'port' | 'eye' | Grip;
-const NAMES = ['rifle', 'pistol', 'knife', 'sniper', 'heavy'] as const;
+const NAMES = ['rifle', 'pistol', 'knife', 'sniper', 'heavy', 'grenade', 'flash'] as const;
 /** How far the bolt or slide opens, how far the magazine moves back for each metre down, and how far it rocks forward first. */
 const MOVES = [
   { bolt: 0.085, back: 0.05, rock: 0.42 }, { bolt: 0.036, back: 0.36, rock: 0 }, { bolt: 0, back: 0, rock: 0 }, { bolt: 0.07, back: 0.02, rock: 0.12 }, { bolt: 0.05, back: 0.02, rock: 0 },
+  { bolt: 0, back: 0, rock: 0 }, { bolt: 0, back: 0, rock: 0 },
 ] as const;
 const GRIPS = ['muzzle', 'port', 'grip-right', 'grip-left', 'grip-mag', 'grip-bolt'] as const;
 /** The line over both iron sights of the pistol. The rifle has a red dot sight instead. */
@@ -26,17 +28,17 @@ export interface GunFiles {
   /** The sniper and the machine gun. */
   arms: GLTF;
 }
-export type Guns = readonly [Gun, Gun, Gun, Gun, Gun];
+export type Guns = readonly [Gun, Gun, Gun, Gun, Gun, Gun, Gun];
 /** One of each. Only our own sight shows the dot, because it is always drawn in the middle of the picture. */
 export const makeGuns = (files: GunFiles, own: boolean): Guns => {
   const make = (slot: Slot): Gun => new Gun(files, slot, own);
-  return [make(RIFLE), make(PISTOL), make(KNIFE), make(SNIPER), make(HEAVY)];
+  return [make(RIFLE), make(PISTOL), make(KNIFE), make(SNIPER), make(HEAVY), make(GRENADE), make(FLASHBANG)];
 };
 
 /** One weapon with its moving parts and the named points that hands, flashes and shells use. */
 export class Gun {
   readonly root: THREE.Group;
-  /** The knife has neither of these two: they are empty then. */
+  /** The knife and what is thrown have neither of these two: they are empty then. */
   readonly mag: THREE.Object3D;
   /** The part that jumps back with every shot. */
   readonly bolt: THREE.Object3D;
@@ -47,6 +49,16 @@ export class Gun {
 
   constructor({ rifle, pistol, gear, arms }: GunFiles, slot: Slot, own: boolean) {
     this.slot = slot;
+    if (isThrown(slot)) {
+      this.root = new THREE.Group();
+      this.root.add(nadeMesh(slot));
+      this.mag = new THREE.Object3D();
+      this.bolt = new THREE.Object3D();
+      this.magHome = new THREE.Vector3();
+      this.boltHome = new THREE.Vector3();
+      for (const id of [...GRIPS, 'eye'] as const) this.points.set(id, new THREE.Vector3());
+      return;
+    }
     const name = NAMES[slot];
     const extra = (slot === SNIPER || slot === HEAVY ? arms : gear).scene.clone(true);
     extra.updateMatrixWorld(true);

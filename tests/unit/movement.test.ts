@@ -36,6 +36,22 @@ describe('ground movement', () => {
     expect(MOVE.walkSpeed / MOVE.crouchSpeed).toBeLessThan(1.35);
   });
 
+  it('sprints only forward, and never while something needs a steady hand or a soft step', () => {
+    const fast = (buttons: number): number => {
+      const s = at(0, 0);
+      for (let i = 0; i < 150; i++) stepMovement(world(), s, buttons, EAST);
+      return speed(s);
+    };
+    const go = BTN.sprint | BTN.forward;
+    expect(fast(go)).toBeCloseTo(MOVE.runSpeed * MOVE.sprint, 1);
+    expect(fast(go | BTN.right)).toBeCloseTo(MOVE.runSpeed * MOVE.sprint, 1);
+    // Without the forward key it is an ordinary run, whatever a browser sends.
+    for (const way of [BTN.back, BTN.left, BTN.right]) expect(fast(BTN.sprint | way)).toBeCloseTo(MOVE.runSpeed, 1);
+    for (const other of [BTN.fire, BTN.aim, BTN.use]) expect(fast(go | other)).toBeCloseTo(MOVE.runSpeed, 1);
+    expect(fast(go | BTN.walk)).toBeCloseTo(MOVE.walkSpeed, 1);
+    expect(fast(go | BTN.crouch)).toBeCloseTo(MOVE.crouchSpeed, 1);
+  });
+
   it('counter-strafing drops below 34% speed in 70 to 90 ms; releasing takes about 200 ms', () => {
     const timeToSlow = (buttons: number): number => {
       const s = at(0, 0);

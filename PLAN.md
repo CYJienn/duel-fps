@@ -1,6 +1,6 @@
 # PLAN: online tactical FPS, 1v1 to 5v5
 
-Written 28 December 2026. **All five phases are live at https://duel-fps.duel-fps.workers.dev and tested there.** Since 29 December the two licensed guns replace our stand-ins. What nobody has tested yet is listed at the end of the phase 5 results. A single-player mode against a bot was added on 29 December, see [Single player](#single-player-against-a-bot-29-december-2026). Practice, own keys and a guide with a demo video followed on the same day, see [Practice](#practice-own-keys-and-the-guide-29-december-2026). Teams, the bomb, two more maps and phones were built on 30 December. It is online since 30 December, 14:29, see [Teams](#teams-the-bomb-two-new-maps-phones-30-december-2026). Money, the shop, Deathmatch, two more guns and a larger Depot came on the evening of the same day. It is online since 30 December, 21:17, see [Money](#money-the-shop-deathmatch-and-a-larger-depot-30-december-2026).
+Written 28 December 2026. **All five phases are live at https://duel-fps.duel-fps.workers.dev and tested there.** Since 29 December the two licensed guns replace our stand-ins. What nobody has tested yet is listed at the end of the phase 5 results. A single-player mode against a bot was added on 29 December, see [Single player](#single-player-against-a-bot-29-december-2026). Practice, own keys and a guide with a demo video followed on the same day, see [Practice](#practice-own-keys-and-the-guide-29-december-2026). Teams, the bomb, two more maps and phones were built on 30 December. It is online since 30 December, 14:29, see [Teams](#teams-the-bomb-two-new-maps-phones-30-december-2026). Money, the shop, Deathmatch, two more guns and a larger Depot came on the evening of the same day. It is online since 30 December, 21:17, see [Money](#money-the-shop-deathmatch-and-a-larger-depot-30-december-2026). Grenades, a flashbang, sprint, signs on the small map and stronger helmets came later the same evening. **They are not online yet**, see [Grenades](#grenades-sprint-signs-on-the-small-map-stronger-helmets-30-december-2026-evening).
 
 This is an original game. CS:GO is only the reference for how movement and shooting feel. The name, map, weapon names, spray pattern, models and sounds are our own or properly licensed.
 
@@ -131,6 +131,7 @@ src/shared/          no DOM and no three.js in here
   hitboxes.ts        2    head sphere and capsules, posed from network state
   damage.ts          2    body parts, armour, distance
   sounds.ts          5    when a step, jump or landing makes a noise, and what walls block
+  grenade.ts        11    how a grenade flies, whom the blast reaches, how long a flash blinds
   player.ts          2    everything about one player, and one 1/60 s step of it
   shop.ts           10    prices, what somebody can buy, money for a round, the wishes of bots
   match.ts           3    rules of a round and a match: phases, score, sides, layouts, pauses
@@ -155,6 +156,7 @@ src/client/
   game.ts            1    one player's connection, prediction and frame update
   net/transport.ts   1    Transport interface, WebSocket version
   net/clock.ts       1    server time estimate, ping
+  net/flights.ts    11    grenades in the air on this screen
   net/prediction.ts  1    local prediction and replay
   net/interpolation.ts  1 opponent smoothing
   net/download.ts    5    the big files, two at a time, behind everything urgent
@@ -181,6 +183,7 @@ src/client/
   render/marking.ts  9    the painted zones
   render/bomb.ts     9    the bomb, its lamp and the explosion
   render/items.ts   10    the guns on the floor
+  render/nade.ts    11    the shapes of the grenade and the flashbang
   render/warmup.ts   4    hidden frames before the round
   render/assets.ts   4    GLB, KTX2 and EXR loading
   render/exrWorker.ts  5  unpacks the baked light away from the page
@@ -244,7 +247,7 @@ assets-src/          original downloads, never published
 | `look` | `look: { body, skin }`: the character |
 | `sit` | `seat`: 0 to 4 and 5 to 9 are the teams, 10 to 13 watch. For a place somebody has, it asks them. They agree by asking for ours |
 | `setup` | `setup: { size, mode, map, bots, level }`. Only the owner, only between matches |
-| `buy` | `good`: `rifle`, `sniper`, `heavy`, `vest` or `full`. The server checks the money, the time and the place |
+| `buy` | `good`: `rifle`, `sniper`, `heavy`, `vest`, `full`, `grenade` or `flash`. The server checks the money, the time and the place |
 | `start` | none. Only the owner |
 | `loaded` | `map`: this browser could play on it |
 | `watch` | `seat`: whose eyes to look through while dead or watching |
@@ -262,7 +265,7 @@ assets-src/          original downloads, never published
 
 ### Game messages: binary, little-endian
 
-**INPUT, client to server, 30 per second, 32 bytes with 2 commands**
+**INPUT, client to server, 30 per second, 36 bytes with 2 commands**
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -270,18 +273,18 @@ assets-src/          original downloads, never published
 | firstSeq | u32 | Number of the first command. Must increase |
 | lastTick | u32 | Newest snapshot received |
 | pingStamp | u16 | Client clock in ms, echoed back for the ping display |
-| *per command:* buttons | u16 | W A S D, jump, crouch, walk, fire, reload, slot 1, slot 2, aim, slot 3, use, drop the bomb, drop the gun |
+| *per command:* buttons | u32 | W A S D, jump, crouch, walk, fire, reload, slot 1, slot 2, aim, slot 3, use, drop the bomb, drop the gun, slot 4, slot 5, sprint |
 | yaw, pitch | u16, i16 | Rounded angles. The client predicts with the same rounded values |
 | viewTime | u32 | The moment at which the others are shown, in 1/256 tick |
 
 The client never sends a position, a hit or damage.
 
-**SNAPSHOT, server to client, 30 per second** (protocol version 9, since the shop). Everybody gets their own, with only what they may know.
+**SNAPSHOT, server to client, 30 per second** (protocol version 10, since the grenades). Everybody gets their own, with only what they may know.
 
 | Block | Fields |
 |---|---|
 | Header | type, flags, tick, ackSeq, queueDepth, pingEcho, pingHold, phase, phaseEndTick, one bit for each living player |
-| You | position, velocity, stance, health, armour, helmet, weapon in hand, big gun, magazines, timers, aim, recoil, bloom, flinch, slowdown, planting or defusing, shot number, life number. Missing for spectators |
+| You | position, velocity, stance, health, armour, helmet, weapon in hand, big gun, magazines, grenades, timers, aim, recoil, bloom, flinch, slowdown, planting or defusing, shot number, life number. Missing for spectators |
 | Eyes | the same of the player we watch |
 | Bodies | for each player we may see: seat, position, velocity, yaw, pitch, stance, flags (on the ground, alive, helmet, busy with the bomb, weapon), health of team-mates |
 | Marks | enemies for the small map: seat, place, seen now or how long ago |
@@ -291,10 +294,13 @@ The client never sends a position, a hit or damage.
 | Event | Sent to | Fields |
 |---|---|---|
 | shot | everybody | shooter, weapon, shot number, start, end, what it met. The start is rough when the shooter is hidden |
-| hit | the shooter and who watches them | body part, damage, armour and kill flags |
+| hit | the shooter and who watches them | body part, damage, armour, kill and blast flags |
 | damaged | the victim and who watches them | damage, direction, body part |
 | kill | everybody | killer or bomb, victim, weapon, headshot |
-| noise | those who can hear it | step, jump, landing, reload, gun change or bomb, and the position |
+| noise | those who can hear it | step, step of a sprint, jump, landing, reload, gun change or bomb, and the position |
+| thrown | the own team at once, enemies when they see it or are close | number, thrower, kind, time left, place and speed. The browser works out the flight |
+| burst | everybody | number, thrower, kind, place |
+| blinded | whoever is blinded and who watches them | milliseconds |
 
 After a stall, the client uses only the newest snapshot for positions, but it still reads the events in every snapshot.
 
@@ -822,6 +828,50 @@ Real pictures of the guns, the new Depot, the shop, the table and the phone butt
 - Several real people in one match.
 
 **For you to know:** on Harbour and Old Town every start of the defenders belongs to one start of the attackers. Somebody who knows the maps can therefore still work out where the attackers are. More starting places would change that.
+
+### Grenades, sprint, signs on the small map, stronger helmets (30 December 2026, evening)
+
+**Not online yet.** It is on the branch `feat/grenades-and-sprint`, and the user approves the pull request.
+
+| You asked for | What it is now |
+|---|---|
+| The results only with the button, before and during a round. After a round the winner | Tab on a keyboard, for as long as it is held. On a phone a tap on the button at the top left opens them and the next tap closes them, so that both thumbs stay free. After a round only the words come: with teams "Team Teal wins the round" in the team's colour and below it whether that is ours, in a duel "You win the round" or the name of the other one |
+| Signs for steps and shots instead of a red mark | Two feet and a gun, in red, where the noise came from. They fade within two seconds. The red mark stays for an enemy whom somebody really sees, and the signs stand above it |
+| Grenade and flashbang with 4 and 5, from the shop | $300 and $200, one and two at most. Holding the button and letting go throws, the aim button throws gently. A sign shows them on the small map while they fly, and a star where they went off |
+| Sprint | W twice and hold, or the stick of a phone pushed forward twice. A phone has a stick and no forward button. 28% faster, heard from 32 m instead of 24 |
+| With armour and a helmet two shots to the head from rifle and machine gun, one from the sniper | So it is, at every distance. Before, the rifle killed with one up to 30 m |
+| All of it on a phone | Weapons and grenades are up to five buttons between the thumbs. The shop has two columns there, because seven things below each other did not fit |
+
+**Decided for you:** your own grenade hurts you but not your team, as with bullets. A flashbang blinds everybody who looks at it, also friends. Enemies hear about a grenade only when they see it or when it is within 11 m. Somebody who chose less shake and flash gets a dark picture instead of a white one. Practice has endless grenades, and its bots wear helmets, so a kill by headshot takes two there as well.
+
+**Bots** buy grenades with what is left after guns and armour, and throw them about twice in a round of six when all of them have some. They wait for the bang, run away from grenades, turn away from flashbangs, and do not shoot while they are blinded. On quiet ways they sprint.
+
+**Balance on Depot,** medium bots on both sides. Classic with 240 rounds for each number (6 points up or down are chance), Deathmatch with 120 (9 points):
+
+| The attackers win | 1v1 | 2v2 | 3v3 | 4v4 | 5v5 |
+|---|---|---|---|---|---|
+| Classic | 54% | 64% | 54% | 50% | 50% |
+| Deathmatch | 47% | 55% | 52% | 52% | 45% |
+
+In 2v2 the attackers win more often than before (51%). With 80 rounds each, the attackers win 43 to 64% on Harbour and 39 to 65% on Old Town. Whether people see the same is open.
+
+**Tests in the cloud, on the final code:** types are clean, 261 unit tests (28 new) and 46 server tests pass, three times in a row. **All 37 browser tests (3 new) pass in one run of 27 minutes.** They ran with `DUEL_NO_PICTURE=1`: the 3D scene is prepared but not drawn. No limit of the shooting or movement tests was changed: 4 of 4 shots on a running opponent hit at 0 and at 150 ms, and no correction of the own position was over 2 cm.
+
+Real pictures of both grenades in the hand, the throw, the explosions, the opponent who throws, the lowered guns of a sprint, the signs on the small map, the shop and the phone screens were looked at one by one.
+
+**Mistakes that the tests and pictures found, all corrected:**
+- On a phone the shop was higher than the screen and the last row was cut off. The old test looked before the shop was there and saw nothing wrong.
+- Bots ran into their own grenades.
+- Grenades on the floor were too small and dark to notice. In the world they are now 1.6 times as large as in the hand.
+
+**Tests whose expectation changed, because you changed the rule:** the damage of a rifle shot to a helmet, headshots in practice, the words after a round, and the table that no longer comes by itself.
+
+**Not tested:**
+- The feel with a real mouse and on a real phone, above all pushing the stick twice, and throwing.
+- The frame rate on a real graphics chip with several explosions at once.
+- Several real people in one match. The damage, prices and times of the grenades are starting values.
+
+**The demo video is still the one from before.** Nothing in it is wrong, but it shows no grenades and no sprint. The guide explains both in words.
 
 ---
 

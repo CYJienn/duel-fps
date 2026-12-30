@@ -1,9 +1,10 @@
-import { BODY, PRACTICE, TICK_RATE, WEAPONS } from '../../shared/config.ts';
-import { damageFor, type Damage } from '../../shared/damage.ts';
+import { BODY, GRENADE, PRACTICE, TICK_RATE, WEAPONS } from '../../shared/config.ts';
+import { blastFor, damageFor, type Damage } from '../../shared/damage.ts';
+import { reached } from '../../shared/grenade.ts';
 import type { Part } from '../../shared/hitboxes.ts';
 import { HOME, type Vec3 } from '../../shared/map.ts';
-import { lerp, packYaw } from '../../shared/math.ts';
-import { BTN, eyeHeight, stepMovement } from '../../shared/movement.ts';
+import { clamp, lerp, packYaw } from '../../shared/math.ts';
+import { bodyHeight, BTN, eyeHeight, stepMovement } from '../../shared/movement.ts';
 import { navOf } from '../../shared/nav.ts';
 import { freshPlayer, type PlayerState } from '../../shared/player.ts';
 import type { Slot } from '../../shared/config.ts';
@@ -73,8 +74,20 @@ export class Target {
 
   /** What one bullet does to it. */
   hit(slot: Slot, part: Part, distance: number): Damage & { kill: boolean } {
+    return this.suffer(slot, damageFor(slot, part, distance, this.state.armour, this.state.helmet));
+  }
+
+  /** What a grenade does to it that goes off here. Null when it is out of reach. */
+  blast(from: Vec3): (Damage & { kill: boolean }) | null {
     const { state: s } = this;
-    const d = damageFor(slot, part, distance, s.armour, s.helmet);
+    if (!this.alive) return null;
+    const height = bodyHeight(s.crouch);
+    const d = blastFor(Math.hypot(s.x - from[0], clamp(from[1], s.y, s.y + height) - from[1], s.z - from[2]), s.armour);
+    return d.hp > 0 && reached(HOME.solids, from, [s.x, s.y, s.z], height) ? this.suffer(GRENADE, d) : null;
+  }
+
+  private suffer(slot: Slot, d: Damage): Damage & { kill: boolean } {
+    const { state: s } = this;
     s.hp = Math.max(0, s.hp - d.hp);
     s.armour = Math.max(0, s.armour - d.armour);
     s.slow = Math.max(s.slow, Math.round(1000 * (1 - WEAPONS[slot].tagSpeed)));

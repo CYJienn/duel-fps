@@ -21,19 +21,20 @@ export interface Kit {
   primary: Primary | null;
   armour: number;
   helmet: boolean;
+  /** Grenades and flashbangs. */
+  pouch: [number, number];
 }
-export const NOTHING: Kit = { primary: null, armour: 0, helmet: false };
-export const FULL_KIT: Kit = { primary: RIFLE, armour: COMBAT.armour, helmet: true };
-export const kitOf = ({ primary, armour, helmet }: Kit): Kit => ({ primary, armour, helmet: helmet && armour > 0 });
+export const NOTHING: Kit = { primary: null, armour: 0, helmet: false, pouch: [0, 0] };
+export const FULL_KIT: Kit = { primary: RIFLE, armour: COMBAT.armour, helmet: true, pouch: [0, 0] };
+export const kitOf = ({ primary, armour, helmet, pouch }: Kit): Kit => ({ primary, armour, helmet: helmet && armour > 0, pouch: [...pouch] });
 
 /** Without a kit somebody has everything, as in practice. */
 export const freshPlayer = (spawn: Spawn, kit: Kit = FULL_KIT, life = 0, shotNumber = 0): PlayerState => ({
-  ...spawnState(spawn), ...freshWeapons(kit.primary), shotNumber,
+  ...spawnState(spawn), ...freshWeapons(kit.primary, kit.pouch), shotNumber,
   hp: COMBAT.hp, armour: kit.armour, helmet: kit.helmet, life: life & 0xff, use: 0,
 });
 
-export const clonePlayer = (p: PlayerState): PlayerState => ({ ...p, mags: [...p.mags], spare: [...p.spare] });
-
+export const clonePlayer = (p: PlayerState): PlayerState => ({ ...p, mags: [...p.mags], spare: [...p.spare], pouch: [...p.pouch] });
 
 /** One command: move, then use the weapon. The dead only fall to the floor. task is what the use key does here. */
 export function stepPlayer(

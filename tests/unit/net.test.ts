@@ -11,14 +11,14 @@ import { freshPlayer } from '../../src/shared/player.ts';
 import { InputQueue } from '../../src/server/inputQueue.ts';
 import { TickClock } from '../../src/server/tickLoop.ts';
 
-const cmd = (seq: number): Command => ({ seq, buttons: 5, yaw: 40000, pitch: -1234, viewTime: 987654 });
+const cmd = (seq: number): Command => ({ seq, buttons: 5 | BTN.sprint, yaw: 40000, pitch: -1234, viewTime: 987654 });
 const cmds = (from: number, n: number): Command[] => Array.from({ length: n }, (_, i) => cmd(from + i));
 
 describe('messages', () => {
-  it('input survives a round trip in 32 bytes', () => {
+  it('input survives a round trip in 36 bytes', () => {
     const packet = { lastTick: 77, pingStamp: 65000, commands: cmds(9, 2) };
     const buf = encodeInput(packet);
-    expect(buf.byteLength).toBe(32);
+    expect(buf.byteLength).toBe(36);
     expect(decodeInput(buf)).toEqual(packet);
   });
 
@@ -27,7 +27,7 @@ describe('messages', () => {
   });
   const you = {
     ...freshPlayer(HOME.spawns[0]), x: 1.5, y: 0.25, z: -3, vx: 5, vy: 0, vz: -0.5, crouch: 4, grounded: true, jumpHeld: true,
-    hp: 41, armour: 73, helmet: false, slot: 1, mags: [3, 12], spare: [60, 39], action: 1, actionTicks: 126, cooldown: -1000,
+    hp: 41, armour: 73, helmet: false, slot: 1, mags: [3, 12], spare: [60, 39], pouch: [1, 2], action: 1, actionTicks: 126, cooldown: -1000,
     recoil: 29_000, bloom: 65_535, triggerUsed: true, shotNumber: 65_000, flinchUp: 3000, flinchRight: -1000, slow: 550, life: 200, aim: 7, use: 190,
   } as Snapshot['you'];
 
@@ -39,12 +39,18 @@ describe('messages', () => {
       bomb: { state: 'planted', seat: 1, x: 27, y: 0, z: -15.5, zone: 'B', endTick: 3400 },
       events: [
         { t: 'shot', seat: 9, slot: 0, number: 65_535, from: [20, 1.5, -30], to: [-17.5, 1.25, 12], target: 'player' },
-        { t: 'hit', part: 'head', damage: 100, armoured: true, kill: true },
+        { t: 'hit', part: 'head', damage: 100, armoured: true, kill: true, blast: false },
+        { t: 'hit', part: 'chest', damage: 47, armoured: true, kill: false, blast: true },
         { t: 'damaged', part: 'legs', damage: 26, fromYaw: 40_000 },
         { t: 'shot', seat: 0, slot: 2, number: 1, from: [1, 1.5, 3], to: [1, 1.5, 2], target: 'none' },
         { t: 'kill', seat: 0, victim: 9, weapon: 1, headshot: true },
         { t: 'kill', seat: null, victim: 3, weapon: 'bomb', headshot: false },
         { t: 'noise', seat: 6, noise: 'bomb', x: -15.25, y: 1.0625, z: 10.5 },
+        { t: 'noise', seat: 9, noise: 'sprint', x: 1, y: 0, z: 2 },
+        { t: 'kill', seat: 2, victim: 8, weapon: 5, headshot: false },
+        { t: 'thrown', id: 255, seat: 9, slot: 6, left: 90, at: [3.5, 1.625, -7.25], vel: [-12.5, 3.125, 0] },
+        { t: 'burst', id: 7, seat: 0, slot: 5, x: 12.5, y: 0.0625, z: -30 },
+        { t: 'blinded', ms: 3800 },
       ],
     };
     expect(decodeSnapshot(encodeSnapshot(snap))).toEqual(snap);
@@ -53,12 +59,12 @@ describe('messages', () => {
       { you: { ...you!, hp: 0 }, eyes: { seat: 3, state: { ...you!, slot: 0 } } },
       { you: null, eyes: { seat: 9, state: you! }, bodies: Array.from({ length: 10 }, (_, i) => body(i)) },
       ...(['carried', 'dropped', 'defused', 'exploded'] as const).map((state) => ({ bomb: { ...snap.bomb!, state, seat: state === 'dropped' ? null : 4, zone: state === 'carried' || state === 'dropped' ? null : 'C' } as Snapshot['bomb'] })),
-      ...([0, 1, 2] as const).map((slot) => ({ you: { ...you!, slot }, bodies: [body(5, { slot })] })),
+      ...([0, 1, 2, 3, 4, 5, 6] as const).map((slot) => ({ you: { ...you!, slot }, bodies: [body(5, { slot })] })),
     ];
     for (const o of others) expect(decodeSnapshot(encodeSnapshot({ ...snap, ...o }))).toEqual({ ...snap, ...o });
     // Every button has a place in the message.
     expect(Object.values(BTN).reduce((a, b) => a | b)).toBe(ALL_BUTTONS);
-    expect(ALL_BUTTONS).toBeLessThanOrEqual(0xffff);
+    expect(ALL_BUTTONS).toBeLessThanOrEqual(0xffff_ffff);
   });
 
   it('a full 5 against 5 stays small enough to send 30 times a second', () => {

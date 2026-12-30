@@ -12,7 +12,9 @@ import { clamp } from '../../src/shared/math.ts';
 import { freshPlayer } from '../../src/shared/player.ts';
 import { Renderer } from '../../src/client/render/renderer.ts';
 import { hitboxes, type Pose } from '../../src/shared/hitboxes.ts';
-import { isPrimary, KNIFE, VIEW, WEAPONS, type Quality, type Slot } from '../../src/shared/config.ts';
+import { GRENADE, isPrimary, KNIFE, MOVE, VIEW, WEAPONS, type Quality, type Slot, type ThrownSlot } from '../../src/shared/config.ts';
+import { flightOf } from '../../src/shared/grenade.ts';
+import { ACTION } from '../../src/shared/weapons.ts';
 
 const params = new URLSearchParams(location.search);
 const r = new Renderer(document.querySelector('canvas')!, (params.get('quality') ?? 'medium') as Quality);
@@ -45,6 +47,14 @@ export interface Shot {
   aim?: number;
   /** Milliseconds since a slice with the knife began. */
   slice?: number;
+  /** Milliseconds since the pin was pulled, and since the throw. */
+  pin?: number;
+  gone?: number;
+  /** We sprint. */
+  sprint?: boolean;
+  /** Grenades on the floor or in the air, and one that has gone off so many milliseconds ago. */
+  nades?: { slot: ThrownSlot; at: [number, number, number]; still?: boolean }[];
+  bang?: { at: [number, number, number]; flash?: boolean; ms: number };
   /** Bullets that hit the map: where from and where to. */
   hits?: [[number, number, number], [number, number, number]][];
   /** A planted bomb. blast: milliseconds since it has gone off. */
@@ -54,9 +64,9 @@ export interface Shot {
   after?: number;
   /** Looks at our own gun from another place: position and target, seen from the eye. */
   from?: [[number, number, number], [number, number, number]];
-  foe?: { x: number; y: number; z: number; yaw: number; pitch?: number; crouch?: number; slot?: Slot; alive?: boolean; vx?: number; vz?: number; seconds?: number; reload?: number; slice?: number; bare?: boolean; busy?: boolean; team?: Team; look?: Look };
+  foe?: { x: number; y: number; z: number; yaw: number; pitch?: number; crouch?: number; slot?: Slot; alive?: boolean; vx?: number; vz?: number; seconds?: number; reload?: number; slice?: number; toss?: number; bare?: boolean; busy?: boolean; team?: Team; look?: Look };
 }
-const actions = { reload: 1, ticks: [150, 126, 1, 198, 312] } as const;
+const actions = { reload: 1, ticks: [150, 126, 1, 198, 312, 1, 1] } as const;
 const overlay = new THREE.Group();
 const see = { head: 0xff4040, chest: 0xffd040, stomach: 0x40ff60, legs: 0x40a0ff } as const;
 function drawBoxes(pose: Pose): void {
@@ -184,6 +194,7 @@ function look(s: Shot): void {
   Object.assign(p, { hp: 100, grounded: true, vx: 0, vz: 0, slot: s.slot ?? 0, action: s.reload === undefined ? 0 : actions.reload, actionTicks: 0 });
   if (isPrimary(p.slot)) p.primary = p.slot;
   p.mags = s.empty ? [0, 0] : [30, 13];
+  if (s.sprint) p.vz = -WEAPONS[p.slot].runSpeed * MOVE.sprint;
   if (s.reload !== undefined) p.actionTicks = Math.round((1 - s.reload) * actions.ticks[p.slot]!);
   const action = p.action;
   p.action = 0;
@@ -205,6 +216,18 @@ function look(s: Shot): void {
     r.viewmodel.fired(KNIFE);
     r.viewmodel.update(p, s.yaw, s.pitch ?? 0, r.camera, s.slice, false);
   }
+  if (s.pin !== undefined || s.gone !== undefined) {
+    // The moment of the pin, then the time since, then the throw and the time since that.
+    p.action = ACTION.pin;
+    r.viewmodel.update(p, s.yaw, s.pitch ?? 0, r.camera, 0.001, false);
+    r.viewmodel.update(p, s.yaw, s.pitch ?? 0, r.camera, s.pin ?? 400, false);
+    if (s.gone !== undefined) {
+      p.action = ACTION.follow;
+      r.viewmodel.fired(p.slot);
+      r.viewmodel.update(p, s.yaw, s.pitch ?? 0, r.camera, s.gone, false);
+    }
+  }
+  r.nades.show((s.nades ?? []).map(({ slot, at, still }, i) => ({ id: i, seat: i, f: flightOf(slot, at, [0, 0, 0], 60, still ?? false), before: at, way: i * 0.7 })), 1);
   if (s.from) {
     const c = r.viewmodel.camera;
     const to = new THREE.Vector3(...s.from[1]).applyMatrix4(r.camera.matrixWorld);
@@ -226,6 +249,7 @@ function look(s: Shot): void {
       Object.assign(view, { x: f.x + (f.vx ?? 0) * t, z: f.z + (f.vz ?? 0) * t, alive: f.alive !== false || i < 0 });
       if (i === since) soldier().reload();
       if (f.slice !== undefined && i === steps - Math.round(f.slice * 0.06)) soldier().fired(KNIFE);
+      if (f.toss !== undefined && i === steps - Math.round(f.toss * 0.06)) soldier().fired(GRENADE);
       person(view, 1 / 60);
       r.world.light(view, r.camera.position, 1 / 60);
     }
@@ -246,6 +270,10 @@ function look(s: Shot): void {
   if (s.bomb && s.blast !== undefined) {
     r.effects.explosion(s.bomb);
     for (let ms = 0; ms < s.blast; ms += 1000 / 60) r.effects.update(1 / 60);
+  }
+  if (s.bang) {
+    r.effects.bang(s.bang.at, s.bang.flash ?? false);
+    for (let ms = 0; ms < s.bang.ms; ms += 1000 / 60) r.effects.update(1 / 60);
   }
   r.effects.update(0.001);
   r.draw();

@@ -34,7 +34,7 @@ test('one player alone: choose a level, fight the bot, and play again', async ({
   // Ann has the bomb and does nothing. The bot guards the zones and may find her; if not, her time runs out.
   await phase(page, 'roundEnd', 90_000);
   expect(await score(page)).toBe('0:1');
-  await expect(page.locator('#banner')).toHaveText('You lose the round');
+  await expect(page.locator('#banner')).toHaveText(/ wins the round$/);
   await page.screenshot({ path: 'test-results/bot-lost.png' });
 
   await page.reload();

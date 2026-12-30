@@ -1,14 +1,18 @@
 import { taskFor, taskTicks } from '../../shared/bomb.ts';
-import { BODY, BOT, BOT_BODY, HEAVY, isGun, PISTOL, SNIPER, TEAM_BOT, teamOf, TICK_RATE, WEAPONS, type BotLevel, type BotSpec, type Team } from '../../shared/config.ts';
-import type { Rect, Vec3 } from '../../shared/map.ts';
+import {
+  BODY, BOT, BOT_BODY, FLASHBANG, GRENADE, HEAVY, isGun, isThrown, PISTOL, pouchOf, SNIPER, TEAM_BOT, teamOf, TICK_RATE, WEAPONS,
+  type BotLevel, type BotSpec, type Team, type ThrownSlot,
+} from '../../shared/config.ts';
+import { flightOf, fuseTicks, landing, startOf } from '../../shared/grenade.ts';
+import type { GameMap, Rect, Vec3 } from '../../shared/map.ts';
 import { clamp, lerp, packPitch, packYaw, unpackYaw } from '../../shared/math.ts';
 import { BTN, eyeHeight } from '../../shared/movement.ts';
 import { navOf, type Nav } from '../../shared/nav.ts';
 import type { PlayerState } from '../../shared/player.ts';
 import type { GameEvent } from '../../shared/protocol.ts';
 import { shotRandom } from '../../shared/rng.ts';
-import { wishes } from '../../shared/shop.ts';
-import { ACTION, ammoOf, coneOf, recoilOffset } from '../../shared/weapons.ts';
+import { gunOf, wishes } from '../../shared/shop.ts';
+import { ACTION, ammoOf, coneOf, isWoundUp, recoilOffset, throwFrom } from '../../shared/weapons.ts';
 import type { Simulation } from '../simulation.ts';
 import { flat } from './sites.ts';
 import { squadOf, type Order } from './squad.ts';
@@ -49,6 +53,17 @@ type Plan =
   /** Stands still and watches a corner. */
   | { kind: 'hold'; until: number; watch: Vec3 }
   | { kind: 'cover'; to: Vec3 };
+
+/** What it is about to throw, and which way. */
+interface Toss {
+  slot: ThrownSlot;
+  yaw: number;
+  pitch: number;
+  /** It gives up after this. */
+  until: number;
+}
+/** How high it tries to throw, in degrees. */
+const LOFTS = [-8, 0, 8, 16, 25, 35, 46] as const;
 
 /**
  * Plays one seat by pressing the same buttons as a player, once per step. What it knows about
@@ -95,6 +110,14 @@ export class Bot {
   /** When it goes shopping, and how it feels about expensive guns today. */
   private shopping = { at: 0, luck: 0 };
 
+  private toss: Toss | null = null;
+  /** When it thinks about throwing again, and whether it has thrown something ahead of itself in this round. */
+  private tossAt = 0;
+  private opened = false;
+  /** A grenade that will go off close by. */
+  private danger: { at: Vec3; from: number; until: number } | null = null;
+  private blindUntil = 0;
+
   private fight = { shots: 0, burst: 0, lastShot: -1, pauseUntil: 0, side: 0, crouch: false, head: false, nextClick: 0 };
 
   constructor(level: BotLevel, seat: number, seed: number) {
@@ -131,10 +154,12 @@ export class Bot {
       const at: Vec3 = [me.x, me.y, me.z];
       const eye: Vec3 = [me.x, me.y + eyeHeight(me.crouch), me.z];
       this.hear(events, eye, me);
-      this.see(sim, eye);
+      this.beware(events, sim.map, at);
+      if (this.tick >= this.blindUntil) this.see(sim, eye);
       this.wander();
       const work = this.atBomb(sim, me, at, eye);
-      buttons = work ?? (this.target ? this.fighting(me, at, eye) : this.searching(me, at, eye, sim));
+      buttons = work ?? this.flee(me, at) ?? (this.tick < this.blindUntil ? this.dodge(me, at) : this.target ? this.fighting(me, at, eye)
+        : this.throwing(me, at, eye, sim) ?? this.searching(me, at, eye, sim));
     }
     mine.queue.push([{ seq: ++this.seq, buttons, yaw: packYaw(this.yaw), pitch: packPitch(this.pitch), viewTime: this.tick * 256 }]);
   }
@@ -143,7 +168,7 @@ export class Bot {
     this.life = me.life;
     this.tracks.clear();
     Object.assign(this, { yaw, pitch: 0, foe: null, known: null, pending: [], lookBack: null, plan: null, path: [], gaze: null, order: null });
-    Object.assign(this, { drift: [0, 0], freeing: 0, lastContact: -10_000 });
+    Object.assign(this, { drift: [0, 0], freeing: 0, lastContact: -10_000, toss: null, tossAt: 0, opened: false, danger: null, blindUntil: 0 });
     this.stuck = { x: me.x, z: me.z, at: this.tick, wanted: 0 };
     this.fight = { ...this.fight, shots: 0, pauseUntil: 0, nextClick: 0 };
     this.shopping = { at: this.tick + ticks(this.between(500, 2600)), luck: this.random() };
@@ -152,7 +177,7 @@ export class Bot {
   /** Buys the first thing on its list that it can pay for, then looks again. */
   private shop(sim: Simulation): void {
     const { money, state } = sim.players[this.seat]!;
-    const list = wishes(money, this.shopping.luck).filter((g) => state.primary === null || g === 'full' || g === 'vest');
+    const list = wishes(money, this.shopping.luck).filter((g) => state.primary === null || gunOf(g) === null);
     this.shopping.at = list.some((g) => sim.buy(this.seat, g)) ? this.tick + ticks(400) : Infinity;
   }
 
@@ -294,6 +319,30 @@ export class Bot {
     }
   }
 
+  /** What flies through the air, and a flash in its eyes. */
+  private beware(events: readonly GameEvent[], map: GameMap, at: Vec3): void {
+    for (const e of events) {
+      if (e.t === 'blinded') {
+        const until = this.tick + ticks(e.ms * BOT_BODY.blindShare);
+        if (until <= this.blindUntil) continue;
+        this.blindUntil = until;
+        // It has lost sight of everybody. Where they were it still knows.
+        for (const t of this.tracks.values()) Object.assign(t, { sights: [], aware: false });
+        this.foe = null;
+        this.toss = null;
+      }
+      if (e.t !== 'thrown') continue;
+      const spot = landing(map, flightOf(e.slot, e.at, e.vel, e.left));
+      const own = teamOf(e.seat) === this.team;
+      const late = own ? 0 : ticks(this.spec.reactionMs * this.between(0.6, 1));
+      if (late >= e.left || (!own && !this.chance(this.spec.hearing))) continue;
+      if (e.slot === FLASHBANG) {
+        // Turns its back, if it is clever enough to think of that.
+        if (this.chance(own ? 0.9 : this.spec.throws)) this.lookBack = { at: [2 * at[0] - spot[0], at[1], 2 * at[2] - spot[2]], until: this.tick + e.left + 4 };
+      } else if ((!own || e.seat === this.seat) && flat(at, spot) < BOT_BODY.fleeM) this.danger = { at: spot, from: this.tick + late, until: this.tick + e.left + 6 };
+    }
+  }
+
   private guess(ear: Vec3, at: Vec3, share: number): Vec3 {
     const off = flat(ear, at) * this.spec.hearError * share;
     return this.inside([at[0] + this.gauss() * off, at[1], at[2] + this.gauss() * off]);
@@ -352,6 +401,9 @@ export class Bot {
 
   private fighting(me: PlayerState, at: Vec3, eye: Vec3): number {
     const { spec, fight } = this;
+    this.toss = null;
+    // Nobody fights with a grenade in the hand.
+    if (isThrown(me.slot)) return this.takeGun(me) | this.dodge(me, at);
     this.gun = me.slot;
     const track = this.target!;
     const seen = this.picture(track);
@@ -399,6 +451,92 @@ export class Bot {
     return buttons;
   }
 
+  // ---- Grenades
+
+  /** Away from a grenade: behind something, or simply far away. Null when there is none, or when an enemy is the greater danger. */
+  private flee(me: PlayerState, at: Vec3): number | null {
+    const { danger } = this;
+    if (!danger || this.tick < danger.from) return null;
+    if (this.tick > danger.until) {
+      this.danger = null;
+      if (this.plan?.kind === 'cover') this.plan = null;
+      return null;
+    }
+    if (this.target && flat(at, danger.at) > 3.5) return null;
+    if (this.plan?.kind !== 'cover' && !this.takeCover(at, danger.at, 0.1)) return this.press(at[0] - danger.at[0], at[2] - danger.at[2]);
+    const step = this.follow(me, at);
+    return step & BTN.forward ? step | BTN.sprint : step;
+  }
+
+  /** Has an idea now and then: a grenade for somebody it knows about, or something ahead of it before it goes in. */
+  private plot(me: PlayerState, at: Vec3, eye: Vec3, sim: Simulation): void {
+    if (this.tick < this.tossAt || me.action !== ACTION.none || this.order?.urgent) return;
+    this.tossAt = this.tick + ticks(this.between(...BOT_BODY.throwThinkMs));
+    const has = (slot: ThrownSlot): boolean => me.pouch[pouchOf(slot)] > 0;
+    if (!has(GRENADE) && !has(FLASHBANG)) return;
+    const [near, far] = BOT_BODY.throwM;
+    const reach = (p: Vec3): boolean => flat(at, p) > near && flat(at, p) < far;
+    const known = this.known && this.tick - this.known.tick < ticks(BOT_BODY.throwMemoryMs) && reach(this.known.at) ? this.known.at : null;
+    const { order } = this;
+    const entry = !this.opened && order && (!sim.classic || this.team === sim.attackers) && sim.match.bomb.state !== 'planted' && reach(order.to) && flat(at, order.to) < 19 ? order.to : null;
+    const to = known ?? entry;
+    if (!to) return;
+    if (!known) this.opened = true;
+    if (!this.chance(this.spec.throws)) {
+      this.tossAt += ticks(3000);
+      return;
+    }
+    const slot = has(GRENADE) && (known !== null || !has(FLASHBANG) || this.chance(0.4)) ? GRENADE : has(FLASHBANG) ? FLASHBANG : GRENADE;
+    this.toss = this.aimThrow(sim.map, slot, at, eye, to) ?? this.roundCorner(sim.map, slot, at, eye, to);
+  }
+
+  /** Whoever stands behind a corner is reached by what lands at the corner. */
+  private roundCorner(map: GameMap, slot: ThrownSlot, at: Vec3, eye: Vec3, to: Vec3): Toss | null {
+    const corner = this.corner(eye, this.nav.findPath(at, to) ?? []);
+    if (!corner || flat(corner, to) > (slot === GRENADE ? 5.5 : 9) || flat(corner, at) < BOT_BODY.throwM[0]) return null;
+    return this.aimThrow(map, slot, at, eye, [corner[0], corner[1] - 1.5, corner[2]]);
+  }
+
+  /** Tries some heights and takes the one that ends closest. Null when none of them comes close, or when it would hurt itself. */
+  private aimThrow(map: GameMap, slot: ThrownSlot, at: Vec3, eye: Vec3, to: Vec3): Toss | null {
+    const yaw = yawTo(eye, to);
+    let best: { off: number; pitch: number } | null = null;
+    for (const loft of LOFTS) {
+      const pitch = loft * RAD;
+      const { dir, vel } = throwFrom({ vx: 0, vz: 0 }, yaw, pitch, false);
+      const end = landing(map, startOf(map, slot, eye, dir, vel));
+      if (flat(end, at) < BOT_BODY.fleeM) continue;
+      const off = flat(end, to) + Math.abs(end[1] - to[1]);
+      if (!best || off < best.off) best = { off, pitch };
+    }
+    if (!best || best.off > (slot === GRENADE ? 3.5 : 6)) return null;
+    const wrong = this.spec.throwErrorDeg * RAD;
+    return { slot, yaw: yaw + this.gauss() * wrong, pitch: best.pitch + this.gauss() * wrong * 0.5, until: this.tick + ticks(2600) };
+  }
+
+  /** Takes it out, stands still, pulls the pin and lets go. Null when it has nothing to throw. */
+  private throwing(me: PlayerState, at: Vec3, eye: Vec3, sim: Simulation): number | null {
+    if (!this.toss) this.plot(me, at, eye, sim);
+    const { toss } = this;
+    if (!toss) return null;
+    if (this.tick > toss.until || me.pouch[pouchOf(toss.slot)] === 0) {
+      this.toss = null;
+      return null;
+    }
+    const flatly = Math.cos(toss.pitch) * 10;
+    const left = this.turn(eye, [eye[0] - Math.sin(toss.yaw) * flatly, eye[1] + Math.sin(toss.pitch) * 10, eye[2] - Math.cos(toss.yaw) * flatly], this.spec.turnGain);
+    if (me.slot !== toss.slot) return (toss.slot === GRENADE ? BTN.slot4 : BTN.slot5) | this.stop(me);
+    if (isWoundUp(me) && me.actionTicks === 0 && left < 0.03 && Math.hypot(me.vx, me.vz) < 0.8) {
+      this.toss = null;
+      // Then it waits: nobody runs into their own grenade.
+      const ahead: Vec3 = [eye[0] - Math.sin(toss.yaw) * 6, eye[1], eye[2] - Math.cos(toss.yaw) * 6];
+      this.plan = { kind: 'hold', until: this.tick + fuseTicks(toss.slot) + 6, watch: ahead };
+      this.path = [];
+      return 0;
+    }
+    return BTN.fire | this.stop(me);
+  }
+
   /** Comes to a halt. Good players tap the opposite key, others just let go. */
   private stop(me: PlayerState): number {
     if (!this.spec.counterStrafe || Math.hypot(me.vx, me.vz) < 1.2) return 0;
@@ -418,11 +556,13 @@ export class Bot {
     return side > 0 ? BTN.right : BTN.left;
   }
 
-  private takeCover(at: Vec3, foe: Vec3): void {
-    const to = this.nav.findCover(at, [foe[0], foe[1] + BODY.standEye, foe[2]]);
-    if (!to) return;
+  /** up: how high above the floor the danger is. */
+  private takeCover(at: Vec3, foe: Vec3, up: number = BODY.standEye): boolean {
+    const to = this.nav.findCover(at, [foe[0], foe[1] + up, foe[2]]);
+    if (!to) return false;
     this.plan = { kind: 'cover', to };
     this.path = this.nav.findPath(at, to) ?? [];
+    return true;
   }
 
   // ---- Going where the squad wants it, and looking for enemies
@@ -454,6 +594,8 @@ export class Bot {
     }
     buttons |= step;
     if (plan.kind === 'go' && plan.quiet && known && flat(at, known.at) < 9) buttons |= BTN.walk;
+    // On the way through quiet places it runs as fast as it can, as players do.
+    else if (plan.kind === 'go' && !plan.hunting && !known && calm && step & BTN.forward && flat(at, plan.to) > 5) buttons |= BTN.sprint;
     if ((this.tick + this.seat) % 6 === 0 || !this.gaze) this.gaze = this.corner(eye, this.path) ?? this.gaze;
     // Something in view that it has not made out yet keeps its eyes where they are.
     if (this.gaze && this.sightless) this.look(eye, this.gaze);
@@ -496,6 +638,7 @@ export class Bot {
 
   /** Reloading and changing guns, when there is time for it. */
   private handle(me: PlayerState, calm: boolean): number {
+    if (isThrown(me.slot)) return this.takeGun(me);
     if (!calm || me.action !== ACTION.none) return 0;
     if (me.slot === PISTOL && me.mags[0] + me.spare[0] > 0) return BTN.slot1;
     const { slot } = me;
@@ -503,6 +646,8 @@ export class Bot {
     const { mag, spare } = ammoOf(me, slot);
     return spare > 0 && mag < WEAPONS[slot].magazine * BOT_BODY.reloadShare ? BTN.reload : 0;
   }
+
+  private takeGun = (me: PlayerState): number => (me.primary !== null && me.mags[0] + me.spare[0] > 0 ? BTN.slot1 : BTN.slot2);
 
   /** The furthest point of the way that can be seen: whoever comes will appear there. */
   private corner(eye: Vec3, path: readonly Vec3[]): Vec3 | null {

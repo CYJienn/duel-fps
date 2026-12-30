@@ -130,7 +130,7 @@ The Free Firearm Sound Library
   By: Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney
   Source: https://opengameart.org/content/the-free-firearm-sound-library
   Licence: CC0 1.0
-  Used for: Shots of all guns, near and far. The sniper and the machine gun use the recordings of the rifle, played slower
+  Used for: Shots of all guns, near and far. The sniper and the machine gun use the recordings of the rifle, played slower. Grenades and flashbangs use the crack of the rifle and the bang of the bomb, played faster
 
 Real Foley SFX, 20 recorded sounds
   By: Sound effects by DailySounds (dailysounds.org)
