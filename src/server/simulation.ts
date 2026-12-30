@@ -9,7 +9,7 @@ import { blindMs, reached, startOf, stepFlight, type Flight } from '../shared/gr
 import type { Part } from '../shared/hitboxes.ts';
 import { zoneAt, type GameMap, type Layout, type Spawn, type Vec3 } from '../shared/map.ts';
 import {
-  attackersIn, buttonsIn, cloneMatch, isExtraStart, isPistolRound, newMatch, resumeMatch, stepMatch, type MatchChange, type MatchState,
+  attackersIn, buttonsIn, cloneMatch, isExtraStart, isPistolRound, newMatch, resumeMatch, roundTicks, stepMatch, type MatchChange, type MatchState,
 } from '../shared/match.ts';
 import { clamp, packYaw, unpackPitch, unpackYaw } from '../shared/math.ts';
 import { bodyHeight, BTN, eyeHeight } from '../shared/movement.ts';
@@ -215,7 +215,7 @@ export class Simulation {
       };
     });
     this.vision = new Vision(map, this.players);
-    this.shopUntil = this.match.phaseEndTick + (intact ? 0 : SHOP_TICKS);
+    this.shopUntil = this.shopEnd();
     if (!intact) this.layBomb();
   }
 
@@ -367,7 +367,7 @@ export class Simulation {
     this.grenades = [];
     this.fallen = [];
     this.planted = false;
-    this.shopUntil = this.match.phaseEndTick + SHOP_TICKS;
+    this.shopUntil = this.shopEnd();
     this.vision.reset();
     this.layBomb();
   }
@@ -391,12 +391,23 @@ export class Simulation {
     }
   }
 
+  /** Play time of this round from before a pause. A round that goes on after one begins with another freeze. */
+  private get played(): number {
+    return roundTicks(this.match.size) - this.match.liveTicks;
+  }
+
+  /** When the shop closes, as seen from a freeze. A pause neither opens it again nor takes away what was left of its time. */
+  private shopEnd(): number {
+    return this.played < SHOP_TICKS ? this.match.phaseEndTick + SHOP_TICKS - this.played : this.tick;
+  }
+
   /** Before the start, and for a while after it close to the starting place. */
   canShop(seat: number): boolean {
     const p = this.players[seat];
     if (!p || p.state.hp <= 0 || p.state.use > 0) return false;
-    if (this.match.phase === 'freeze') return true;
-    return this.match.phase === 'live' && this.tick < this.shopUntil && Math.hypot(p.state.x - p.home.x, p.state.z - p.home.z) < SHOP.reachM;
+    const { phase } = this.match;
+    if (phase === 'freeze' && this.played === 0) return true;
+    return (phase === 'freeze' || phase === 'live') && this.tick < this.shopUntil && Math.hypot(p.state.x - p.home.x, p.state.z - p.home.z) < SHOP.reachM;
   }
 
   /** Returns whether anything was bought. */
