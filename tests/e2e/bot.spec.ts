@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { aim, arrived, DUEL, inSight, look, newPlayer, openProxy, originOf, phase, steer, test, zoneSpot } from './helpers.ts';
+import { aim, arrived, buy, DUEL, inSight, look, newPlayer, openProxy, originOf, phase, steer, test, zoneSpot } from './helpers.ts';
 
 const score = (page: Parameters<typeof look>[0]): Promise<string> => page.evaluate(() => (window as any).duel.game.room.score.join(':'));
 
@@ -65,18 +65,33 @@ test('a player who aims well beats the easy bot', async ({ browser }) => {
   let pictures = 0;
   // Two of the first three rounds, so that one lucky bullet of the bot does not decide the test.
   for (let n = 1; n <= 3; n++) {
+    // The bot goes shopping, so Ann does as well: armour first, then the rifle, which closes the shop.
+    await phase(page, 'freeze');
+    const dollars = await page.evaluate(() => (window as any).duel.game.money as number);
+    await buy(page, dollars >= 3700 ? 5 : 4);
+    await page.waitForTimeout(150);
+    await page.keyboard.press(dollars >= 3350 ? 'Digit1' : 'KeyB');
+    await expect(page.locator('#shop')).toBeHidden();
     await phase(page, 'live');
     // Ann brings the bomb to a zone and plants it. The bot stops her or comes to defuse it, so they meet.
     const { at } = await zoneSpot(page);
     let doing: 'nothing' | 'running' | 'planting' | 'shooting' = 'nothing';
+    const lying = (): Promise<[number, number] | null> => page.evaluate(() => {
+      const { bomb } = (window as any).duel.game;
+      return bomb?.state === 'dropped' ? [bomb.x, bomb.z] : null;
+    });
     for (let v = await look(page); v.phase === 'live'; v = await look(page)) {
       const [me, foe] = [v.me!, v.opponent];
       if (!foe || !(await inSight(page, [foe.x, foe.y + 1.3, foe.z]))) {
         if (doing === 'shooting') await aim(page, null);
         if (doing === 'nothing' || doing === 'shooting') {
-          await steer(page, at);
+          await steer(page, await lying() ?? at);
           doing = 'running';
-        } else if (doing === 'running' && await arrived(page)) {
+        } else if (doing === 'running' && await arrived(page) && !(await lying())) {
+          if (Math.hypot(me.x - at[0], me.z - at[1]) > 1) {
+            await steer(page, at);
+            continue;
+          }
           await steer(page, null);
           await page.keyboard.down('KeyE');
           doing = 'planting';
@@ -100,7 +115,6 @@ test('a player who aims well beats the easy bot', async ({ browser }) => {
     await steer(page, null);
     await aim(page, null);
     console.log(`round ${n}: ${await score(page)}`);
-    if (n < 3) await phase(page, 'freeze');
   }
   expect(Number((await score(page)).split(':')[0])).toBeGreaterThanOrEqual(2);
   expect(errors).toEqual([]);

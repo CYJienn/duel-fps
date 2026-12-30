@@ -3,7 +3,8 @@ import { HOME } from '../../shared/map.ts';
 import { packPitch, packYaw } from '../../shared/math.ts';
 import { freshPlayer } from '../../shared/player.ts';
 import { strikeFirst } from '../../shared/strike.ts';
-import type { Shot } from '../../shared/weapons.ts';
+import { gunOf, type Good } from '../../shared/shop.ts';
+import { giveGun, type Shot } from '../../shared/weapons.ts';
 import type { Eye, GameFeedback } from '../game.ts';
 import type { Keyboard } from '../input/keyboard.ts';
 import type { Mouse } from '../input/mouse.ts';
@@ -68,6 +69,12 @@ export class Practice {
     this.reset(kind);
     this.left = timed ? PRACTICE.seconds * TICK_RATE : null;
     this.phase = 'playing';
+  }
+
+  /** Every gun is free here. */
+  take(good: Good): void {
+    const gun = gunOf(good);
+    if (gun !== null && this.prediction.state) giveGun(this.prediction.state, gun);
   }
 
   /** Time stands still while running is false. */

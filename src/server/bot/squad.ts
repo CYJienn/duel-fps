@@ -51,6 +51,8 @@ export class Squad {
   private post = new Map<number, { site: Site; post: Post; since: number }>();
   private lone: number | null = null;
   private defuser: number | null = null;
+  /** Without a bomb: where everybody looks next, and until when. */
+  private readonly roam = new Map<number, { to: Vec3; watch: Vec3[]; until: number }>();
 
   constructor(team: Team, seed: number) {
     this.team = team;
@@ -79,6 +81,7 @@ export class Squad {
     const bots = sim.alive(this.team).filter((s) => sim.players[s]!.bot);
     for (const s of this.orders.keys()) if (!bots.includes(s)) this.orders.delete(s);
     if (bots.length === 0) return;
+    if (!sim.classic) return this.hunt(sim, nav, bots);
     if (sim.attackers === this.team) this.attack(sim, nav, bots);
     else this.defend(sim, nav, bots);
   }
@@ -90,7 +93,7 @@ export class Squad {
   /** Team-mates call out what they see. It takes them a moment. */
   private listen(sim: Simulation): void {
     const delay = ticks(TEAM_BOT.callMs);
-    const marks = sim.vision.marksFor(this.team, sim.tick);
+    const marks = sim.marksFor(this.team);
     for (const m of marks) {
       if (!m.seen) continue;
       const since = this.told.get(m.seat) ?? sim.tick;
@@ -117,6 +120,8 @@ export class Squad {
     this.lone = null;
     this.defuser = null;
     this.nextPlan = sim.tick;
+    this.roam.clear();
+    if (!sim.classic) return;
     const open = this.openSites(sim);
     if (sim.attackers === this.team) {
       // Never the same one three times in a row.
@@ -135,6 +140,35 @@ export class Squad {
       return;
     }
     this.setUp(sim, open);
+  }
+
+  // ---- Without a bomb
+
+  /** Goes where enemies were reported, and otherwise through the map in two groups. */
+  private hunt(sim: Simulation, nav: Nav, bots: number[]): void {
+    const sites = sitesOf(sim.map);
+    const spots = sites.flatMap((s) => s.posts);
+    const news = [...this.reports.values()].map((r) => r.at);
+    bots.forEach((s, i) => {
+      const me = place(sim.players[s]!.state);
+      if (news.length > 0) {
+        const at = news.reduce((a, b) => (nav.walk(me, b) < nav.walk(me, a) ? b : a));
+        return this.orders.set(s, { to: at, watch: [[at[0], at[1] + 1.4, at[2]]], task: null, urgent: false, stay: false });
+      }
+      let now = this.roam.get(s);
+      if (!now) {
+        // The first way leads both groups to different parts of the map.
+        const site = sites[(i + Math.floor(this.random() * 2)) % sites.length]!;
+        now = { to: site.middle, watch: [], until: Infinity };
+      } else if (flat(me, now.to) < 1.5 && now.until === Infinity) now.until = sim.tick + ticks(1500 + 3500 * this.random());
+      else if (sim.tick > now.until) {
+        const away = spots.filter((p) => flat(p.at, me) > 10);
+        const next = this.pick(away.length > 0 ? away : spots);
+        now = { to: next.at, watch: next.watch, until: Infinity };
+      }
+      this.roam.set(s, now);
+      return this.orders.set(s, { to: now.to, watch: now.watch, task: null, urgent: false, stay: false });
+    });
   }
 
   // ---- Attackers
@@ -173,7 +207,8 @@ export class Squad {
       fetcher = [...bots].sort((a, b) => far(a) - far(b))[0]!;
       // Somebody close by picks it up themselves.
       const person = sim.alive(this.team).some((s) => !sim.players[s]!.bot && flat(place(sim.players[s]!.state), at) < 7);
-      if (person && left > ticks(30_000)) fetcher = null;
+      const early = match.phase === 'freeze' || match.liveTicks - left < ticks(6000);
+      if (person && early) fetcher = null;
     }
 
     if (!this.gone) {

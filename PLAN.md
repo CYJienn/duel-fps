@@ -1,6 +1,6 @@
 # PLAN: online tactical FPS, 1v1 to 5v5
 
-Written 28 December 2026. **All five phases are live at https://duel-fps.duel-fps.workers.dev and tested there.** Since 29 December the two licensed guns replace our stand-ins. What nobody has tested yet is listed at the end of the phase 5 results. A single-player mode against a bot was added on 29 December, see [Single player](#single-player-against-a-bot-29-december-2026). Practice, own keys and a guide with a demo video followed on the same day, see [Practice](#practice-own-keys-and-the-guide-29-december-2026). Teams, the bomb, two more maps and phones were built on 30 December. **That version is only on this computer so far**, see [Teams](#teams-the-bomb-two-new-maps-phones-30-december-2026).
+Written 28 December 2026. **All five phases are live at https://duel-fps.duel-fps.workers.dev and tested there.** Since 29 December the two licensed guns replace our stand-ins. What nobody has tested yet is listed at the end of the phase 5 results. A single-player mode against a bot was added on 29 December, see [Single player](#single-player-against-a-bot-29-december-2026). Practice, own keys and a guide with a demo video followed on the same day, see [Practice](#practice-own-keys-and-the-guide-29-december-2026). Teams, the bomb, two more maps and phones were built on 30 December. It is online since 30 December, 14:29, see [Teams](#teams-the-bomb-two-new-maps-phones-30-december-2026). Money, the shop, Deathmatch, two more guns and a larger Depot came on the evening of the same day. **They are not online yet**, see [Money](#money-the-shop-deathmatch-and-a-larger-depot-30-december-2026).
 
 This is an original game. CS:GO is only the reference for how movement and shooting feel. The name, map, weapon names, spray pattern, models and sounds are our own or properly licensed.
 
@@ -132,6 +132,7 @@ src/shared/          no DOM and no three.js in here
   damage.ts          2    body parts, armour, distance
   sounds.ts          5    when a step, jump or landing makes a noise, and what walls block
   player.ts          2    everything about one player, and one 1/60 s step of it
+  shop.ts           10    prices, what somebody can buy, money for a round, the wishes of bots
   match.ts           3    rules of a round and a match: phases, score, sides, layouts, pauses
   nav.ts             6    where a player can walk on this map, shortest ways, cover
 
@@ -179,6 +180,7 @@ src/client/
   render/wardrobe.ts 9    colours of the teams and of the skin
   render/marking.ts  9    the painted zones
   render/bomb.ts     9    the bomb, its lamp and the explosion
+  render/items.ts   10    the guns on the floor
   render/warmup.ts   4    hidden frames before the round
   render/assets.ts   4    GLB, KTX2 and EXR loading
   render/exrWorker.ts  5  unpacks the baked light away from the page
@@ -188,6 +190,7 @@ src/client/
   audio/clips.json   5    where each clip is in sounds.flac, written by tools/audio/pack.py
   ui/screens.ts      1    home, invite, lobby with both teams, room full, reconnect, result, table of players
   ui/radar.ts        9    the small map and the large one
+  ui/shop.ts        10    the shop
   ui/hud.ts          2    health, ammo, crosshair, hit marker, score, clock, reveal marker, weapon list, kill messages
   ui/icons.ts        8    our own drawings of the weapons and the headshot sign
   ui/roundText.ts    3    clock and messages of a round
@@ -211,6 +214,7 @@ tools/bake/build_map.py   4  builds the look of Depot and bakes its light
 tools/bake/outdoor.py     9  the same for Harbour and Old Town, with sun and sky. kit.py and patterns.py belong to it
 tools/bake/build_soldier.py  4  soldier, animation clips, first-person arms and gloves
 tools/bake/build_gear.py  8  the knife and the red dot sight
+tools/bake/build_arms.py  10  the sniper and the machine gun. shapes.py belongs to both
 tools/import-guns.mjs     5  turns the two downloaded guns into the game's own parts and points
 tools/bake/bake.sh        4  runs the builds. lib.py, room.py, preview.sh and check/ belong to it
 tools/look/               4  takes pictures, measures brightness and speed without a match
@@ -228,7 +232,7 @@ assets-src/          original downloads, never published
 
 | Request | Result |
 |---|---|
-| `POST /api/rooms` | `201 { id, path: "/r/<id>" }`. `429` if too many rooms are created. The ID is 128 random bits. `size` 1 to 5, `map` (`depot`, `harbour`, `oldtown`, `random`), `bots` 0 or 1 and `level` set up the room. `400` for anything else |
+| `POST /api/rooms` | `201 { id, path: "/r/<id>" }`. `429` if too many rooms are created. The ID is 128 random bits. `size` 1 to 5, `map` (`depot`, `harbour`, `oldtown`, `random`), `mode` (`classic`, `deathmatch`), `bots` 0 or 1 and `level` set up the room. `400` for anything else |
 | `GET /api/rooms/:id` | `{ status: "open" \| "full" \| "expired", map }`. Never takes a seat, so chat link previews are safe |
 | `GET /api/rooms/:id/ws` | WebSocket upgrade. `403` for a wrong `Origin`, `404` for a room that was never created |
 
@@ -239,7 +243,8 @@ assets-src/          original downloads, never published
 | `join` | `protocol, name (max 16), mapHash, look, reconnectToken?` |
 | `look` | `look: { body, skin }`: the character |
 | `sit` | `seat`: 0 to 4 and 5 to 9 are the teams, 10 to 13 watch. For a place somebody has, it asks them. They agree by asking for ours |
-| `setup` | `setup: { size, map, bots, level }`. Only the owner, only between matches |
+| `setup` | `setup: { size, mode, map, bots, level }`. Only the owner, only between matches |
+| `buy` | `good`: `rifle`, `sniper`, `heavy`, `vest` or `full`. The server checks the money, the time and the place |
 | `start` | none. Only the owner |
 | `loaded` | `map`: this browser could play on it |
 | `watch` | `seat`: whose eyes to look through while dead or watching |
@@ -250,7 +255,9 @@ assets-src/          original downloads, never published
 | `welcome` | `seat, reconnectToken, view: { yaw, pitch, life }, colo` |
 | `refused` | `code`: `full`, `expired`, `version`, `map` |
 | `seat` | `seat`: we have moved |
-| `room` | `phase, setup, map, owner, seats: [{ name, look, bot, connected, loading, holdMs, wants, kills, deaths, assists }], score, round: { number, layout, liveTicks, result: { winner, reason } }, match, seed, end`. `phase` is `lobby`, `freeze`, `live`, `roundEnd`, `paused` or `ended`. `seed` changes every match and decides the random spread and the layouts. Sides and pistol rounds follow from the round number. Sent whenever anything in the room changes |
+| `room` | `phase, setup, map, owner, seats: [{ name, look, bot, connected, loading, holdMs, wants, kills, deaths, assists }], score, round: { number, layout, liveTicks, result: { winner, reason } }, match, seed, end`. `phase` is `lobby`, `freeze`, `live`, `roundEnd`, `paused` or `ended`. `seed` changes every match and decides the random spread. `layout` is null for the defenders, and for everybody in a deathmatch. It is drawn from a second number that never leaves the server. Sides and pistol rounds follow from the round number. Sent whenever anything in the room changes |
+| `table` | `tally`: kills, deaths and assists by seat. `money`: only of the own team. `shop`: we can buy now. Sent when it changes, up to 10 times a second |
+| `floor` | `items: [{ id, gun, x, y, z }]`, `fallen: [{ seat, x, z }]`. Before the start only the guns of the own team |
 | `loop` | `p50, p95, max`: server timer gaps in ms, and `rewindMs`: the furthest rewind, every 5 s |
 
 ### Game messages: binary, little-endian
@@ -263,18 +270,18 @@ assets-src/          original downloads, never published
 | firstSeq | u32 | Number of the first command. Must increase |
 | lastTick | u32 | Newest snapshot received |
 | pingStamp | u16 | Client clock in ms, echoed back for the ping display |
-| *per command:* buttons | u16 | W A S D, jump, crouch, walk, fire, reload, slot 1, slot 2, aim, slot 3, use, drop |
+| *per command:* buttons | u16 | W A S D, jump, crouch, walk, fire, reload, slot 1, slot 2, aim, slot 3, use, drop the bomb, drop the gun |
 | yaw, pitch | u16, i16 | Rounded angles. The client predicts with the same rounded values |
 | viewTime | u32 | The moment at which the others are shown, in 1/256 tick |
 
 The client never sends a position, a hit or damage.
 
-**SNAPSHOT, server to client, 30 per second** (protocol version 8, since teams and the bomb). Everybody gets their own, with only what they may know.
+**SNAPSHOT, server to client, 30 per second** (protocol version 9, since the shop). Everybody gets their own, with only what they may know.
 
 | Block | Fields |
 |---|---|
 | Header | type, flags, tick, ackSeq, queueDepth, pingEcho, pingHold, phase, phaseEndTick, one bit for each living player |
-| You | position, velocity, stance, health, armour, helmet, weapon, magazines, timers, aim, recoil, bloom, flinch, slowdown, planting or defusing, shot number, life number. Missing for spectators |
+| You | position, velocity, stance, health, armour, helmet, weapon in hand, big gun, magazines, timers, aim, recoil, bloom, flinch, slowdown, planting or defusing, shot number, life number. Missing for spectators |
 | Eyes | the same of the player we watch |
 | Bodies | for each player we may see: seat, position, velocity, yaw, pitch, stance, flags (on the ground, alive, helmet, busy with the bomb, weapon), health of team-mates |
 | Marks | enemies for the small map: seat, place, seen now or how long ago |
@@ -687,7 +694,7 @@ The movement changed, so the protocol version is now 7. A page that is still ope
 
 ### Teams, the bomb, two new maps, phones (30 December 2026)
 
-**This version is not online yet.** The live site still has the version from 29 December.
+**Online since 30 December 2026, 14:29** (commit `4077d65`). A battle against a bot was started on the live site afterwards: 22 ms ping, 59 frames a second on Intel UHD graphics at Low, no errors.
 
 You asked for twelve things. The research before it is in [reports/](reports/), "Duel FPS team mode and maps".
 
@@ -749,14 +756,72 @@ A server step with ten bots takes 0.2 to 0.8 ms on this laptop, depending on the
 **Not tested:**
 - A battle with several real people, and the feel with a real mouse.
 - A real phone or tablet. The tests use a phone screen and two fingers simulated by Chrome. The browsers on iPhones are built differently and were not tested at all.
-- This version on the live site.
 - The frame rate with ten people on a weak computer.
 
 **For you to decide:**
 - The female soldier: section 9, "Still open".
 - The Cloudflare plan for matches with ten people: risk R1.
-- "Random" never picks Depot for 4v4 and 5v5, because the hall is too small for ten. You can still choose it yourself.
 - Whether spectators may watch live. They look through the eyes of one player and can change to anybody, so they could tell a friend where the others are. A delay of some seconds would prevent that.
+
+### Money, the shop, Deathmatch and a larger Depot (30 December 2026)
+
+**Not online yet.** It is on the branch `feat/shop-and-deathmatch`, and the user approves the pull request.
+
+You asked for eleven things and answered four questions: Deathmatch has rounds without a bomb and without coming back to life, its guns are bought with money, I build the models of the new guns, and Depot gets about twice the floor.
+
+| You asked for | What it is now |
+|---|---|
+| Classic or Deathmatch when a room is created | A choice on the first page and in the lobby. In a Deathmatch the last team alive wins the round. For the last 25 s everybody is on the small map, so nobody can hide until the end |
+| Dead bodies only for 1 second, but crosses on the map | The body goes one second after the death. The place gets a cross on the small map of both teams, in the player's colour or red for enemies, until the round ends |
+| Buttons for spectators instead of clicks | Two buttons beside the name, on the screen. The left and right keys (A and D, or the arrows) do the same. A spectator's mouse is not captured, so the buttons can be clicked. Whoever is dead keeps the mouse captured for the next round and uses the keys |
+| Opponents must not see where the attackers start | The cross and the red paint on the closed zone are only for the attackers and for spectators. The server does not send the defenders where the others start. The public number for the spread of bullets used to give it away to a changed browser; now a second, secret number decides it |
+| One stab | One slice kills, with or without armour |
+| Larger first map | Depot is 52 x 36 m inside instead of 36 x 24 m: 1,250 m² to walk on. The old hall is the middle. Two side halls with zones A and B, a zone C in the middle, and a room and two corners at each end are new |
+| Everybody's kills, deaths and assists | A live table with Tab, on phones with the button at the top left, and by itself after every round. The gun in hand and the money are shown only for the own team |
+| Anybody can take the bomb | It lies in front of the attackers. Whoever walks over it has it, and the team reads who that is. It can be dropped for somebody else |
+| Drop and take guns, also from enemies | G drops the gun, the fallen leave theirs, walking over one takes it, and E swaps. Ammunition stays in the gun |
+| Shop, money, pistol rounds | Rounds 1 and 7 start with 800 $ and a pistol. Kills, wins, losses, the bomb and staying alive pay. The numbers are in [docs/02](docs/02-gunplay-map.md), section "Match" |
+| Armour, sniper, machine gun | Sniper: 5 rounds, one hit kills except in the legs, scope. Machine gun: 100 rounds, 5.2 s to reload, slow to run with. Armour with or without a helmet |
+| Phones too | Buttons for the shop, dropping and swapping guns. The shop, the table and the first page fit a phone held sideways |
+
+**The two guns are our own work** (`tools/bake/build_arms.py`): shapes, scratches and wear come from a script, designed after no real gun. Their sounds are the recordings of the rifle, played slower, because the original recordings are not in this copy of the repository (Git LFS). Recordings of their own would sound better.
+
+**Balance of the larger Depot,** medium bots on both sides, 156 rounds for each number, so about 8 points up or down are chance:
+
+| The attackers win | 1v1 | 2v2 | 3v3 | 4v4 | 5v5 |
+|---|---|---|---|---|---|
+| Classic | 58% | 51% | 55% | 58% | 48% |
+| Deathmatch | 55% | 46% | 56% | 52% | 55% |
+
+Bots have a rifle in about two thirds of the rounds, a pistol in 30%, and a sniper or machine gun in 5%. The four levels still rank as before.
+
+**Tests in the cloud, on the final code:** types are clean, 233 unit tests (24 new) and 46 server tests (6 new) pass, three times in a row. **All 34 browser tests (2 new) pass in one run of 26 minutes,** with no limit of the shooting or movement tests changed. As before they ran with `DUEL_NO_PICTURE=1`: the 3D scene is prepared but not drawn.
+
+| | 0 ms added | 150 ms added |
+|---|---|---|
+| Key press to movement on the own screen | 13 ms | 9 ms |
+| Corrections of the own position over 2 cm | 0 | 0 |
+| Shots on a running opponent that hit | 4 of 4 | 4 of 4 |
+| Shots aimed 2 m ahead that hit | 0 of 8 | 0 of 8 |
+| Furthest a drawn bullet hole was from the server's | 0.1 cm | 0.1 cm |
+
+Real pictures of the guns, the new Depot, the shop, the table and the phone buttons were looked at one by one. **The demo video was filmed again** on the new Depot with the new rules: 29 s, 20 pictures per second, 1280 x 720, 3.3 MB.
+
+**Mistakes that the tests found, all corrected:**
+- After buying with a number key the shop could open again by itself.
+- B did nothing in the first tenth of a second of a round.
+- When the shop was still open at the end of the buying time, the page "Click to play" came up in the middle of the round. A browser gives the mouse back only after a key or a click. Now the match goes on, "Click to aim" stands under the crosshair, and the next key or click takes the mouse.
+- On a phone the scope covered the buttons, and the bar with the name covered the weapons.
+- Older than this update: somebody on the floor close to a tall crate was taken to be on top of it, and bots found no way from there. On Depot this was 2 of 100 places.
+- A test that took 16 seconds to calculate a way blocked its own network and looked like a broken connection. That was the test, not the game.
+- The tool that lets bots play stopped every match after three rounds, so rounds with much money had never been measured.
+
+**Not tested:**
+- The feel with a real mouse and on a real phone, and what the prices do when people play. All prices and the numbers of the new guns are starting values.
+- The frame rate on a real graphics chip. The larger Depot has more surfaces than before.
+- Several real people in one match.
+
+**For you to know:** on Harbour and Old Town every start of the defenders belongs to one start of the attackers. Somebody who knows the maps can therefore still work out where the attackers are. More starting places would change that.
 
 ---
 

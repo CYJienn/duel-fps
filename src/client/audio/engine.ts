@@ -1,5 +1,5 @@
 import { download } from '../net/download.ts';
-import { isGun, KNIFE, RELOAD_SOUNDS, SOUND, WEAPONS, type Slot } from '../../shared/config.ts';
+import { HEAVY, isGun, KNIFE, PISTOL, RELOAD_SOUNDS, SNIPER, SOUND, WEAPONS, type Slot } from '../../shared/config.ts';
 import { HOME, type Solid, type Vec3 } from '../../shared/map.ts';
 import { blockedShare, type Noise, type Surface } from '../../shared/sounds.ts';
 import clips from './clips.json' with { type: 'json' };
@@ -25,6 +25,18 @@ interface Voice {
   /** Whose hands make it. It moves with them, and stops when their hands do something else. */
   hands: number | null;
 }
+
+/**
+ * Which recording each gun uses, how fast it is played, how loud it is and how long it echoes. The sniper and the
+ * machine gun are our rifle recordings played slower, which makes them deeper and heavier.
+ */
+const VOICE: Readonly<Record<Slot, { gun: 'rifle' | 'pistol'; pace: number; loud: number; long: number }>> = {
+  0: { gun: 'rifle', pace: 1, loud: 1, long: 1 },
+  [PISTOL]: { gun: 'pistol', pace: 1, loud: 1, long: 1 },
+  [KNIFE]: { gun: 'pistol', pace: 1, loud: 0, long: 0 },
+  [SNIPER]: { gun: 'rifle', pace: 0.68, loud: 1.2, long: 1.9 },
+  [HEAVY]: { gun: 'rifle', pace: 0.86, loud: 1.02, long: 0.9 },
+};
 
 /** Everything the player hears. The own gun is plain stereo, everything else has a place in the world. */
 export class AudioEngine {
@@ -188,12 +200,12 @@ export class AudioEngine {
   // ---- Building blocks
 
   /** A clip that is already running, with nothing connected yet. */
-  private source(name: string, gain: number, delay = 0): { source: AudioBufferSourceNode; gain: GainNode; seconds: number } | null {
+  private source(name: string, gain: number, delay = 0, pace = 1): { source: AudioBufferSourceNode; gain: GainNode; seconds: number } | null {
     const { ctx, buffer } = this;
     const list = CLIPS[name];
     if (!ctx || !buffer || !list) return null;
     const [start, length] = list[this.shuffle.pick(name, list.length, Math.random())]!;
-    const rate = 1 + (Math.random() * 2 - 1) * SOUND.pitchSpread;
+    const rate = pace * (1 + (Math.random() * 2 - 1) * SOUND.pitchSpread);
     const source = new AudioBufferSourceNode(ctx, { buffer, playbackRate: rate });
     const level = new GainNode(ctx, { gain });
     source.connect(level);
@@ -202,8 +214,8 @@ export class AudioEngine {
   }
 
   /** Straight to both ears: our own gun, feet and signals. */
-  private plain(name: string, gain: number, send = 0, delay = 0): AudioBufferSourceNode | null {
-    const s = this.source(name, gain, delay);
+  private plain(name: string, gain: number, send = 0, delay = 0, pace = 1): AudioBufferSourceNode | null {
+    const s = this.source(name, gain, delay, pace);
     if (!s) return null;
     s.gain.connect(this.master);
     if (send > 0) s.gain.connect(new GainNode(this.ctx!, { gain: send })).connect(this.room);
@@ -238,9 +250,9 @@ export class AudioEngine {
   }
 
   /** The long echo of a gun. A new shot takes over from the last echo, or a spray would pile them up. */
-  private tail(key: string, name: string, gain: number, pan: number, hz: number): void {
+  private tail(key: string, name: string, gain: number, pan: number, hz: number, pace = 1): void {
     const { ctx } = this;
-    const s = this.source(name, gain);
+    const s = this.source(name, gain, 0, pace);
     if (!ctx || !s) return;
     s.gain.connect(new BiquadFilterNode(ctx, { type: 'lowpass', frequency: hz, Q: 0.5 }))
       .connect(new StereoPannerNode(ctx, { pan })).connect(this.master);
@@ -269,13 +281,15 @@ export class AudioEngine {
       return;
     }
     this.count('own-shot');
-    const gun = slot === 0 ? 'rifle' : 'pistol';
+    const { gun, pace, loud, long } = VOICE[slot];
     const { crack, body, mech, tail } = SOUND.level.own;
-    this.plain(`${gun}-crack`, crack);
-    this.plain(`${gun}-body`, body, SOUND.send.own);
-    this.plain(`${gun}-mech`, mech);
+    this.plain(`${gun}-crack`, crack * loud, 0, 0, pace);
+    this.plain(`${gun}-body`, body * loud, SOUND.send.own * long, 0, pace);
+    this.plain(`${gun}-mech`, mech, 0, 0, pace);
+    // The bolt of the sniper is pulled by hand after every shot.
+    if (slot === SNIPER) this.ownHandling = [this.plain('rifle-bolt', SOUND.level.own.reload, SOUND.send.own / 2, 0.5)].filter((s) => s !== null);
     // Two different echoes, one for each side, make the hall around us wide.
-    for (const side of [-0.7, 0.7]) this.tail(`own${side}`, `${gun}-tail`, tail, side, 20_000);
+    for (const side of [-0.7, 0.7]) this.tail(`own${side}`, `${gun}-tail`, tail * long, side, 20_000, pace);
   }
 
   otherShot(slot: Slot, at: Vec3): void {
@@ -287,14 +301,14 @@ export class AudioEngine {
       return;
     }
     this.count('shot');
-    const gun = slot === 0 ? 'rifle' : 'pistol';
+    const { gun, pace, loud, long } = VOICE[slot];
     const d = this.distanceTo(at);
     const [layer, level] = [shotLayers(d), SOUND.level.other];
-    this.positioned([this.source(`${gun}-crack`, level.crack * layer.crack), this.source(`${gun}-body`, level.body * layer.body)], at, d, SOUND.send.shot, null);
+    this.positioned([this.source(`${gun}-crack`, level.crack * layer.crack * loud, 0, pace), this.source(`${gun}-body`, level.body * layer.body * loud, 0, pace)], at, d, SOUND.send.shot, null);
     const blocked = blockedShare(this.solids, this.ear, at);
     const across = ((at[0] - this.ear[0]) * Math.cos(this.yaw) - (at[2] - this.ear[2]) * Math.sin(this.yaw)) / Math.max(d, 1);
     // An echo comes from the whole hall, so it leans only a little to the side of the gun.
-    this.tail('other', `${gun}-tail`, level.tail * layer.tail * wallGain(blocked / 2), across * 0.4, lowpassHz(d * 2, blocked * 0.6));
+    this.tail('other', `${gun}-tail`, level.tail * layer.tail * long * wallGain(blocked / 2), across * 0.4, lowpassHz(d * 2, blocked * 0.6), pace);
   }
 
   /** at is the player's feet and seat is theirs. null means our own body. */
@@ -312,7 +326,7 @@ export class AudioEngine {
     this.stopHandling(at && seat);
     const parts = noise === 'reload' && isGun(slot)
       ? RELOAD_SOUNDS[slot].map(([share, name]) => [share * WEAPONS[slot].reloadSeconds, name] as const)
-      : [[0.02, (['rifle-deploy', 'pistol-deploy', 'knife-deploy'] as const)[slot]] as const];
+      : [[0.02, slot === KNIFE ? 'knife-deploy' : slot === PISTOL ? 'pistol-deploy' : 'rifle-deploy'] as const];
     if (!at) {
       const level = SOUND.level.own[noise];
       this.ownHandling = parts.map(([delay, name]) => this.plain(name, level, SOUND.send.own / 2, delay)).filter((s) => s !== null);

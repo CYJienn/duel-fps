@@ -5,13 +5,14 @@ import { trace } from '../../src/shared/collision.ts';
 import { MAPS, type MapId } from '../../src/shared/map.ts';
 import { navOf } from '../../src/shared/nav.ts';
 import type { Look } from '../../src/shared/look.ts';
+import type { Item } from '../../src/shared/protocol.ts';
 import type { Team } from '../../src/shared/config.ts';
 import type { BodyView } from '../../src/client/net/interpolation.ts';
 import { clamp } from '../../src/shared/math.ts';
 import { freshPlayer } from '../../src/shared/player.ts';
 import { Renderer } from '../../src/client/render/renderer.ts';
 import { hitboxes, type Pose } from '../../src/shared/hitboxes.ts';
-import { KNIFE, VIEW, WEAPONS, type Quality, type Slot } from '../../src/shared/config.ts';
+import { isPrimary, KNIFE, VIEW, WEAPONS, type Quality, type Slot } from '../../src/shared/config.ts';
 
 const params = new URLSearchParams(location.search);
 const r = new Renderer(document.querySelector('canvas')!, (params.get('quality') ?? 'medium') as Quality);
@@ -36,6 +37,10 @@ export interface Shot {
   /** Draws the hitboxes over the opponent. */
   boxes?: boolean;
   fire?: boolean;
+  /** Milliseconds since the last shot, for the bolt of the sniper. */
+  since?: number;
+  /** Guns on the floor. */
+  items?: Item[];
   /** How far the gun is at the eye, 0 to 1. The world comes closer with it. */
   aim?: number;
   /** Milliseconds since a slice with the knife began. */
@@ -51,7 +56,7 @@ export interface Shot {
   from?: [[number, number, number], [number, number, number]];
   foe?: { x: number; y: number; z: number; yaw: number; pitch?: number; crouch?: number; slot?: Slot; alive?: boolean; vx?: number; vz?: number; seconds?: number; reload?: number; slice?: number; bare?: boolean; busy?: boolean; team?: Team; look?: Look };
 }
-const actions = { reload: 1, ticks: [150, 126, 1] } as const;
+const actions = { reload: 1, ticks: [150, 126, 1, 198, 312] } as const;
 const overlay = new THREE.Group();
 const see = { head: 0xff4040, chest: 0xffd040, stomach: 0x40ff60, legs: 0x40a0ff } as const;
 function drawBoxes(pose: Pose): void {
@@ -177,6 +182,7 @@ function look(s: Shot): void {
   r.camera.updateProjectionMatrix();
   r.camera.updateMatrixWorld(true);
   Object.assign(p, { hp: 100, grounded: true, vx: 0, vz: 0, slot: s.slot ?? 0, action: s.reload === undefined ? 0 : actions.reload, actionTicks: 0 });
+  if (isPrimary(p.slot)) p.primary = p.slot;
   p.mags = s.empty ? [0, 0] : [30, 13];
   if (s.reload !== undefined) p.actionTicks = Math.round((1 - s.reload) * actions.ticks[p.slot]!);
   const action = p.action;
@@ -190,6 +196,11 @@ function look(s: Shot): void {
     r.viewmodel.update(p, s.yaw, s.pitch ?? 0, r.camera, 16, false, s.aim);
     r.effects.light(0, r.viewmodel.muzzle);
   }
+  if (s.since !== undefined) {
+    r.viewmodel.fired(p.slot);
+    r.viewmodel.update(p, s.yaw, s.pitch ?? 0, r.camera, s.since, false, s.aim);
+  }
+  r.floor.show(s.items ?? []);
   if (s.slice !== undefined) {
     r.viewmodel.fired(KNIFE);
     r.viewmodel.update(p, s.yaw, s.pitch ?? 0, r.camera, s.slice, false);

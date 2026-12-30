@@ -1,8 +1,9 @@
-import { BOMB, MATCH } from '../../shared/config.ts';
+import { BOMB, MATCH, MONEY, WEAPONS } from '../../shared/config.ts';
 import { keyName, type Keys } from '../input/keys.ts';
 import { DEMO_SECONDS, demoText, loadDemo } from './demo.ts';
 import { h } from './dom.ts';
 import { keysLine } from './keysControl.ts';
+import { dollars } from './shop.ts';
 
 /** When the video does not arrive or stands still, the guide ends by itself this much later than it should. */
 const PATIENCE_MS = 6000;
@@ -42,17 +43,22 @@ export function guideParts(keys: Keys, onEnd: (() => void) | null): HTMLElement[
     h('div', { cls: 'film' }, video, caption),
     h('div', { cls: 'rules' },
       list('How to win',
-        `One team attacks and has the bomb. It wins a round by planting it at A, B or C and letting it go off after ${BOMB.fuseMs / 1000} seconds.`,
+        `One team attacks. It wins a round by planting the bomb at A, B or C and letting it go off after ${BOMB.fuseMs / 1000} seconds.`,
         `The other team defends. It wins by stopping that until the time is up, or by defusing the bomb, which takes ${BOMB.defuseMs / 1000} seconds.`,
         'A team also wins when nobody of the other one is left. A bomb that ticks must still be defused.',
-        'The zone where the attackers start is closed for that round: the bomb cannot be planted there. It is painted red.',
+        'The bomb lies in front of the attackers. Whoever walks over it carries it. The zone where they start is closed for that round, and only they see that.',
         `The sides change after ${MATCH.halfRounds} rounds. The first to win ${MATCH.roundsToWin} wins the match, or ${MATCH.longRoundsToWin} once it stands ${MATCH.halfRounds} to ${MATCH.halfRounds}.`,
-        `Rounds ${MATCH.pistolRounds.join(' and ')}: pistol and knife only, no helmets.`),
+        `Deathmatch has no bomb: the last team alive wins the round. ${MATCH.revealMs / 1000} seconds before the end everybody is shown on the small map.`),
+      list('Money',
+        `${k('shop')} opens the shop before the start and for a moment after it. Rounds ${MATCH.pistolRounds.join(' and ')} begin with ${dollars(MONEY.start)} and a pistol.`,
+        `A kill, a round won and being alive at the end bring money. A round lost brings less.`,
+        `Whoever survives keeps guns and armour. ${k('toss')} drops your gun, and anybody can walk over it and take it, also an enemy.`),
       list('Tips',
         `${k('use')} plants and defuses while you hold it. ${k('drop')} drops the bomb for a team-mate.`,
         'The small map shows your team, and enemies that somebody sees. ' + `${k('map')} makes it large.`,
         `Stand still when you shoot, and aim at head height. ${k('aim')} brings the gun to your eye for as long as you hold it.`,
-        `${k('slot3')} takes the knife. Two slices kill, but only up close.`,
+        `${k('slot3')} takes the knife. One slice kills, but only up close.`,
+        `The ${WEAPONS[3].name.toLowerCase()} needs its scope: from the hip it hits nobody far away.`,
         `Listen for steps. ${k('walk')} makes yours silent.`)),
     keysLine(keys),
   ];

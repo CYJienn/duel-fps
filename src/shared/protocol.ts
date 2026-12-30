@@ -1,11 +1,12 @@
 import { BOMB_STATES, type Bomb } from './bomb.ts';
-import { BODY, COMBAT, isBotLevel, KNIFE, NET, ROOM, SEATS, TEAM, type BotLevel, type Slot, type Team, type TeamSize } from './config.ts';
+import { BODY, COMBAT, isBotLevel, isMode, isPrimary, KNIFE, NET, ROOM, SEATS, TEAM, WEAPONS, type BotLevel, type GunSlot, type Mode, type Slot, type Team, type TeamSize } from './config.ts';
 import { PARTS, type Part } from './hitboxes.ts';
 import { lookFrom, type Look } from './look.ts';
 import { isMapId, ZONES, type MapId, type Vec3 } from './map.ts';
 import type { RoundResult } from './match.ts';
 import { ALL_BUTTONS } from './movement.ts';
 import type { PlayerState } from './player.ts';
+import { isGood, type Good } from './shop.ts';
 import { NOISES, type Noise } from './sounds.ts';
 
 /* Lobby messages are JSON text. Game messages are little-endian binary. */
@@ -22,6 +23,7 @@ export type Phase = (typeof PHASES)[number];
 export interface Setup {
   /** Players in each team. */
   size: TeamSize;
+  mode: Mode;
   map: MapId | 'random';
   /** Bots take the empty places. */
   bots: boolean;
@@ -40,15 +42,17 @@ export type ClientMessage =
   | { t: 'loaded'; map: MapId }
   /** Whose eyes to look through while dead or watching. */
   | { t: 'watch'; seat: number }
+  | { t: 'buy'; good: Good }
   | { t: 'leave' };
 
 const seatFrom = (v: unknown): number | null => (Number.isInteger(v) && (v as number) >= 0 && (v as number) < SEATS ? (v as number) : null);
 
 export function setupFrom(raw: unknown): Setup | null {
   if (typeof raw !== 'object' || raw === null) return null;
-  const { size, map, bots, level } = raw as Record<string, unknown>;
-  if (!TEAM.sizes.includes(size as TeamSize) || !(map === 'random' || isMapId(map)) || typeof bots !== 'boolean' || !isBotLevel(level)) return null;
-  return { size: size as TeamSize, map, bots, level };
+  // A choice that was saved before there were two modes is a classic one.
+  const { size, mode = 'classic', map, bots, level } = raw as Record<string, unknown>;
+  if (!TEAM.sizes.includes(size as TeamSize) || !isMode(mode) || !(map === 'random' || isMapId(map)) || typeof bots !== 'boolean' || !isBotLevel(level)) return null;
+  return { size: size as TeamSize, mode, map, bots, level };
 }
 
 /** Drops control and direction-override characters. The page still escapes names when showing them. */
@@ -84,6 +88,8 @@ export function parseClientMessage(text: string): ClientMessage | null {
     }
     case 'start':
       return { t: 'start' };
+    case 'buy':
+      return isGood(o.good) ? { t: 'buy', good: o.good } : null;
     case 'loaded':
       return isMapId(o.map) ? { t: 'loaded', map: o.map } : null;
     case 'leave':
@@ -118,8 +124,8 @@ export interface PlayerInfo {
 export interface RoundInfo {
   /** From 1. */
   number: number;
-  /** Which of the map's layouts is used. */
-  layout: number;
+  /** Which of the map's layouts is used. Null for the defenders: it would tell them where the attackers start. */
+  layout: number | null;
   /** Play time the round gets when the freeze ends. */
   liveTicks: number;
   /** Set while the result is on screen. */
@@ -154,7 +160,36 @@ export interface SavedView {
   life: number;
 }
 
+/** A gun on the floor. */
+export interface Item {
+  id: number;
+  gun: GunSlot;
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** What lies on the floor, for everybody: guns, and where somebody has fallen in this round. Sent when it changes. */
+export interface FloorMessage {
+  t: 'floor';
+  items: Item[];
+  fallen: { seat: number; x: number; z: number }[];
+}
+
+/** The table of players, by seat. Sent when it changes. */
+export interface TableMessage {
+  t: 'table';
+  /** Kills, deaths and assists. */
+  tally: (readonly [number, number, number] | null)[];
+  /** Dollars, only of our own team. */
+  money: (number | null)[];
+  /** We can buy something now. */
+  shop: boolean;
+}
+
 export type ServerMessage =
+  | FloorMessage
+  | TableMessage
   | { t: 'welcome'; seat: number; reconnectToken: string; view: SavedView | null; colo: string }
   /** We have moved to another place. */
   | { t: 'seat'; seat: number }
@@ -309,7 +344,7 @@ const FLAG = { ping: 1, you: 2, eyes: 4, bomb: 8 } as const;
 const EVENT_IDS = { shot: 1, hit: 2, damaged: 3, kill: 4, noise: 5 } as const;
 const MAX_EVENTS = 120;
 const NOBODY = 15;
-const BOMB_WEAPON = 3;
+const BOMB_WEAPON = 7;
 /** Enough for every body, mark and event of one snapshot. */
 const scratch = new DataView(new ArrayBuffer(8192));
 
@@ -318,7 +353,9 @@ const at = (m: number): number => Math.max(-32767, Math.min(32767, Math.round(m 
 const mm = (m: number): number => Math.max(-32767, Math.min(32767, Math.round(m * 1000)));
 const u8 = (n: number): number => Math.max(0, Math.min(255, Math.round(n)));
 /** Anything unknown is the knife, which can do the least from afar. */
-const slotOf = (n: number): Slot => (n === 0 || n === 1 ? n : KNIFE);
+const slotOf = (n: number): Slot => (n >= 0 && n < WEAPONS.length ? (n as Slot) : KNIFE);
+/** The big gun as one number. 0 stands for none. */
+const NO_GUN = 0;
 const bits = (...flags: boolean[]): number => flags.reduce((n, f, i) => n | (f ? 1 << i : 0), 0);
 
 /** Walks through a buffer, so the field order is written down once for each direction. */
@@ -350,7 +387,9 @@ class Cursor {
 function putYou(c: Cursor, p: PlayerState): void {
   for (const n of [p.x, p.y, p.z, p.vx, p.vy, p.vz]) c.pf32(n);
   c.pu8(bits(p.grounded, p.jumpHeld, p.triggerUsed, p.helmet) | (p.slot << 4));
-  for (const n of [p.crouch, p.hp, p.armour, p.mags[0], p.mags[1], p.spare[0], p.spare[1], p.action, p.actionTicks, p.aim]) c.pu8(n);
+  c.pu8(p.primary === null ? NO_GUN : p.primary + 1);
+  for (const n of [p.crouch, p.hp, p.armour, p.mags[0], p.mags[1], p.spare[0], p.spare[1], p.action, p.aim]) c.pu8(n);
+  c.pu16(p.actionTicks);
   c.pi16(p.cooldown);
   c.pu16(p.recoil);
   c.pu16(p.bloom);
@@ -365,18 +404,20 @@ function putYou(c: Cursor, p: PlayerState): void {
 function getYou(c: Cursor): PlayerState {
   const [x, y, z, vx, vy, vz] = [c.f32(), c.f32(), c.f32(), c.f32(), c.f32(), c.f32()];
   const f = c.u8();
+  const gun = c.u8() - 1;
   const crouch = Math.min(BODY.crouchTicks, c.u8());
   const [hp, armour] = [c.u8(), c.u8()];
   const mags: [number, number] = [c.u8(), c.u8()];
   const spare: [number, number] = [c.u8(), c.u8()];
-  const [action, actionTicks] = [c.u8(), c.u8()];
+  const action = c.u8();
   const aim = Math.min(COMBAT.aimTicks, c.u8());
+  const actionTicks = c.u16();
   const cooldown = c.i16();
   const [recoil, bloom] = [c.u16(), c.u16()];
   const [flinchUp, flinchRight] = [c.i16(), c.i16()];
   const [slow, shotNumber] = [c.u16(), c.u16()];
   return {
-    x, y, z, vx, vy, vz, crouch, slow, hp, armour, mags, spare, action, actionTicks, aim, cooldown, recoil, bloom,
+    x, y, z, vx, vy, vz, crouch, slow, hp, armour, primary: isPrimary(gun) ? gun : null, mags, spare, action, actionTicks, aim, cooldown, recoil, bloom,
     flinchUp, flinchRight, shotNumber, life: c.u8(), use: c.u16(),
     grounded: (f & 1) !== 0, jumpHeld: (f & 2) !== 0, triggerUsed: (f & 4) !== 0, helmet: (f & 8) !== 0, slot: slotOf(f >> 4),
   };
@@ -429,7 +470,7 @@ function putEvent(c: Cursor, e: GameEvent): void {
   switch (e.t) {
     case 'shot':
       c.pu8(e.seat);
-      c.pu8(e.slot | (TARGETS.indexOf(e.target) << 2));
+      c.pu8(e.slot | (TARGETS.indexOf(e.target) << 3));
       c.pu16(e.number);
       putPlace(c, ...e.from);
       putPlace(c, ...e.to);
@@ -446,7 +487,7 @@ function putEvent(c: Cursor, e: GameEvent): void {
       break;
     case 'kill':
       c.pu8((e.seat ?? NOBODY) | (e.victim << 4));
-      c.pu8((e.weapon === 'bomb' ? BOMB_WEAPON : e.weapon) | (e.headshot ? 4 : 0));
+      c.pu8((e.weapon === 'bomb' ? BOMB_WEAPON : e.weapon) | (e.headshot ? 8 : 0));
       break;
     case 'noise':
       c.pu8(e.seat | (NOISES.indexOf(e.noise) << 4));
@@ -458,7 +499,7 @@ function getEvent(c: Cursor): GameEvent | null {
   switch (c.u8()) {
     case EVENT_IDS.shot: {
       const [seat, f, number] = [c.u8(), c.u8(), c.u16()];
-      return { t: 'shot', seat, slot: slotOf(f & 3), number, from: getPlace(c), to: getPlace(c), target: TARGETS[f >> 2] ?? 'none' };
+      return { t: 'shot', seat, slot: slotOf(f & 7), number, from: getPlace(c), to: getPlace(c), target: TARGETS[f >> 3] ?? 'none' };
     }
     case EVENT_IDS.hit: {
       const [part, damage, f] = [PARTS[c.u8()], c.u8(), c.u8()];
@@ -471,7 +512,7 @@ function getEvent(c: Cursor): GameEvent | null {
     case EVENT_IDS.kill: {
       const [who, f] = [c.u8(), c.u8()];
       const seat = who & 15;
-      return { t: 'kill', seat: seat === NOBODY ? null : seat, victim: who >> 4, weapon: (f & 3) === BOMB_WEAPON ? 'bomb' : slotOf(f & 3), headshot: (f & 4) !== 0 };
+      return { t: 'kill', seat: seat === NOBODY ? null : seat, victim: who >> 4, weapon: (f & 7) === BOMB_WEAPON ? 'bomb' : slotOf(f & 7), headshot: (f & 8) !== 0 };
     }
     case EVENT_IDS.noise: {
       const f = c.u8();

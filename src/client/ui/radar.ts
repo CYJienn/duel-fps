@@ -15,9 +15,9 @@ const ENEMY = '#ff4b38';
 const BOMB = '#ff5a47';
 
 /** What the maps show. In practice there is only the player. */
-export type Shown = Pick<Game, 'map' | 'layout' | 'marks' | 'bomb' | 'views' | 'camera' | 'team' | 'body' | 'nameOf'>;
+export type Shown = Pick<Game, 'map' | 'layout' | 'marks' | 'bomb' | 'views' | 'camera' | 'team' | 'body' | 'nameOf' | 'floor'>;
 export const alone = (map: GameMap, body: Game['body']): Shown =>
-  ({ map, layout: null, marks: [], bomb: null, views: new Map(), camera: 0, team: 0, body, nameOf: () => '' });
+  ({ map, layout: null, marks: [], bomb: null, views: new Map(), camera: 0, team: 0, body, nameOf: () => '', floor: { items: [], fallen: [] } });
 
 /** The walls and zones of a map, drawn once from the same solids that stop the players. */
 function drawMap(map: GameMap): HTMLCanvasElement {
@@ -97,15 +97,15 @@ export class Radar {
 
     const px = sharp * (big ? 1.35 : 1);
     this.letters(game, to, px);
+    this.fallen(game, to, px);
     this.marks(game, to, px);
     this.bomb(game, to, px);
     const mine = game.camera;
     for (const v of game.views.values()) {
-      if (v.seat === mine || (game.team !== null && teamOf(v.seat) !== game.team)) continue;
+      if (v.seat === mine || !v.alive || (game.team !== null && teamOf(v.seat) !== game.team)) continue;
       const colour = game.team === null ? TEAM_COLOURS[teamOf(v.seat)!]! : MATE_COLOURS[v.seat % MATE_COLOURS.length]!;
       const [x, y] = this.keep(to(v.x, v.z), w, h, 7 * px);
-      if (v.alive) this.arrow(x, y, turn - v.yaw, 7 * px, colour);
-      else this.cross(x, y, 4.5 * px, colour);
+      this.arrow(x, y, turn - v.yaw, 7 * px, colour);
       if (big) this.text(game.nameOf(v.seat), x, y - 14 * px, 11 * px, colour);
     }
     const [x, y] = to(eye.x, eye.z);
@@ -128,6 +128,16 @@ export class Radar {
       const closed = name === layout?.closed;
       this.text(name, x, y, (this.big ? 26 : 19) * px, closed ? '#ff7461' : '#ffd68a');
       if (closed) this.cross(x, y, 11 * px, '#ff7461aa');
+    }
+  }
+
+  /** A cross where somebody of either team has fallen in this round. */
+  private fallen({ floor, team }: Shown, to: (x: number, z: number) => [number, number], px: number): void {
+    for (const { seat, x, z } of floor.fallen) {
+      const [cx, cy] = to(x, z);
+      const colour = team === null ? TEAM_COLOURS[teamOf(seat)!]! : teamOf(seat) === team ? MATE_COLOURS[seat % MATE_COLOURS.length]! : ENEMY;
+      this.cross(cx, cy, 6 * px, '#000c');
+      this.cross(cx, cy, 4.6 * px, colour);
     }
   }
 

@@ -12,12 +12,14 @@ export const ACTIONS = {
   jump: ['Jump', BTN.jump, 'Space'],
   crouch: ['Crouch', BTN.crouch, 'KeyC'],
   walk: ['Walk silently', BTN.walk, 'ShiftLeft'],
-  slot1: ['Rifle', BTN.slot1, 'Digit1'],
+  slot1: ['Big gun', BTN.slot1, 'Digit1'],
   slot2: ['Pistol', BTN.slot2, 'Digit2'],
   slot3: ['Knife', BTN.slot3, 'Digit3'],
-  use: ['Plant or defuse', BTN.use, 'KeyE'],
-  drop: ['Drop the bomb', BTN.drop, 'KeyG'],
-  /** Not a button of the soldier: it only changes our own screen. */
+  use: ['Plant, defuse or swap guns', BTN.use, 'KeyE'],
+  toss: ['Drop your gun', BTN.toss, 'KeyG'],
+  drop: ['Drop the bomb', BTN.drop, 'KeyX'],
+  /** Not buttons of the soldier: they only change our own screen. */
+  shop: ['Shop', 0, 'KeyB'],
   map: ['Large map', 0, 'KeyM'],
 } as const;
 export type Action = keyof typeof ACTIONS;
@@ -29,7 +31,7 @@ export type Keys = Record<Action, string>;
 const SPARE: Record<string, Action> = { ArrowUp: 'forward', ArrowDown: 'back', ArrowLeft: 'left', ArrowRight: 'right', ShiftRight: 'walk' };
 
 /** Actions that keys saved before December 2026 do not know, and keys for them when their normal one is already taken. */
-const NEWER: readonly Action[] = ['aim', 'slot3', 'use', 'drop', 'map'];
+const NEWER: readonly Action[] = ['aim', 'slot3', 'use', 'drop', 'toss', 'shop', 'map'];
 const FREE = ['Mouse1', 'KeyQ', 'KeyE', 'KeyF', 'KeyV', 'KeyX', 'KeyZ', 'KeyG', 'KeyT', 'KeyH', 'KeyB', 'KeyN', 'Mouse3', 'Mouse4'] as const;
 
 const STORE = 'duel:keys';

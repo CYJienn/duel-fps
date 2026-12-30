@@ -1,6 +1,6 @@
 # Duel FPS
 
-A tactical shooter that runs in the browser: plant the bomb or stop it, from one against one up to five against five. Send a link to your friends, and let bots with four levels fill the empty places. Three maps, spectators, your own character, and a practice mode that helps you find your sensitivity. On computers and phones. No account, no install.
+A tactical shooter that runs in the browser: plant the bomb or stop it, or play Deathmatch with guns only, from one against one up to five against five. Win rounds, earn money and buy better guns. Send a link to your friends, and let bots with four levels fill the empty places. Three maps, spectators, your own character, and a practice mode that helps you find your sensitivity. On computers and phones. No account, no install.
 
 **Play it now: https://duel-fps.duel-fps.workers.dev**
 
@@ -31,14 +31,14 @@ You need a computer with a keyboard and mouse and a recent version of Chrome, or
 1. Open https://duel-fps.duel-fps.workers.dev, type your name and choose **1v1** to **5v5**.
 2. Click **Battle with friends**, then **Copy link**, and send it to your friends. They click **Join battle**.
 3. Everybody chooses a place: **Join** a free one, **Take over** a bot, **Ask to swap** with a person, or **Watch** as one of four spectators.
-4. The host chooses the map (or **Random**), whether bots fill the empty places, and how good they are.
+4. The host chooses **Classic** (with the bomb) or **Deathmatch** (no bomb), the map (or **Random**), whether bots fill the empty places, and how good they are.
 5. The host clicks **Start**. Then everybody clicks **Play**. The mouse is captured until you press **Esc**.
 
 If somebody loses the connection, their place is held for 30 seconds. A duel waits for them; in bigger battles a bot plays on until they are back. Refreshing the page brings you back to the same place. You can also join a battle that is running: you watch until the next round. A room closes after an hour without use.
 
 ### Alone, against bots
 
-Choose the size, click **Play against bots**, choose the map and the level, then **Start** and **Play**.
+Choose the size and the mode, click **Play against bots**, choose the map and the level, then **Start** and **Play**.
 
 | Level | What to expect |
 |---|---|
@@ -71,7 +71,7 @@ Click **Practice** on the first page. Four bots stand or run in front of you and
 | The last bullet hit the head | 50 more |
 | The bot was moving | 50 more |
 
-At the end you see your points, headshots and accuracy. Your best timed score for each kind of bot is kept in your browser. Guns, recoil, damage and speed are the same as in a match, except that you always have another magazine. Sensitivity and keys stay changed for every match.
+At the end you see your points, headshots and accuracy. Your best timed score for each kind of bot is kept in your browser. Guns, recoil, damage and speed are the same as in a match, except that you always have another magazine, and every gun in the shop (**B**) is free. Sensitivity and keys stay changed for every match.
 
 ### On your own computer
 
@@ -103,48 +103,89 @@ These are the normal keys. You can change those marked with * in **Settings**, i
 |---|---|
 | W A S D * or arrow keys | Move |
 | Mouse | Look |
-| Left click * | Fire (hold for the rifle), or slice with the knife |
+| Left click * | Fire (hold for the rifle and the machine gun), or slice with the knife |
 | R * | Reload |
 | Right click * | Hold to aim. The gun goes down again when you let go. With the knife it slices |
-| 1 / 2 / 3 * | Rifle / pistol / knife |
+| 1 / 2 / 3 * | Big gun / pistol / knife. In the shop: buy the thing with this number |
+| B * | Open and close the shop |
 | Shift * | Hold to walk silently: slower than running, a little faster than crouching |
 | C * | Crouch |
 | Space * | Jump |
-| E * | Hold to plant or defuse the bomb |
-| G * | Drop the bomb for a team-mate |
+| E * | Hold to plant or defuse the bomb. Next to a gun on the floor: swap yours for it |
+| G * | Drop your gun |
+| X * | Drop the bomb for a team-mate |
 | M * | Large map, and small again |
 | Tab | Hold for the table of players |
+| A and D, or left and right arrow | While you watch: the player before, the next player |
 | Esc | Free the mouse, open the settings and change your place |
 | F3 | Ping, frame rate, network details and bullet cone |
 | F4 | Next graphics level |
 
-**On a phone:** the left thumb moves (push a little to walk silently), the right thumb turns. Fire, aim, jump, crouch and reload are buttons at the right. Hold the bomb button to plant or defuse. Tap a weapon at the bottom to take it, and the small map to make it large.
+**On a phone:** the left thumb moves (push a little to walk silently), the right thumb turns. Fire, aim, jump, crouch and reload are buttons at the right. Hold the bomb button to plant or defuse. The buttons for the shop, for dropping your gun and for swapping guns appear when you can use them. Tap a weapon at the bottom to take it, and the small map to make it large. While you watch, two buttons beside the name change the player.
 
 ### Rules
 
-- One team attacks and has the bomb. It wins a round by planting it in zone **A, B or C** and letting it go off after 40 seconds. Depot has only A and B.
+**Classic**
+
+- One team attacks. It wins a round by planting the bomb in zone **A, B or C** and letting it go off after 40 seconds.
+- **The bomb lies on the floor in front of the attackers.** Whoever walks over it carries it, and the team is told who that is. They can drop it for a team-mate.
 - The other team defends. It wins by stopping that until the time is up (75 to 100 seconds), or by defusing the bomb.
 - A team also wins when nobody of the other one is left. A bomb that ticks must still be defused.
 - Planting takes 3.2 seconds, defusing 7. Letting go starts it again.
-- **Where the teams start changes** from round to round. The zone in which the attackers start is closed for that round and painted red.
+- **Where the teams start changes** from round to round. On Harbour and Old Town the attackers start in one of the zones. It is closed for that round. Only the attackers see that; the defenders have to find out.
+
+**Deathmatch**
+
+- No bomb. The last team alive wins the round.
+- For the last 25 seconds everybody is shown on the small map. When the time is up, the team with more people left wins, then the healthier one. If they are equal, nobody gets the round.
+
+**Both**
+
 - **The sides change after 6 rounds. The first to win 7 rounds wins. At 6 to 6 it goes on until a team has 8.**
-- **Rounds 1 and 7 have only pistol and knife, and no helmets.** All others have every weapon and a helmet. Everyone always has body armour.
-- Health, armour and ammunition are full again every round. Bullets do not hurt your own team, but the bomb hurts everybody.
+- **Rounds 1 and 7 are pistol rounds:** everybody starts again with a pistol, a knife and $800.
+- Health and ammunition are full again every round. Whoever survived keeps the gun, the armour and the helmet. Whoever died starts with a pistol.
+- Bullets do not hurt your own team, but the bomb hurts everybody.
+- Bodies disappear after one second. A cross on the small map of both teams shows where somebody fell, until the round ends.
 - When you die, you watch your team until the round ends.
+
+### Money and the shop
+
+The shop is open before the start and for 15 seconds after it, as long as you stay close to where you started.
+
+| You get | |
+|---|---|
+| Kill with rifle, pistol or machine gun | $300 |
+| Kill with the sniper / the knife | $100 / $1,500 |
+| Your team wins the round | $3,250, or $3,500 with the bomb |
+| Your team loses the round | $1,900, then $2,400, $2,900 and $3,400 for every further loss in a row |
+| You are alive at the end | $300 |
+| You plant or defuse | $300. The whole team gets $800 more when the bomb was planted and the round is lost |
+
+| You can buy | |
+|---|---|
+| 1 Rifle | $2,700 |
+| 2 Sniper | $4,750 |
+| 3 Machine gun | $4,200 |
+| 4 Armour | $650 |
+| 5 Armour and helmet | $1,000, or $350 for the helmet alone |
+
+Nobody can have more than $16,000. At 6 to 6 everybody starts again with $10,000.
+
+**Guns on the floor:** a dropped gun, or that of somebody who fell, can be taken by anybody, also by an enemy. Walk over it if you have no big gun. If you have one, press **E** to swap.
 
 ### Weapons
 
-| | Rifle | Pistol | Knife |
-|---|---|---|---|
-| Fire | Automatic, 620 rounds a minute | One shot per click, up to 380 a minute | Two slices a second |
-| Magazine / spare | 30 / 90 | 13 / 39 | |
-| Base damage | 35 | 32 | 50, always. Two slices kill |
-| Reload | 2.5 s | 2.1 s | |
-| Running speed | 5.46 m/s | 6.1 m/s | 6.35 m/s |
-| Silent walk (Shift) | 2.3 m/s | 2.57 m/s | 2.67 m/s |
-| Crouched | 1.85 m/s | 2.07 m/s | 2.15 m/s |
-| Aiming (right click) | Red dot sight, 1.7 times closer | 1.3 times closer, no sight | |
-| Reach | | | 1.7 m, not through walls |
+| | Rifle | Sniper | Machine gun | Pistol | Knife |
+|---|---|---|---|---|---|
+| Fire | Automatic, 620 rounds a minute | One shot, then the bolt: 44 a minute | Automatic, 720 a minute | One shot per click, up to 380 a minute | Two slices a second |
+| Magazine / spare | 30 / 90 | 5 / 15 | 100 / 100 | 13 / 39 | |
+| Base damage | 35 | 115. One hit kills, except in the legs | 31 | 32 | One slice kills |
+| Reload | 2.5 s | 3.3 s | 5.2 s | 2.1 s | |
+| Running speed | 5.46 m/s | 5.0 m/s | 4.6 m/s | 6.1 m/s | 6.35 m/s |
+| Aiming (right click) | Red dot sight, 1.7 times closer | Scope, 3.6 times closer | 1.4 times closer | 1.3 times closer, no sight | |
+| Reach | | | | | 1.7 m, not through walls |
+
+With every gun, walking silently is about 42% and crouching 34% of the running speed. The sniper hits almost nothing from the hip.
 
 While you aim, bullets spread less, you move slower, and the mouse slows down by as much as the picture grows.
 
@@ -152,9 +193,11 @@ Damage is multiplied by 4 for the head, 1.25 for the stomach and 0.75 for the le
 
 ### On the screen
 
-- **Top right:** the small map with you, your team, the zones, and enemies that somebody in your team sees. Below it are the name of the place and your ping, then every kill for 5 seconds.
+- **Top right:** the small map with you, your team, the zones, and enemies that somebody in your team sees. Below it are the name of the place and your ping, then every kill for 5 seconds. Crosses mark who has fallen: team-mates in their colour, enemies in red.
 - **Top middle:** the score, the time, and who is still alive.
-- **Bottom right:** your three weapons with their keys. The one in your hand glows. A rifle you cannot have in this round is faded. Your ammunition is below.
+- **Bottom left:** your money, health and armour.
+- **Bottom right:** your weapons with their keys. The one in your hand glows. Your ammunition is below.
+- **The table** (Tab, and by itself after every round) shows everybody's kills, deaths and assists. The gun and the money of a player are shown only to their own team.
 - Team-mates have their name above them, also behind walls.
 
 ### Tips
@@ -295,7 +338,7 @@ All values for movement, weapons, rounds, bots, sound and light are in [src/shar
 src/client/       graphics, input, sound and menus
 src/server/       Worker, the MatchRoom Durable Object and the bots
 src/shared/       movement, collision, weapons, rules and messages, used by both sides
-public/assets/    the finished files the game loads. A player downloads 11 MB once, and 12 to 14 MB for each map
+public/assets/    the finished files the game loads. A player downloads 12 MB once, and 11 to 15 MB for each map
 assets-src/       original downloads. Keep this repo private because of them
 tests/            unit, room and two-browser tests
 tools/            art and sound pipeline, scripted players, delay simulator, picture tool
@@ -313,9 +356,9 @@ CREDITS.md        source, author and licence of every asset
 
 | Kind | Command | What it covers |
 |---|---|---|
-| Unit | `npm run test:unit` | Movement, collision, weapons, aiming, knife, damage, rounds and the bomb, all three maps, who is told what, bots, practice, keys, looks, sounds, file sizes, licences |
-| Room | `npm run test:room` | The real server code: places and swapping, spectators, reconnecting, invite links, rounds, the bomb, bots |
-| Browser | `npm run test:e2e` | Shooting, moving, whole matches with a change of sides and a rematch, with 0 and 150 ms of added delay. Planting, defusing and the explosion. Three friends with bots who swap and watch. A phone screen with two thumbs. The character page. Practice, own keys and the guide. Zoom, knife, weapon list and kill messages |
+| Unit | `npm run test:unit` | Movement, collision, weapons, aiming, knife, damage, rounds and the bomb, money, the shop and guns on the floor, all three maps, who is told what, bots, practice, keys, looks, sounds, file sizes, licences |
+| Room | `npm run test:room` | The real server code: places and swapping, spectators, reconnecting, invite links, rounds, the bomb, the shop, who is told about money and starts, bots |
+| Browser | `npm run test:e2e` | Shooting, moving, whole matches with a change of sides and a rematch, with 0 and 150 ms of added delay. Planting, defusing and the explosion. Deathmatch with the shop, a gun that changes hands, crosses and the table. The sniper with its scope. Three friends with bots who swap and watch. A phone screen with two thumbs. The character page. Practice, own keys and the guide. Zoom, knife, weapon list and kill messages |
 
 The browser tests use the Chrome on your computer. Close other heavy programs first, plug in the charger, and wait a few minutes after a restart.
 
@@ -352,6 +395,7 @@ Run these in Git Bash, from the project folder. `<work>` is the full path of an 
 | Map and its light | `sh tools/bake/bake.sh <depot, harbour or oldtown> <work>` |
 | Guns | `node tools/import-guns.mjs <work>`, then `node tools/optimise-assets.mjs model <work>/rifle.glb rifle` and the same for `pistol` |
 | Knife and red dot sight | `blender -b --factory-startup -P tools/bake/build_gear.py -- <work>`, then `node tools/optimise-assets.mjs model <work>/gear.glb gear` |
+| Sniper and machine gun | `blender -b --factory-startup -P tools/bake/build_arms.py -- <work>`, then `node tools/optimise-assets.mjs model <work>/arms.glb arms` |
 | Soldier and arms | `blender -b --factory-startup -P tools/bake/build_soldier.py -- <copy of assets-src/opponent> <work>/soldier.glb`, then `node tools/optimise-assets.mjs model <work>/soldier.glb soldier` |
 | Sounds | `blender -b --factory-startup -P tools/audio/pack.py -- .` |
 | Download the free originals again | `node tools/assets/download.mjs` (not the two guns, which need a Sketchfab account) |

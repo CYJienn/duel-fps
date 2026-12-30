@@ -6,7 +6,7 @@ import { hitboxes, hitPlayer, localHitboxes, middleOf, PARTS, type Pose, type Ca
 import { HOME } from '../../src/shared/map.ts';
 import { packPitch, packYaw } from '../../src/shared/math.ts';
 import { bodyHeight, BTN, eyeHeight } from '../../src/shared/movement.ts';
-import { freshPlayer, stepPlayer, type PlayerState } from '../../src/shared/player.ts';
+import { freshPlayer, NOTHING, stepPlayer, type PlayerState } from '../../src/shared/player.ts';
 import { SPRAY } from '../../src/shared/sprayPattern.ts';
 import { strike } from '../../src/shared/strike.ts';
 import { ACTION, aimAngles, coneOf, reloadTicks, type Shot } from '../../src/shared/weapons.ts';
@@ -218,8 +218,8 @@ describe('knife', () => {
   const slice = (at: Pose, dir: readonly [number, number, number] = [0, 0, -1], solids: typeof HOME.solids = []) =>
     strike(solids, { slot: KNIFE, origin: [0, 1.6, 0], dir }, at).hit;
 
-  it('comes out with its own key, also in pistol rounds, and needs no ammunition', () => {
-    const p = freshPlayer(HOME.spawns[0], true);
+  it('comes out with its own key, also without a big gun, and needs no ammunition', () => {
+    const p = freshPlayer(HOME.spawns[0], NOTHING);
     step(p, BTN.slot3);
     expect([p.slot, p.action]).toEqual([KNIFE, ACTION.deploy]);
     const ticks = Math.round(WEAPONS[KNIFE].deploySeconds * TICK_RATE);
@@ -230,7 +230,7 @@ describe('knife', () => {
     expect(slices.length).toBe(7);
     expect(slices.every((s) => s.slot === KNIFE && Math.abs(s.dir[0]) + Math.abs(s.dir[1]) < 1e-4)).toBe(true);
     expect([...p.mags, ...p.spare, p.action]).toEqual([...before, ACTION.none]);
-    // The rifle does not exist in a pistol round.
+    // There is no big gun to take.
     step(p, BTN.slot1);
     expect(p.slot).toBe(KNIFE);
     step(p, BTN.slot2);
@@ -241,13 +241,11 @@ describe('knife', () => {
     expect(WEAPONS[KNIFE].runSpeed).toBeGreaterThan(Math.max(WEAPONS[0].runSpeed, WEAPONS[1].runSpeed));
   });
 
-  it('two slices kill and one does not, wherever they land, with or without armour', () => {
+  it('one slice kills, with or without armour', () => {
     for (const part of PARTS) for (const [armour, helmet] of [[0, false], [100, true], [5, true]] as const) {
       // The game always counts a slice as the chest. The other parts would only be stronger, except the legs.
       if (part !== 'chest') continue;
-      const { hp } = damageFor(KNIFE, part, 1, armour, helmet);
-      expect(hp, `${part} ${armour}`).toBeLessThan(COMBAT.hp);
-      expect(2 * hp, `${part} ${armour}`).toBeGreaterThanOrEqual(COMBAT.hp);
+      expect(damageFor(KNIFE, part, 1, armour, helmet).hp, `${part} ${armour}`).toBeGreaterThanOrEqual(COMBAT.hp);
     }
   });
 

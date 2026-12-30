@@ -1,20 +1,25 @@
 import { blastAt, newBomb, onFloor, taskFor, taskTicks, FUSE_TICKS, type Bomb, type Stage, type Task } from '../shared/bomb.ts';
 import { blocked, trace } from '../shared/collision.ts';
-import { BOMB, COMBAT, NET, SEATS, SIGHT, SOUND, TEAM, teamOf, TICK_MS, TICK_RATE, WEAPONS, type Slot, type Team, type TeamSize } from '../shared/config.ts';
+import {
+  BOMB, COMBAT, FLOOR, MATCH, MONEY, NET, SEATS, SHOP, SIGHT, SOUND, TEAM, teamOf, TICK_MS, TICK_RATE, WEAPONS,
+  type Mode, type Primary, type Slot, type Team, type TeamSize,
+} from '../shared/config.ts';
 import { damageFor } from '../shared/damage.ts';
 import type { Part } from '../shared/hitboxes.ts';
 import { zoneAt, type GameMap, type Layout, type Spawn, type Vec3 } from '../shared/map.ts';
 import {
-  attackersIn, buttonsIn, cloneMatch, isPistolRound, newMatch, resumeMatch, stepMatch, type MatchChange, type MatchState,
+  attackersIn, buttonsIn, cloneMatch, isExtraStart, isPistolRound, newMatch, resumeMatch, stepMatch, type MatchChange, type MatchState,
 } from '../shared/match.ts';
-import { clamp, packYaw } from '../shared/math.ts';
+import { clamp, packYaw, unpackYaw } from '../shared/math.ts';
 import { BTN, eyeHeight } from '../shared/movement.ts';
-import { clonePlayer, freshPlayer, stepPlayer, type PlayerState } from '../shared/player.ts';
-import type { BodyState, Command, GameEvent, Snapshot } from '../shared/protocol.ts';
+import { navOf } from '../shared/nav.ts';
+import { clonePlayer, freshPlayer, kitOf, NOTHING, stepPlayer, type Kit, type PlayerState } from '../shared/player.ts';
+import type { BodyState, Command, GameEvent, Item, Mark, Snapshot } from '../shared/protocol.ts';
 import { shotRandom } from '../shared/rng.ts';
+import { gunOf, lossMoney, priceFor, purse, rewardFor, type Good } from '../shared/shop.ts';
 import { NoiseMaker } from '../shared/sounds.ts';
 import { strikeFirst } from '../shared/strike.ts';
-import type { Shot } from '../shared/weapons.ts';
+import { giveGun, loseGun, type Shot } from '../shared/weapons.ts';
 import { canHear } from './audibility.ts';
 import type { Bot } from './bot/bot.ts';
 import { InputQueue } from './inputQueue.ts';
@@ -45,7 +50,23 @@ export interface SimPlayer {
   hurtBy: number[];
   /** Until when the bomb cannot be picked up, after dropping it. */
   noBombUntil: number;
+  /** The same for the gun they dropped last. */
+  noGunUntil: number;
   diedAt: number;
+  money: number;
+  /** Buttons of the last command, to notice a new press. */
+  buttons: number;
+  /** Where they started this round. The shop is there. */
+  home: { x: number; z: number };
+}
+
+/** A gun on the floor, with what is left in it. */
+export interface FloorGun extends Item {
+  gun: Primary;
+  mag: number;
+  spare: number;
+  /** Who dropped it. */
+  by: number;
 }
 
 /** Somebody in a seat for spectators. */
@@ -61,18 +82,35 @@ export interface SavedPlayer {
   pitch: number;
 }
 
+/** What somebody owns, whatever happens to the round. */
+export interface Estate {
+  money: number;
+  kit: Kit;
+  /** Lived at that moment. Only the living keep their things for the next round. */
+  alive: boolean;
+}
+
 /** What survives a pause or a server restart. */
 export interface SavedSim {
   tick: number;
   match: MatchState;
   seats: number[];
   tallies: Tally[];
+  estates: Estate[];
+  /** Rounds lost in a row, by team. */
+  streaks: [number, number];
+  /** Only for a pause. */
+  items: FloorGun[];
   /** In the order of seats. Null when only the start of the round was saved. The round then starts over. */
   players: SavedPlayer[] | null;
 }
 
 export interface SimSetup {
+  /** Decides the spread of every bullet. The browsers know it. */
   seed: number;
+  /** Decides where everybody starts. It never leaves the server. */
+  secret?: number;
+  mode?: Mode;
   map: GameMap;
   size: TeamSize;
   /** The places in the teams that are used. All of them unless somebody plays with fewer. */
@@ -91,7 +129,11 @@ interface Wound {
 /** How long somebody looks at their own fallen body before following a team-mate. */
 const AFTERLIFE_TICKS = Math.round(1.6 * TICK_RATE);
 const DROP_BLOCK_TICKS = Math.round((BOMB.dropBlockMs / 1000) * TICK_RATE);
+const GUN_BLOCK_TICKS = Math.round((FLOOR.blockMs / 1000) * TICK_RATE);
+const SHOP_TICKS = Math.round((SHOP.liveMs / 1000) * TICK_RATE);
+const REVEAL_TICKS = Math.round((MATCH.revealMs / 1000) * TICK_RATE);
 const ASSIST_DAMAGE = 40;
+const FRESH_ESTATE: Estate = { money: MONEY.start, kit: NOTHING, alive: false };
 
 export const seatsFor = (size: TeamSize): number[] => {
   const places = Array.from({ length: size }, (_, i) => i);
@@ -122,24 +164,51 @@ export class Simulation {
   /** Whether the defenders see the dropped bomb now. */
   private bombInView = false;
   readonly seed: number;
+  private readonly secret: number;
+  /** Guns on the floor. */
+  items: FloorGun[] = [];
+  private nextItem = 1;
+  /** Where somebody has fallen in this round. */
+  fallen: { seat: number; x: number; z: number }[] = [];
+  private streaks: [number, number];
+  /** The bomb has been planted in this round. */
+  private planted = false;
+  /** When the shop closes for this round. */
+  private shopUntil = 0;
 
-  constructor({ seed, map, size, seats }: SimSetup, saved?: SavedSim) {
+  constructor({ seed, secret = seed, map, size, seats, mode = 'classic' }: SimSetup, saved?: SavedSim) {
     this.seed = seed;
+    this.secret = secret;
     this.map = map;
+    this.streaks = saved ? [...saved.streaks] : [0, 0];
+    this.items = saved?.items.map((i) => ({ ...i })) ?? [];
+    this.nextItem = 1 + Math.max(0, ...this.items.map((i) => i.id));
     this.tick = saved?.tick ?? 0;
-    this.match = saved ? cloneMatch(saved.match) : newMatch(this.tick, size, map, seed);
+    this.match = saved ? cloneMatch(saved.match) : newMatch(this.tick, size, map, secret, mode);
     this.seats = saved?.seats ?? seats ?? seatsFor(size);
-    const intact = saved ? resumeMatch(this.match, this.tick, saved.players !== null, map, seed) : false;
+    const wasOver = saved?.match.phase === 'roundEnd';
+    const intact = saved ? resumeMatch(this.match, this.tick, saved.players !== null, map, secret) : false;
+    if (!intact) this.items = [];
     this.seats.forEach((seat, i) => {
       const old = saved?.players?.[i];
+      const estate = saved?.estates[i] ?? FRESH_ESTATE;
+      // After a finished round only the living keep their things. A round that starts over gives them to everybody.
+      const next = wasOver ? this.newStart(estate) : estate;
+      const spawn = this.spawnOf(seat);
       this.players[seat] = {
-        ...(old && intact ? { ...old, state: clonePlayer(old.state) } : this.atSpawn(seat, old?.state.shotNumber)),
+        ...(old && intact ? { ...old, state: clonePlayer(old.state) } : this.atSpawn(seat, next.kit, old?.state.shotNumber)),
         queue: new InputQueue(), history: new History(), ping: null, events: [], noises: new NoiseMaker(), bot: null,
-        tally: { ...(saved?.tallies[i] ?? { kills: 0, deaths: 0, assists: 0 }) }, hurtBy: [], noBombUntil: 0, diedAt: -AFTERLIFE_TICKS,
+        tally: { ...(saved?.tallies[i] ?? { kills: 0, deaths: 0, assists: 0 }) }, hurtBy: [], noBombUntil: 0, noGunUntil: 0, diedAt: -AFTERLIFE_TICKS,
+        money: next.money, buttons: 0, home: { x: spawn.x, z: spawn.z },
       };
     });
     this.vision = new Vision(map, this.players);
-    if (!intact) this.giveBomb();
+    this.shopUntil = this.match.phaseEndTick + (intact ? 0 : SHOP_TICKS);
+    if (!intact) this.layBomb();
+  }
+
+  get classic(): boolean {
+    return this.match.mode === 'classic';
   }
 
   get layout(): Layout {
@@ -160,32 +229,54 @@ export class Simulation {
     const team = teamOf(seat)!;
     const places = team === this.attackers ? this.layout.attack : this.layout.defend;
     // Everybody starts at another point of the area every round.
-    const turn = Math.floor(shotRandom(this.seed, 47 + team, round)() * places.length);
+    const turn = Math.floor(shotRandom(this.secret, 47 + team, round)() * places.length);
     return places[((seat % TEAM.size) + turn) % places.length]!;
   }
 
   /** A player as every round starts: full health and ammunition, on this round's side. */
-  private atSpawn(seat: number, shotNumber = 0): SavedPlayer {
-    const { round, life } = this.match;
+  private atSpawn(seat: number, kit: Kit, shotNumber = 0): SavedPlayer {
     const spawn = this.spawnOf(seat);
-    return { state: freshPlayer(spawn, isPistolRound(round), life, shotNumber), yaw: packYaw(spawn.yaw), pitch: 0 };
+    return { state: freshPlayer(spawn, kit, this.match.life, shotNumber), yaw: packYaw(spawn.yaw), pitch: 0 };
   }
 
-  /** One of the attackers carries it. A person comes first. */
-  private giveBomb(): void {
-    const all = this.seats.filter((s) => teamOf(s) === this.attackers);
-    const people = all.filter((s) => !this.players[s]!.bot);
-    const from = people.length > 0 ? people : all;
-    this.match.bomb = newBomb(from[Math.floor(shotRandom(this.seed, 53, this.match.life)() * from.length)] ?? null);
+  /** What somebody has when the round that has just been drawn begins. */
+  private newStart({ money, kit, alive }: Estate): Estate {
+    const { round } = this.match;
+    if (isPistolRound(round)) return FRESH_ESTATE;
+    if (isExtraStart(this.match.score)) return { money: MONEY.extra, kit: NOTHING, alive: true };
+    return { money, kit: alive ? kit : NOTHING, alive: true };
   }
 
-  /** Bots are added after the start, and then a person should have the bomb. */
+  private estateOf(seat: number): Estate {
+    const { state, money } = this.players[seat]!;
+    return { money, kit: kitOf(state), alive: state.hp > 0 };
+  }
+
+  /** The bomb waits on the floor in front of the attackers. Whoever walks over it has it. */
+  private layBomb(): void {
+    this.match.bomb = newBomb();
+    if (!this.classic) return;
+    const [x, y, z] = this.bombSpot();
+    Object.assign(this.match.bomb, { state: 'dropped', x, y, z } satisfies Partial<Bomb>);
+  }
+
+  /** Some steps ahead of the middle of the starting places, and out of reach of all of them. */
+  private bombSpot(): Vec3 {
+    const { attack } = this.layout;
+    const mean = (pick: (s: Spawn) => number): number => attack.reduce((sum, s) => sum + pick(s), 0) / attack.length;
+    const { yaw } = attack[0]!;
+    const want: [number, number] = [mean((s) => s.x) - Math.sin(yaw) * 2.5, mean((s) => s.z) - Math.cos(yaw) * 2.5];
+    const far = (p: Vec3): number => Math.hypot(p[0] - want[0], p[2] - want[1]);
+    const free = navOf(this.map).reachable().filter((p) => far(p) < 8 && attack.every((s) => Math.hypot(s.x - p[0], s.z - p[2]) > BOMB.pickupM + 0.6));
+    const first = attack[0]!;
+    return free.reduce((best, p) => (far(p) < far(best) ? p : best), free[0] ?? [first.x, first.y, first.z]);
+  }
+
   setBot(seat: number, bot: Bot | null): void {
     const p = this.players[seat]!;
     p.bot = bot;
     p.queue.reset();
     p.ping = null;
-    if (this.match.phase === 'freeze' && this.match.bomb.state === 'carried') this.giveBomb();
   }
 
   /** Everything, for a pause. */
@@ -193,17 +284,18 @@ export class Simulation {
     return { ...this.checkpoint(), players: this.seats.map((s) => {
       const { state, yaw, pitch } = this.players[s]!;
       return { state: clonePlayer(state), yaw, pitch };
-    }) };
+    }), items: this.items.map((i) => ({ ...i })) };
   }
 
   /** Score and round only. After a crash the current round starts over from this. */
   checkpoint(): SavedSim {
-    return { tick: this.tick, match: cloneMatch(this.match), seats: [...this.seats], tallies: this.seats.map((s) => ({ ...this.players[s]!.tally })), players: null };
+    return { tick: this.tick, match: cloneMatch(this.match), seats: [...this.seats], tallies: this.seats.map((s) => ({ ...this.players[s]!.tally })),
+      estates: this.seats.map((s) => this.estateOf(s)), streaks: [...this.streaks], items: [], players: null };
   }
 
   /** What the use key does for this seat at the moment. */
   stage(bomb: Bomb | null = this.match.bomb): Stage {
-    return { map: this.map, closed: this.layout.closed, attackers: this.attackers, bomb, live: this.match.phase === 'live' };
+    return { map: this.map, closed: this.layout.closed, attackers: this.attackers, bomb: this.classic ? bomb : null, live: this.match.phase === 'live' };
   }
 
   step(): void {
@@ -229,30 +321,145 @@ export class Simulation {
       const p = this.players[s]!;
       p.history.push(this.tick, p.state, p.yaw, p.pitch);
     }
-    if (this.match.phase === 'live') this.stepBomb();
+    if (this.match.phase === 'live' && this.classic) this.stepBomb();
     this.finished = [];
+    this.pickUpGuns();
     if (this.tick % SIGHT.spotEveryTicks === 0) {
       this.vision.spot(this.tick);
       const { bomb } = this.match;
       this.bombInView = bomb.state === 'dropped' && this.vision.teamLooksAt((1 - this.attackers) as Team, [bomb.x, bomb.y + 0.2, bomb.z]);
     }
 
-    const change = stepMatch(this.match, this.tick, [this.alive(0).length, this.alive(1).length], this.active, this.map, this.seed);
+    const health = (team: Team): number => this.alive(team).reduce((sum, s) => sum + this.players[s]!.state.hp, 0);
+    const change = stepMatch(this.match, this.tick, [this.alive(0).length, this.alive(1).length], this.active, this.map, this.secret, [health(0), health(1)]);
     if (change) {
       this.change = change;
       if (change === 'live') this.active = false;
       if (change === 'freeze') this.startRound();
+      if (change === 'roundEnd') this.payRound();
     }
     for (let s = 0; s < SEATS; s++) this.eyes[s] = this.eyesFor(s);
   }
 
   private startRound(): void {
+    if (isPistolRound(this.match.round) || isExtraStart(this.match.score)) this.streaks = [0, 0];
     for (const seat of this.seats) {
       const p = this.players[seat]!;
-      Object.assign(p, this.atSpawn(seat, p.state.shotNumber), { hurtBy: [], noBombUntil: 0 });
+      const { money, kit } = this.newStart(this.estateOf(seat));
+      const { x, z } = this.spawnOf(seat);
+      Object.assign(p, this.atSpawn(seat, kit, p.state.shotNumber), { hurtBy: [], noBombUntil: 0, noGunUntil: 0, money, home: { x, z } });
     }
+    this.items = [];
+    this.fallen = [];
+    this.planted = false;
+    this.shopUntil = this.match.phaseEndTick + SHOP_TICKS;
     this.vision.reset();
-    this.giveBomb();
+    this.layBomb();
+  }
+
+  // ---- Money and the shop
+
+  private pay(seat: number, dollars: number): void {
+    const p = this.players[seat]!;
+    p.money = purse(p.money + dollars);
+  }
+
+  /** Everybody is paid for the round, and the living a little more. */
+  private payRound(): void {
+    const { winner, reason } = this.match.result!;
+    for (const team of [0, 1] as const) {
+      const won = team === winner;
+      this.streaks[team] = won ? 0 : this.streaks[team] + 1;
+      const bonus = this.planted && team === this.attackers ? MONEY.planted : 0;
+      const dollars = won ? (reason === 'exploded' || reason === 'defused' ? MONEY.winBomb : MONEY.win) : lossMoney(this.streaks[team]) + bonus;
+      for (const s of this.seats) if (teamOf(s) === team) this.pay(s, dollars + (this.players[s]!.state.hp > 0 ? MONEY.survive : 0));
+    }
+  }
+
+  /** Before the start, and for a while after it close to the starting place. */
+  canShop(seat: number): boolean {
+    const p = this.players[seat];
+    if (!p || p.state.hp <= 0 || p.state.use > 0) return false;
+    if (this.match.phase === 'freeze') return true;
+    return this.match.phase === 'live' && this.tick < this.shopUntil && Math.hypot(p.state.x - p.home.x, p.state.z - p.home.z) < SHOP.reachM;
+  }
+
+  /** Returns whether anything was bought. */
+  buy(seat: number, good: Good): boolean {
+    const p = this.players[seat];
+    if (!p || !this.canShop(seat)) return false;
+    const { state } = p;
+    const price = priceFor(good, state);
+    if (price === null || price > p.money) return false;
+    p.money -= price;
+    const gun = gunOf(good);
+    if (gun !== null) {
+      // The old one stays here, for a team-mate.
+      this.layGun(seat, 0);
+      giveGun(state, gun);
+    } else {
+      state.armour = COMBAT.armour;
+      if (good === 'full') state.helmet = true;
+    }
+    return true;
+  }
+
+  // ---- Guns on the floor
+
+  /** Puts the big gun of this player on the floor, some steps ahead. */
+  private layGun(seat: number, ahead: number): void {
+    const p = this.players[seat]!;
+    const { state } = p;
+    const gun = state.primary;
+    if (gun === null) return;
+    const { solids } = this.map;
+    const yaw = unpackYaw(p.yaw);
+    const dir: Vec3 = [-Math.sin(yaw), 0, -Math.cos(yaw)];
+    const chest: Vec3 = [state.x, state.y + 0.9, state.z];
+    // Not into a wall.
+    const reach = ahead > 0 ? Math.max(0, Math.min(ahead, (trace(solids, chest, dir, ahead + 0.4)?.dist ?? Infinity) - 0.35)) : 0;
+    const [x, z] = [state.x + dir[0] * reach, state.z + dir[2] * reach];
+    const floor = trace(solids, [x, chest[1], z], [0, -1, 0], 20);
+    this.items.push({ id: this.nextItem++, gun, x, y: chest[1] - (floor?.dist ?? 0.9), z, mag: state.mags[0], spare: state.spare[0], by: seat });
+    if (this.items.length > FLOOR.most) this.items.shift();
+    loseGun(state);
+    p.noGunUntil = this.tick + GUN_BLOCK_TICKS;
+  }
+
+  private near(seat: number): FloorGun | null {
+    const p = this.players[seat]!;
+    const { x, y, z } = p.state;
+    let best: FloorGun | null = null;
+    let least: number = FLOOR.pickupM;
+    for (const i of this.items) {
+      const far = Math.hypot(i.x - x, i.z - z);
+      if (far < least && Math.abs(i.y - y) < 1.2 && (i.by !== seat || this.tick >= p.noGunUntil)) [best, least] = [i, far];
+    }
+    return best;
+  }
+
+  private take(seat: number, item: FloorGun): void {
+    this.items = this.items.filter((i) => i !== item);
+    giveGun(this.players[seat]!.state, item.gun, item.mag, item.spare);
+  }
+
+  /** Whoever has no big gun takes one by walking over it. */
+  private pickUpGuns(): void {
+    if (this.items.length === 0 || (this.match.phase !== 'live' && this.match.phase !== 'freeze')) return;
+    for (const seat of this.seats) {
+      const { state } = this.players[seat]!;
+      if (state.hp <= 0 || state.primary !== null || state.use > 0) continue;
+      const item = this.near(seat);
+      if (item) this.take(seat, item);
+    }
+  }
+
+  /** The use key changes the big gun for the one on the floor. */
+  private swapGun(seat: number): void {
+    const item = this.near(seat);
+    if (!item) return;
+    this.layGun(seat, 0);
+    this.take(seat, item);
   }
 
   private apply(seat: number, c: Command): void {
@@ -266,6 +473,12 @@ export class Simulation {
     const shot = stepPlayer(this.map, p.state, buttons, c.yaw, c.pitch, this.seed, seat, task);
     if (shot) this.resolve(seat, shot, c.viewTime / 256);
     if (task !== 'none' && p.state.use >= taskTicks(task)) this.finished.push({ seat, task });
+    const pressed = buttons & ~p.buttons;
+    p.buttons = buttons;
+    if (p.state.hp > 0 && this.match.phase !== 'roundEnd') {
+      if (pressed & BTN.toss) this.layGun(seat, FLOOR.throwM);
+      if (pressed & BTN.use && task === 'none' && p.state.primary !== null) this.swapGun(seat);
+    }
     if (buttons & BTN.drop && this.match.bomb.state === 'carried' && this.match.bomb.seat === seat && this.alive(this.attackers).length > 1) this.dropBomb(seat);
     this.listen(seat);
   }
@@ -301,8 +514,11 @@ export class Simulation {
       if (task === 'plant' && bomb.state === 'carried') {
         Object.assign(bomb, { state: 'planted', seat, x, y, z, zone: zoneAt(this.map, x, z), endTick: this.tick + FUSE_TICKS } satisfies Partial<Bomb>);
         match.phaseEndTick = bomb.endTick;
+        this.planted = true;
+        this.pay(seat, MONEY.work);
       } else if (task === 'defuse' && bomb.state === 'planted') {
         Object.assign(bomb, { state: 'defused', seat } satisfies Partial<Bomb>);
+        this.pay(seat, MONEY.work);
       }
     }
     if (bomb.state === 'planted' && this.tick >= bomb.endTick) this.explode(bomb);
@@ -390,7 +606,12 @@ export class Simulation {
     target.diedAt = this.tick;
     target.tally.deaths++;
     this.wish[victim] = null;
-    if (by !== null) this.players[by]!.tally.kills++;
+    this.fallen.push({ seat: victim, x: target.state.x, z: target.state.z });
+    this.layGun(victim, 0);
+    if (by !== null) {
+      this.players[by]!.tally.kills++;
+      this.pay(by, rewardFor(weapon));
+    }
     target.hurtBy.forEach((damage, s) => {
       if (s !== by && damage >= ASSIST_DAMAGE) this.players[s]!.tally.assists++;
     });
@@ -445,8 +666,16 @@ export class Simulation {
   /** The attackers always know. The defenders know once it is planted, or while they see it on the floor. */
   private bombFor(team: Team | null): Bomb | null {
     const { bomb } = this.match;
+    if (!this.classic) return null;
     if (team === null || team === this.attackers || (bomb.state !== 'carried' && bomb.state !== 'dropped')) return bomb;
     return onFloor(bomb) && this.bombInView ? bomb : null;
+  }
+
+  /** Near the end of a deathmatch everybody is shown, so that nobody can wait in a corner. */
+  marksFor(team: Team): Mark[] {
+    const { mode, phase, phaseEndTick } = this.match;
+    if (mode !== 'deathmatch' || phase !== 'live' || phaseEndTick - this.tick > REVEAL_TICKS) return this.vision.marksFor(team, this.tick);
+    return this.alive((1 - team) as Team).map((seat) => ({ seat, seen: true, x: this.players[seat]!.state.x, z: this.players[seat]!.state.z, age: 0 }));
   }
 
   /** Hands over this seat's waiting events, so call it once per snapshot sent. */
@@ -477,7 +706,7 @@ export class Simulation {
       you: me?.state ?? null,
       eyes: eyes === seat || !this.players[eyes] ? null : { seat: eyes, state: this.players[eyes]!.state },
       bodies, alive,
-      marks: team === null ? [] : this.vision.marksFor(team, this.tick),
+      marks: team === null ? [] : this.marksFor(team),
       bomb: this.bombFor(team),
       events,
     };

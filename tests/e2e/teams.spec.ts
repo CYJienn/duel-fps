@@ -8,7 +8,7 @@ test('friends choose places, swap, watch, and bots fill the rest', async ({ brow
   const proxy = await openProxy(30);
   const errors: string[] = [];
   const [{ page: a }, { page: b }, { page: c }] = [
-    await newPlayer(browser, proxy, errors, { setup: { size: 2, map: 'harbour', bots: true, level: 'easy' } }), await newPlayer(browser, proxy, errors), await newPlayer(browser, proxy, errors)];
+    await newPlayer(browser, proxy, errors, { setup: { size: 2, mode: 'classic', map: 'harbour', bots: true, level: 'easy' } }), await newPlayer(browser, proxy, errors), await newPlayer(browser, proxy, errors)];
   const link = await create(a, proxy, 'Ann');
   await accept(b, link, 'Ben');
   await accept(c, link, 'Cat');
@@ -43,6 +43,8 @@ test('friends choose places, swap, watch, and bots fill the rest', async ({ brow
   // Cat always sees her team, on the small map and by name. Nobody has a helmet in the first round.
   await phase(c, 'live', 30_000);
   for (const p of [a, b, c]) await expect.poll(() => closedOnFloor(p)).toBe(true);
+  // Ben defends. He is not told where the others start.
+  expect(await Promise.all([a, b, c].map((p) => inGame(p, 'game.layout !== null')))).toEqual([true, false, true]);
   expect(await inGame(c, '[1, 2].every((s) => game.views.has(s))')).toBe(true);
   expect(await inGame(c, '[...game.views.values()].some((v) => v.helmet)')).toBe(false);
   await expect(c.locator('#radar')).toBeVisible();
@@ -62,9 +64,14 @@ test('friends choose places, swap, watch, and bots fill the rest', async ({ brow
   // Ann watches a player through their eyes and can change to the next.
   await expect(a.locator('#watch')).toBeVisible();
   const eyes = await inGame<number>(a, 'game.eyes.seat');
+  // With the buttons beside the name. A click anywhere else changes nothing.
   await a.mouse.click(400, 300);
+  await a.locator('#watch-next').click();
   // Three windows on one laptop make its first seconds slow, also for the server. So there is time.
   await expect.poll(() => inGame<number>(a, 'game.eyes.seat'), { timeout: 20_000 }).not.toBe(eyes);
+  const second = await inGame<number>(a, 'game.eyes.seat');
+  await a.keyboard.press('ArrowLeft');
+  await expect.poll(() => inGame<number>(a, 'game.eyes.seat'), { timeout: 20_000 }).not.toBe(second);
   await a.screenshot({ path: 'test-results/watching.png' });
 
   // Ben refreshes in the middle of a round and still sees which zone is closed.
@@ -72,7 +79,7 @@ test('friends choose places, swap, watch, and bots fill the rest', async ({ brow
   await expect.poll(() => closedOnFloor(b).catch(() => false), { timeout: 40_000 }).toBe(true);
   await b.locator('#play').click({ timeout: 40_000 });
 
-  // Cat runs to Ben, who stands still, and shoots when she sees him, unless a bot is faster. Whoever dies watches the team, and the bodies stay on the ground.
+  // Cat runs to Ben, who stands still, and shoots when she sees him, unless a bot is faster. Whoever dies watches the team, and the bodies go after a second.
   const gone = (p: Page): Promise<boolean> => inGame<boolean>(p, 'game.phase === "live" && !game.isAlive(game.seat)');
   let dead: Page | null = null;
   for (const end = Date.now() + 150_000; !dead && Date.now() < end; await c.waitForTimeout(200)) {
@@ -103,10 +110,13 @@ test('friends choose places, swap, watch, and bots fill the rest', async ({ brow
     await expect(dead.locator('#watch')).toBeVisible();
     expect(await inGame(dead, 'game.eyes.seat !== game.seat && Math.floor(game.eyes.seat / 5) === Math.floor(game.seat / 5)')).toBe(true);
   }
-  // Bodies lie: their hips are close to the ground they died on.
-  const lying = await inGame<number[]>(a, '[...game.views.values()].filter((v) => !v.alive).map((v) => renderer.bodyOf(v.seat)).filter((o) => o && o.fallen === 1).map((o) => o.bones.get("Pelvis").matrixWorld.elements[13] - o.root.position.y)');
+  // The body has gone, and a cross on the small map of both teams shows where it was.
+  const fell = dead === c ? 0 : 5;
+  for (const p of [a, b, c]) {
+    await expect.poll(() => inGame<boolean>(p, `game.phase !== 'live' || game.floor.fallen.some((f) => f.seat === ${fell})`)).toBe(true);
+    expect(await inGame<number>(p, '[...game.views.values()].filter((v) => !v.alive && renderer.bodyOf(v.seat)?.root.visible).length')).toBe(0);
+  }
   await a.screenshot({ path: 'test-results/bodies.png' });
-  for (const h of lying) expect(Math.abs(h)).toBeLessThan(0.35);
   expect(errors).toEqual([]);
   proxy.close();
 });
@@ -114,7 +124,7 @@ test('friends choose places, swap, watch, and bots fill the rest', async ({ brow
 test('a phone: every button is in reach, two thumbs move, turn and shoot', async ({ browser }) => {
   test.setTimeout(120_000);
   const proxy = await openProxy(0);
-  const { page, errors } = await newPlayer(browser, proxy, [], { setup: { size: 2, map: 'depot', bots: true, level: 'easy' }, phone: true });
+  const { page, errors } = await newPlayer(browser, proxy, [], { setup: { size: 2, mode: 'classic', map: 'depot', bots: true, level: 'easy' }, phone: true });
   await page.goto(`${originOf(proxy)}/?test`);
   // The start page fits: nothing is cut off at the sides.
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -130,11 +140,13 @@ test('a phone: every button is in reach, two thumbs move, turn and shoot', async
   await page.screenshot({ path: 'test-results/phone-play.png' });
 
   // Buttons: inside the screen, large enough for a thumb, and none on top of another.
-  const boxes = await page.locator('#touch button:visible').evaluateAll((list) => list.map((e) => {
+  // All of them at once, also those that are there only when they can do something.
+  const boxes = await page.locator('#touch button').evaluateAll((list) => list.map((e) => {
+    (e as HTMLButtonElement).hidden = false;
     const r = e.getBoundingClientRect();
     return { name: e.getAttribute('aria-label')!, x: r.x, y: r.y, w: r.width, h: r.height };
   }));
-  expect(boxes.length).toBeGreaterThanOrEqual(8);
+  expect(boxes.length).toBe(12);
   const { width, height } = page.viewportSize()!;
   for (const [i, p] of boxes.entries()) {
     expect(p.x >= 0 && p.y >= 0 && p.x + p.w <= width && p.y + p.h <= height, `${p.name} is on the screen`).toBe(true);
@@ -162,6 +174,18 @@ test('a phone: every button is in reach, two thumbs move, turn and shoot', async
   await page.screenshot({ path: 'test-results/phone-thumbs.png' });
   await touch('touchEnd');
   await expect.poll(async () => (await look(page)).me!.speed).toBeLessThan(0.1);
+
+  // The shop: armour for the money of the first round. Tapping it shoots nobody.
+  const before = await inGame<number>(page, 'combat.counts.fired');
+  await page.locator('#touch button.shop').tap();
+  await expect(page.locator('#shop')).toBeVisible();
+  for (const row of await page.locator('#shop button').all()) await expect(row).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: 'test-results/phone-shop.png' });
+  await page.locator('#buy-vest').tap();
+  await expect.poll(() => inGame<number[]>(page, '[game.money, game.prediction.state.armour]')).toEqual([150, 100]);
+  await page.locator('#close-shop').tap();
+  await expect(page.locator('#shop')).toBeHidden();
+  expect(await inGame<number>(page, 'combat.counts.fired')).toBe(before);
 
   // The fire button shoots, the aim button brings the gun to the eye and back.
   const fired = await inGame<number>(page, 'combat.counts.fired');

@@ -10,7 +10,7 @@ import type { GameMap, Solid, Vec3 } from './map.ts';
 
 const CELL = 0.5;
 /** Dropping off a platform is allowed, climbing back is not. */
-const MAX_DROP = 1.2;
+const MAX_DROP = 1.5;
 const DROP_COST = 2;
 /** Walking close to a wall is slower and gives a worse view, so it costs a little more. */
 const WALL_COST = 0.35;
@@ -152,7 +152,8 @@ export class Nav {
     const [c, r] = [Math.floor((x - this.west) / CELL), Math.floor((z - this.north) / CELL)];
     let best = -1;
     let least = Infinity;
-    for (let ring = 0; ring <= 6 && best < 0; ring++) {
+    // A step further out may still be better: beside a crate the first place is on top of it.
+    for (let ring = 0; ring <= 6 && least > (ring - 0.5) * CELL; ring++) {
       for (let dr = -ring; dr <= ring; dr++) {
         for (let dc = -ring; dc <= ring; dc++) {
           if (Math.max(Math.abs(dr), Math.abs(dc)) !== ring) continue;

@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
-import { aim, duel, go, look, meet, openProxy, phase, test, walk, zoneSpot } from './helpers.ts';
-import { MAPS } from '../../src/shared/map.ts';
+import { aim, duel, fetchBomb, go, look, meet, openProxy, phase, test, walk, zoneSpot } from './helpers.ts';
+import { MAPS, type Vec3 } from '../../src/shared/map.ts';
 import { navOf } from '../../src/shared/nav.ts';
 
 interface RoundLook {
@@ -27,7 +27,7 @@ const round = (page: Page): Promise<RoundLook> =>
     const attacking = game.attackers === game.team;
     // Any of the team's places in this layout: which one it is changes from round to round.
     const far = (p: { x: number; z: number }): number => Math.hypot(s.x - p.x, s.z - p.z);
-    const spawn = [...(game.layout?.[attacking ? 'attack' : 'defend'] ?? [])].sort((p, q) => far(p) - far(q))[0];
+    const spawn = game.map.layouts.flatMap((l: any) => l[attacking ? 'attack' : 'defend']).sort((p: any, q: any) => far(p) - far(q))[0];
     const turn = mouse.yaw - (spawn?.yaw ?? 0);
     return {
       round: game.room.round?.number, attacking, turned: Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))), off: spawn ? far(spawn) : -1,
@@ -65,8 +65,8 @@ for (const rtt of [0, 150]) {
       // The message of the server arrives a moment before the frame that takes the title away.
       for (const p of [a, b]) await expect.poll(async () => (await round(p)).title, { timeout: 500, intervals: [20] }).toBe('');
       const [va, vb] = [await round(a), await round(b)];
-      const pistols = n === 1 || n === 7;
-      const start = { round: n, slot: pistols ? 1 : 0, helmet: !pistols, hp: [100, 100], title: '' };
+      // Nobody buys anything here, so everybody has a pistol and no armour in every round.
+      const start = { round: n, slot: 1, helmet: false, hp: [100, 0], title: '' };
       expect(va, `round ${n}`).toMatchObject({ ...start, attacking: n <= 6, score: score.join(':') });
       expect(vb, `round ${n}`).toMatchObject({ ...start, attacking: n > 6, score: score.join(':') });
       // Nobody has touched anything yet: both stand at their spawn and look out of it, except in round 1 where Play was clicked.
@@ -92,7 +92,7 @@ for (const rtt of [0, 150]) {
       }
       if (n === 6) {
         await phase(b, 'freeze');
-        await expect.poll(async () => (await round(b)).detail).toContain('Sides changed. Pistols only, no helmets. You carry the bomb. Plant it at');
+        await expect.poll(async () => (await round(b)).detail).toContain('Sides changed. Pistol round. Pick up the bomb and plant it at');
         if (rtt === 0) await b.screenshot({ path: 'test-results/round-start.png' });
       }
     }
@@ -118,6 +118,7 @@ test('the bomb: planted and defused, then planted and gone off, then not planted
   const proxy = await openProxy(40);
   const { a, b, errors } = await duel(browser, proxy);
   const plant = async (): Promise<[number, number]> => {
+    await fetchBomb(a);
     const { name, at } = await zoneSpot(a);
     await go(a, ...at);
     await expect(a.locator('#task')).toBeVisible();
@@ -176,8 +177,9 @@ test('the bomb: planted and defused, then planted and gone off, then not planted
   // As far away as Ann can get, and Ben close enough to die.
   const { map, me } = await look(a);
   const nav = navOf(MAPS[map]);
-  const away = nav.reachable().filter((p) => Math.hypot(p[0] - second[0], p[2] - second[1]) > 20)
-    .sort((p, q) => nav.walk([me!.x, me!.y, me!.z], p) - nav.walk([me!.x, me!.y, me!.z], q))[0]!;
+  // Always asked for the way to the same place, or the search takes seconds and this process, which carries the messages, stands still.
+  const far = (p: Vec3): number => nav.walk(p, [me!.x, me!.y, me!.z]);
+  const away = nav.reachable().filter((p) => Math.hypot(p[0] - second[0], p[2] - second[1]) > 20).sort((p, q) => far(p) - far(q))[0]!;
   await Promise.all([go(a, away[0], away[2]), go(b, ...second)]);
   await phase(a, 'roundEnd', 45_000);
   await a.screenshot({ path: 'test-results/explosion.png' });

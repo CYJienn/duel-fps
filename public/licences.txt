@@ -130,7 +130,7 @@ The Free Firearm Sound Library
   By: Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney
   Source: https://opengameart.org/content/the-free-firearm-sound-library
   Licence: CC0 1.0
-  Used for: Shots of both guns, near and far
+  Used for: Shots of all guns, near and far. The sniper and the machine gun use the recordings of the rifle, played slower
 
 Real Foley SFX, 20 recorded sounds
   By: Sound effects by DailySounds (dailysounds.org)
@@ -166,7 +166,7 @@ Gun reload sounds
   By: SpringySpringo
   Source: https://opengameart.org/content/gun-reload-sounds
   Licence: CC0 1.0
-  Used for: Rifle magazine, taking out a gun or the knife
+  Used for: Magazine of the big guns, taking out a gun or the knife
 
 Handgun reload sound effect
   By: zer0_sol

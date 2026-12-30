@@ -1,4 +1,4 @@
-import { COMBAT, WEAPONS } from './config.ts';
+import { COMBAT, RIFLE, WEAPONS, type Primary } from './config.ts';
 import type { GameMap, Spawn } from './map.ts';
 import type { Task } from './bomb.ts';
 import { BTN, spawnState, stepFallen, stepMovement, type MoveState } from './movement.ts';
@@ -16,9 +16,20 @@ export interface PlayerState extends MoveState, WeaponState {
   use: number;
 }
 
-export const freshPlayer = (spawn: Spawn, pistolOnly = false, life = 0, shotNumber = 0): PlayerState => ({
-  ...spawnState(spawn), ...freshWeapons(pistolOnly), shotNumber,
-  hp: COMBAT.hp, armour: COMBAT.armour, helmet: !pistolOnly, life: life & 0xff, use: 0,
+/** What somebody brings into a round besides the pistol and the knife. */
+export interface Kit {
+  primary: Primary | null;
+  armour: number;
+  helmet: boolean;
+}
+export const NOTHING: Kit = { primary: null, armour: 0, helmet: false };
+export const FULL_KIT: Kit = { primary: RIFLE, armour: COMBAT.armour, helmet: true };
+export const kitOf = ({ primary, armour, helmet }: Kit): Kit => ({ primary, armour, helmet: helmet && armour > 0 });
+
+/** Without a kit somebody has everything, as in practice. */
+export const freshPlayer = (spawn: Spawn, kit: Kit = FULL_KIT, life = 0, shotNumber = 0): PlayerState => ({
+  ...spawnState(spawn), ...freshWeapons(kit.primary), shotNumber,
+  hp: COMBAT.hp, armour: kit.armour, helmet: kit.helmet, life: life & 0xff, use: 0,
 });
 
 export const clonePlayer = (p: PlayerState): PlayerState => ({ ...p, mags: [...p.mags], spare: [...p.spare] });

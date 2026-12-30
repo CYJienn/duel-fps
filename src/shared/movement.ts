@@ -21,8 +21,10 @@ export const BTN = {
   use: 1 << 13,
   /** Lets go of the bomb, for a team-mate. */
   drop: 1 << 14,
+  /** Drops the gun in the hand. */
+  toss: 1 << 15,
 } as const;
-export const ALL_BUTTONS = (1 << 15) - 1;
+export const ALL_BUTTONS = (1 << 16) - 1;
 
 export interface MoveState extends Body {
   /** 0 standing to BODY.crouchTicks fully crouched. */

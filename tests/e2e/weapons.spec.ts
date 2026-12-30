@@ -1,8 +1,8 @@
 import { expect, type Page } from '@playwright/test';
 import { aim, duel, go, newPlayer, openProxy, originOf, test } from './helpers.ts';
 
-/** The three weapons at the bottom right: [key, name, lit up, not to be had now]. */
-const list = (page: Page): Promise<unknown> => page.locator('.arm').evaluateAll((rows) =>
+/** The weapons at the bottom right: [key, name, lit up, not to be had now]. */
+const list = (page: Page): Promise<unknown> => page.locator('.arm:visible').evaluateAll((rows) =>
   rows.map((r) => [r.querySelector('kbd')!.textContent, r.querySelector('span')!.textContent, r.classList.contains('now'), r.classList.contains('none')]));
 /** The messages at the top right: what each line shows, from left to right. */
 const kills = (page: Page): Promise<string[]> => page.locator('.killed').evaluateAll((lines) =>
@@ -17,8 +17,8 @@ test('knife, zoom with the pistol, the weapon list and the kill message in a due
   test.setTimeout(90_000);
   const proxy = await openProxy(40);
   const { a, b, errors } = await duel(browser, proxy);
-  // Round 1 is played without rifles.
-  expect(await list(a)).toEqual([['1', 'Rifle', false, true], ['2', 'Pistol', true, false], ['3', 'Knife', false, false]]);
+  // Nobody has a big gun in round 1, and nobody can pay for one.
+  expect(await list(a)).toEqual([['2', 'Pistol', true, false], ['3', 'Knife', false, false]]);
   expect((await box(a, '#arms')).y + (await box(a, '#arms')).height).toBeLessThanOrEqual((await box(a, '#gun')).y);
 
   // The pistol is at the eye for as long as the button is held. It has no sight, so the crosshair stays.
@@ -32,7 +32,7 @@ test('knife, zoom with the pistol, the weapon list and the kill message in a due
   await expect.poll(() => zoom(a)).toBeCloseTo(1, 2);
 
   await a.keyboard.press('Digit3');
-  await expect.poll(() => list(a)).toEqual([['1', 'Rifle', false, true], ['2', 'Pistol', false, false], ['3', 'Knife', true, false]]);
+  await expect.poll(() => list(a)).toEqual([['2', 'Pistol', false, false], ['3', 'Knife', true, false]]);
   await expect(a.locator('#weapon')).toHaveText('Knife');
   await expect(a.locator('#ammo')).toBeHidden();
   await Promise.all([go(a, 7.5, 0), go(b, 11.7, 0)]);
@@ -55,15 +55,11 @@ test('knife, zoom with the pistol, the weapon list and the kill message in a due
   await a.mouse.up();
   await a.waitForTimeout(70);
   await a.screenshot({ path: 'test-results/knife-slice.png' });
-  // One slice takes half of the health.
-  await expect.poll(async () => (await counts(a)).hits).toBe(1);
-  expect(await b.evaluate(() => (window as any).duel.game.prediction.state.hp)).toBe(50);
-  await a.waitForTimeout(600);
-  await a.mouse.click(400, 300);
+  // One slice is enough.
   await expect.poll(() => kills(a)).toEqual(['You knife Ben']);
   await expect.poll(() => kills(b)).toEqual(['Ann knife You']);
   await a.screenshot({ path: 'test-results/knife-kill.png' });
-  expect(await counts(a)).toMatchObject({ hits: 2, kills: 1 });
+  expect(await counts(a)).toMatchObject({ hits: 1, kills: 1 });
   expect((await box(a, '#kills')).y).toBeGreaterThanOrEqual((await box(a, '#ping')).y + (await box(a, '#ping')).height);
   // The message leaves by itself.
   await expect.poll(() => kills(a), { timeout: 7000 }).toEqual([]);

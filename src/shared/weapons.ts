@@ -1,4 +1,4 @@
-import { COMBAT, DT, isGun, KNIFE, TICK_RATE, WEAPONS, type GunSlot, type Slot } from './config.ts';
+import { COMBAT, DT, isGun, KNIFE, PISTOL, pocketOf, RIFLE, TICK_RATE, WEAPONS, type GunSlot, type Primary, type Slot } from './config.ts';
 import { clamp, lerp, unpackPitch, unpackYaw } from './math.ts';
 import { BTN, eyeHeight, type MoveState } from './movement.ts';
 import { BODY } from './config.ts';
@@ -13,8 +13,11 @@ export const ACTION = { none: 0, reload: 1, deploy: 2 } as const;
  * whole number. Browser and server therefore reach identical values and agree on every shot.
  */
 export interface WeaponState {
+  /** The weapon in the hand. */
   slot: Slot;
-  /** Rifle and pistol. The knife needs nothing. */
+  /** The big gun, if there is one. */
+  primary: Primary | null;
+  /** Of the big gun and of the pistol. The knife needs nothing. */
   mags: [number, number];
   spare: [number, number];
   /** Thousandths of a tick until the next shot. Goes down to -1000, which carries the remainder over. */
@@ -58,10 +61,11 @@ const DERIVED: readonly Derived[] = WEAPONS.map((w) => ({
 const RAD = Math.PI / 180;
 const MAX_U16 = 0xffff;
 
-export const freshWeapons = (pistolOnly = false): WeaponState => ({
-  slot: pistolOnly ? 1 : 0,
-  mags: [pistolOnly ? 0 : WEAPONS[0].magazine, WEAPONS[1].magazine],
-  spare: [pistolOnly ? 0 : WEAPONS[0].spare, WEAPONS[1].spare],
+export const freshWeapons = (primary: Primary | null = RIFLE): WeaponState => ({
+  slot: primary ?? PISTOL,
+  primary,
+  mags: [primary === null ? 0 : WEAPONS[primary].magazine, WEAPONS[PISTOL].magazine],
+  spare: [primary === null ? 0 : WEAPONS[primary].spare, WEAPONS[PISTOL].spare],
   cooldown: -1000, action: ACTION.none, actionTicks: 0, recoil: 0, bloom: 0,
   triggerUsed: false, shotNumber: 0, aim: 0, flinchUp: 0, flinchRight: 0,
 });
@@ -118,7 +122,7 @@ function fire(p: WeaponState & MoveState, yaw16: number, pitch16: number, seed: 
   };
   const d = DERIVED[p.slot]!;
   p.shotNumber = (p.shotNumber + 1) & MAX_U16;
-  if (isGun(p.slot)) p.mags[p.slot]--;
+  if (isGun(p.slot)) p.mags[pocketOf(p.slot)]--;
   // Counting on from the scheduled time, not from now, keeps the true rate of fire.
   p.cooldown += d.cycle;
   p.recoil = Math.min(p.recoil + 1000, (SPRAY[p.slot].length - 1) * 1000);
@@ -143,26 +147,19 @@ export function stepWeapon(
     p.action = ACTION.none;
   }
 
-  const want: Slot = buttons & BTN.slot1 ? 0 : buttons & BTN.slot2 ? 1 : buttons & BTN.slot3 ? KNIFE : p.slot;
-  if (want !== p.slot && canTake(p, want)) {
-    p.slot = want;
-    p.aim = 0;
-    p.action = ACTION.deploy;
-    p.actionTicks = DERIVED[want]!.deployTicks;
-    p.cooldown = 0;
-    p.recoil = 0;
-    p.bloom = 0;
-  }
+  const want: Slot = buttons & BTN.slot1 ? (p.primary ?? p.slot) : buttons & BTN.slot2 ? PISTOL : buttons & BTN.slot3 ? KNIFE : p.slot;
+  if (want !== p.slot && canTake(p, want)) takeOut(p, want);
 
   const ready = p.action === ACTION.none && p.cooldown <= 0;
   const { slot } = p;
   if (isGun(slot)) {
-    const loaded = p.mags[slot];
+    const pocket = pocketOf(slot);
+    const loaded = p.mags[pocket];
     if (ready && loaded > 0 && buttons & BTN.fire && (WEAPONS[slot].auto || !p.triggerUsed)) {
       stepAim(p, buttons);
       return fire(p, yaw16, pitch16, seed, seat);
     }
-    if (ready && p.spare[slot] > 0 && (loaded === 0 || (buttons & BTN.reload && loaded < WEAPONS[slot].magazine))) {
+    if (ready && p.spare[pocket] > 0 && (loaded === 0 || (buttons & BTN.reload && loaded < WEAPONS[slot].magazine))) {
       p.action = ACTION.reload;
       p.actionTicks = DERIVED[slot]!.reloadTicks;
     }
@@ -177,8 +174,42 @@ export function stepWeapon(
   return null;
 }
 
-/** A gun without any ammunition cannot be taken out. In pistol rounds that is the rifle. */
-export const canTake = (p: Pick<WeaponState, 'mags' | 'spare'>, slot: Slot): boolean => !isGun(slot) || p.mags[slot] + p.spare[slot] > 0;
+/** Rounds in the gun and in the pockets, for a weapon that needs them. */
+export const ammoOf = (p: Pick<WeaponState, 'mags' | 'spare'>, slot: GunSlot): { mag: number; spare: number } => ({ mag: p.mags[pocketOf(slot)], spare: p.spare[pocketOf(slot)] });
+
+/** Only what somebody carries can be taken out, and no gun without any ammunition. */
+export function canTake(p: Pick<WeaponState, 'primary' | 'mags' | 'spare'>, slot: Slot): boolean {
+  if (!isGun(slot)) return true;
+  if (slot !== PISTOL && slot !== p.primary) return false;
+  const { mag, spare } = ammoOf(p, slot);
+  return mag + spare > 0;
+}
+
+/** Another weapon comes into the hand. It takes a moment before it can be used. */
+export function takeOut(p: WeaponState, slot: Slot): void {
+  p.slot = slot;
+  p.aim = 0;
+  p.action = ACTION.deploy;
+  p.actionTicks = DERIVED[slot]!.deployTicks;
+  p.cooldown = 0;
+  p.recoil = 0;
+  p.bloom = 0;
+}
+
+/** A big gun is given to somebody, with what is left in it. */
+export function giveGun(p: WeaponState, gun: Primary, mag = WEAPONS[gun].magazine, spare = WEAPONS[gun].spare): void {
+  p.primary = gun;
+  [p.mags[0], p.spare[0]] = [mag, spare];
+  takeOut(p, gun);
+}
+
+/** The big gun leaves the hands. The next best thing is taken out. */
+export function loseGun(p: WeaponState): void {
+  const inHand = p.slot === p.primary;
+  p.primary = null;
+  p.mags[0] = p.spare[0] = 0;
+  if (inHand) takeOut(p, canTake(p, PISTOL) ? PISTOL : KNIFE);
+}
 
 /** The gun comes up to the eye, and down again to reload or when the button is let go. */
 function stepAim(p: WeaponState, buttons: number): void {
@@ -188,9 +219,10 @@ function stepAim(p: WeaponState, buttons: number): void {
 
 function finishReload(p: WeaponState): void {
   if (!isGun(p.slot)) return;
-  const need = Math.min(WEAPONS[p.slot].magazine - p.mags[p.slot], p.spare[p.slot]);
-  p.mags[p.slot] += need;
-  p.spare[p.slot] -= need;
+  const pocket = pocketOf(p.slot);
+  const need = Math.min(WEAPONS[p.slot].magazine - p.mags[pocket], p.spare[pocket]);
+  p.mags[pocket] += need;
+  p.spare[pocket] -= need;
 }
 
 export const reloadTicks = (slot: GunSlot): number => DERIVED[slot]!.reloadTicks;

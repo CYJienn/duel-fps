@@ -1,4 +1,4 @@
-import { MATCH, placeOf, TEAM, type Team } from '../../shared/config.ts';
+import { MATCH, placeOf, TEAM, teamOf, WEAPONS, type Team } from '../../shared/config.ts';
 import { MAPS } from '../../shared/map.ts';
 import type { PlayerInfo, Setup } from '../../shared/protocol.ts';
 import type { Game, Link } from '../game.ts';
@@ -7,9 +7,11 @@ import { accuracy, type Practice } from '../practice/practice.ts';
 import { keysLine } from './keysControl.ts';
 import { byId, h } from './dom.ts';
 import { guideParts } from './guide.ts';
+import { icon, WEAPON_ICONS } from './icons.ts';
 import {
-  BOT_TEXT, loadName, loadSetup, lookControls, practiceControls, saveName, saveSetup, setupControls, sizeControl, sizeText, type PracticeChoice,
+  BOT_TEXT, loadName, loadSetup, lookControls, MODE_TEXT, modeControl, practiceControls, saveName, saveSetup, setupControls, sizeControl, sizeText, type PracticeChoice,
 } from './settings.ts';
+import { dollars } from './shop.ts';
 
 const screen = byId<HTMLElement>('screen');
 
@@ -78,6 +80,10 @@ export function home(create: Create, ways: Ways): void {
     h('div', { cls: 'row tight' }, h('button', { cls: 'grow', id: 'character', onclick: () => (name.read(), ways.character()) }, 'Your character')),
     sizeControl(setup.size, (size) => {
       setup.size = size;
+      saveSetup(setup);
+    }),
+    modeControl(setup.mode, (mode) => {
+      setup.mode = mode;
       saveSetup(setup);
     }),
     // In a duel nobody wants a bot to start before the friend is there. The owner can still call one in.
@@ -189,17 +195,29 @@ function seatLists(game: Game): HTMLElement {
     list('Spectators', 'watchers', Array.from({ length: TEAM.spectators }, (_, i) => TEAM.players + i), 'Empty'));
 }
 
-/** Kills, deaths and assists of everybody who plays. */
+/** Kills, deaths and assists of everybody who plays. During a match also the gun and the money, but only of our own team. */
 export function scoreTable(game: Game): HTMLElement {
   const { seats, score } = game.room!;
-  const rows = (t: Team): HTMLElement[] => seats.map((p, s) => ({ p, s })).filter(({ p, s }) => p && s < TEAM.players && Math.floor(s / TEAM.size) === t)
-    .sort((a, b) => b.p!.kills - a.p!.kills || a.p!.deaths - b.p!.deaths || placeOf(a.s) - placeOf(b.s))
-    .map(({ p, s }) => h('tr', { cls: `${s === game.seat ? 'mine' : ''}${game.playing && !game.isAlive(s) ? ' down' : ''}` },
-      h('td', {}, p!.name + (p!.bot ? ' (bot)' : '')), ...[p!.kills, p!.deaths, p!.assists].map((n) => h('td', {}, String(n)))));
+  const { table, team: ours } = game;
+  const live = game.room!.round !== null;
+  const people = seats.map((p, s) => ({ p: p!, s, n: (live && table.tally[s]) || [p?.kills ?? 0, p?.deaths ?? 0, p?.assists ?? 0] as const })).filter(({ p, s }) => p && s < TEAM.players);
+  const gunOfSeat = (s: number): HTMLElement => {
+    const body = s === game.seat ? game.prediction.state : game.views.get(s);
+    const slot = body && game.isAlive(s) ? body.slot : null;
+    const cell = h('td', { cls: 'armed' }, slot !== null && icon(WEAPON_ICONS[slot]));
+    if (slot !== null) cell.title = WEAPONS[slot].name;
+    return cell;
+  };
+  const rows = (t: Team): HTMLElement[] => people.filter(({ s }) => teamOf(s) === t)
+    .sort((a, b) => b.n[0] - a.n[0] || a.n[1] - b.n[1] || placeOf(a.s) - placeOf(b.s))
+    .map(({ p, s, n }) => h('tr', { cls: `${s === game.seat ? 'mine' : ''}${game.playing && !game.isAlive(s) ? ' down' : ''}` },
+      h('td', {}, p.name + (p.bot ? ' (bot)' : '')),
+      ...(live && t === ours ? [gunOfSeat(s), h('td', { cls: 'dollars' }, table.money[s] == null ? '' : dollars(table.money[s]))] : []),
+      ...n.map((x) => h('td', {}, String(x)))));
   const one = (t: Team): HTMLElement => h('table', { cls: `team${t}` },
-    h('thead', {}, h('tr', {}, h('th', {}, `${TEAM.names[t]}  ${score[t]}`), ...['Kills', 'Deaths', 'Assists'].map((n) => h('th', {}, n)))),
+    h('thead', {}, h('tr', {}, h('th', {}, `${TEAM.names[t]}  ${score[t]}`), ...[...(live && t === ours ? ['Gun', 'Money'] : []), 'Kills', 'Deaths', 'Assists'].map((n) => h('th', {}, n)))),
     h('tbody', {}, ...rows(t)));
-  return h('div', { cls: 'tables' }, one(0), one(1));
+  return h('div', { cls: 'tables' }, ...(ours === 1 ? [one(1), one(0)] : [one(0), one(1)]));
 }
 
 const mapName = (map: Setup['map']): string => (map === 'random' ? 'Random map' : MAPS[map].name);
@@ -261,7 +279,7 @@ export function lobby(game: Game, ways: LobbyWays): void {
           saveSetup(s);
           game.setup(s);
         }))
-        : h('p', { cls: 'keys' }, `${sizeText(setup.size)} · ${mapName(setup.map)} · ${setup.bots ? `Bots fill empty places (${BOT_TEXT[setup.level][0]})` : 'No bots'}. ${owner?.name ?? 'The host'} can change this.`),
+        : h('p', { cls: 'keys' }, `${sizeText(setup.size)} · ${MODE_TEXT[setup.mode][0]} · ${mapName(setup.map)} · ${setup.bots ? `Bots fill empty places (${BOT_TEXT[setup.level][0]})` : 'No bots'}. ${owner?.name ?? 'The host'} can change this.`),
       h('div', { cls: 'foot' },
         hint !== '' && h('p', { cls: 'hint' }, hint),
         h('div', { cls: 'row' },
@@ -332,7 +350,9 @@ export interface PauseView {
 export function clickToPlay(game: Game, v: PauseView): void {
   const places = game.room!.setup.size > 1 || game.team === null;
   keepFocus(() => show('dim', '', h('h2', {}, v.touch ? 'Tap to play' : 'Click to play'),
-    h('p', {}, v.touch ? 'Hold the phone sideways. The match goes on while this page is open.' : 'The mouse is captured until you press Esc. The match goes on while this page is open.'),
+    h('p', {}, v.touch ? 'Hold the phone sideways. The match goes on while this page is open.'
+      : game.team === null ? 'Two buttons at the bottom change the player you watch. Esc opens this page again.'
+        : 'The mouse is captured until you press Esc. The match goes on while this page is open.'),
     h('div', { cls: 'row' }, h('button', { cls: 'primary grow', id: 'play', onclick: v.play }, game.team === null ? 'Watch' : 'Play'),
       h('button', { onclick: v.leave }, 'Leave battle')),
     places && h('details', { cls: 'keyset', open: game.team === null }, h('summary', {}, 'Change place'), seatLists(game)),
@@ -357,7 +377,7 @@ export function paused(name: string, secondsLeft: () => number, leave: () => voi
   return () => clearInterval(timer);
 }
 
-/** Held down during play: everybody's kills and deaths. */
+/** While the key is held, and for a moment after every round: how everybody is doing. */
 export function table(game: Game | null): void {
   const box = byId<HTMLElement>('table');
   box.hidden = !game?.room?.round;

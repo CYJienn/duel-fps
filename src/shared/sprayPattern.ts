@@ -4,7 +4,14 @@
  */
 export type Pattern = readonly (readonly [number, number])[];
 
-export const SPRAY: readonly [Pattern, Pattern, Pattern] = [
+/** The machine gun climbs less than the rifle, and then swings slowly from side to side for as long as it fires. */
+const swinging = (shots: number): Pattern => Array.from({ length: shots }, (_, i) => {
+  const climb = 5.2 * (1 - Math.exp(-i / 7));
+  const wide = 1.9 * (1 - Math.exp(-Math.max(0, i - 5) / 8));
+  return [climb + 0.25 * Math.sin(i * 0.9), wide * Math.sin((i - 5) * 0.24)] as const;
+});
+
+export const SPRAY: readonly [Pattern, Pattern, Pattern, Pattern, Pattern] = [
   [
     // 1 to 8: climb
     [0, 0], [0.55, 0.05], [1.35, -0.1], [2.3, 0.1], [3.3, 0.25], [4.3, 0.3], [5.2, 0.2], [6, 0.1],
@@ -21,4 +28,7 @@ export const SPRAY: readonly [Pattern, Pattern, Pattern] = [
   ],
   // The knife.
   [[0, 0]],
+  // The sniper has long settled before the next shot.
+  [[0, 0], [2.6, 0.2], [4.2, -0.1]],
+  swinging(60),
 ];

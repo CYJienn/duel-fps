@@ -40,7 +40,7 @@ describe('combat over the network', () => {
     expect(a.body(5)!.hp).toBe(0);
   });
 
-  it('a kill wins the round, and the next one starts with rifles', async () => {
+  it('a kill wins the round, and whoever lived keeps the gun for the next one', async () => {
     const id = await createRoom();
     const [a, b] = await faceOff(id);
     await inSim(id, (sim) => (sim.players[5]!.state.hp = 1));
@@ -51,9 +51,10 @@ describe('combat over the network', () => {
     expect(a.body(5)!.alive).toBe(false);
     expect(a.room()!.seats[0]).toMatchObject({ kills: 1, deaths: 0 });
     expect(a.room()!.seats[5]).toMatchObject({ kills: 0, deaths: 1 });
-    // The full 4 s of the result screen.
+    // The full 5 s of the result screen.
     await until(() => b.snapshots.at(-1)!.you!.hp === 100);
-    expect(b.snapshots.at(-1)!.you).toMatchObject({ life: 1, slot: 0, helmet: true });
+    expect(a.snapshots.at(-1)!.you).toMatchObject({ life: 1, slot: 0, primary: 0, helmet: true });
+    expect(b.snapshots.at(-1)!.you).toMatchObject({ life: 1, slot: 1, primary: null, helmet: false });
     await until(() => b.room()!.phase === 'freeze');
     expect(b.room()).toMatchObject({ score: [1, 0], round: { number: 2, liveTicks: 4500, result: null } });
   }, 15_000);

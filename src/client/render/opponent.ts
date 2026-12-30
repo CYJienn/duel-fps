@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
-import { BODY, KNIFE, WEAPONS, type Slot, type Team } from '../../shared/config.ts';
+import { BODY, FX, isPrimary, KNIFE, PISTOL, SNIPER, WEAPONS, type Slot, type Team } from '../../shared/config.ts';
 import type { Look } from '../../shared/look.ts';
 import { clamp, lerp } from '../../shared/math.ts';
 import { eyeHeight } from '../../shared/movement.ts';
@@ -18,8 +18,9 @@ const ease = (t: number): number => t * t * (3 - 2 * t);
 /** Speed at which the feet of each clip stay in place, in metres per second. */
 const CLIP_SPEED = { walk: 1.35, run: 3.6 } as const;
 /** Where the grip of each gun sits: right, below the eye, forward. Close to the arm hitboxes. */
-const HOLD: readonly [THREE.Vector3, THREE.Vector3, THREE.Vector3] = [
+const HOLD: readonly THREE.Vector3[] = [
   new THREE.Vector3(0.09, -0.255, -0.27), new THREE.Vector3(0.03, -0.235, -0.44), new THREE.Vector3(0.17, -0.27, -0.33),
+  new THREE.Vector3(0.09, -0.250, -0.27), new THREE.Vector3(0.10, -0.290, -0.25),
 ];
 /** The hand with the knife during a slice, from right (-1) to left (1), in the same measures as HOLD. */
 const sliceAt = (across: number, out: THREE.Vector3): THREE.Vector3 =>
@@ -47,6 +48,8 @@ export class OpponentModel {
   private legYaw = 0;
   private stride = 0;
   private fallen = 0;
+  /** Seconds since the fall. */
+  private gone = 0;
   private kick = 0;
   /** Milliseconds since the last slice. */
   private slice = 1e9;
@@ -164,8 +167,13 @@ export class OpponentModel {
     }
     if (v.alive && this.fallen > 0) this.last = null;
     if (v.slot !== this.slot) this.slice = 1e9;
-    // Whoever is already dead when we first see them lies on the floor.
-    this.fallen = v.alive ? 0 : this.last ? Math.min(1, this.fallen + seconds / 0.75) : 1;
+    this.fallen = v.alive ? 0 : Math.min(1, this.fallen + seconds / 0.75);
+    // Bodies are taken away soon, so that nobody hides behind them. Whoever was dead before we first saw them is gone already.
+    this.gone = v.alive ? 0 : this.last ? this.gone + seconds : 1e9;
+    if (this.gone * 1000 > FX.bodyMs) {
+      this.root.visible = false;
+      return;
+    }
     for (const o of this.helmet) o.visible = v.helmet;
     this.root.position.set(v.x, v.y, v.z);
     this.root.rotation.y = v.yaw;
@@ -278,7 +286,7 @@ export class OpponentModel {
     const down = ease(clamp((this.fallen - 0.15) / 0.85, 0, 1));
     // The body turns a little sideways behind a rifle, and bends with the aim. The rest of the bend is in the arms.
     const { out, across } = slicePose(this.slice);
-    const blade = (v.slot === 0 ? -24 : v.slot === KNIFE ? out * (4 + 28 * across) - 14 : -6) * RAD;
+    const blade = (isPrimary(v.slot) ? -24 : v.slot === KNIFE ? out * (4 + 28 * across) - 14 : -6) * RAD;
     const lean = (7 + 9 * (v.crouch / BODY.crouchTicks)) * RAD;
     // Hitboxes do not bend, so the body bends little and the arms do the rest.
     const tilt = v.pitch * (v.pitch > 0 ? 0.45 : 0.75);
@@ -310,7 +318,9 @@ export class OpponentModel {
     // Changing guns, falling and a new round all end it early.
     if (this.reloading >= 1 || v.slot !== this.slot || !v.alive) this.reloading = 0;
     this.slot = v.slot;
-    const pose = reloadPose(v.slot === 0 ? 0 : 1, this.reloading);
+    const pose = reloadPose(v.slot === KNIFE ? PISTOL : v.slot, this.reloading);
+    // The bolt of the sniper is worked by the other hand.
+    if (v.slot === SNIPER) pose.toBolt = 0;
     gun.setBolt(Math.max(0, this.kick * 2 - 1, pose.rack));
     gun.setMag(pose.magDown, pose.magSeen);
     const down = ease(clamp((this.fallen - 0.1) / 0.7, 0, 1));
@@ -352,7 +362,7 @@ export class OpponentModel {
     else placeHand(this.arms!.L, gun, 'grip-left', this.t3, loose, this.root);
     if (v.slot === KNIFE) curlFingers(this.bones, 'R', FIST, THUMB);
     else curlFingers(this.bones, 'R', [0.55, 1.05, 1.1, 1.1], [0.1, 0.1, 0.35]);
-    const wrap = v.slot === 0 ? 0.75 : v.slot === KNIFE ? 1.15 : 0.95;
+    const wrap = isPrimary(v.slot) ? 0.75 : v.slot === KNIFE ? 1.15 : 0.95;
     curlFingers(this.bones, 'L', [wrap, wrap, wrap, wrap], [0.1, 0.1, 0.25]);
   }
 
@@ -433,6 +443,8 @@ const HANDS = {
   mag: { fingers: [0.35, 0.18, -0.92], palm: [0.94, 0.0, 0.34], back: 0.070, out: 0.034 },
   // Over the top of the rifle, to the handle on its right side.
   'bolt-0': { fingers: [0.80, -0.45, -0.40], palm: [-0.45, -0.89, 0.1], back: 0.085, out: 0.020 },
+  // The right hand, from outside and behind.
+  'bolt-3': { fingers: [-0.30, -0.20, -0.93], palm: [-0.92, -0.25, 0.30], back: 0.085, out: 0.020 },
 } as const;
 /** Fingers closed round the handle of a knife. */
 export const FIST: readonly [number, number, number, number] = [1.22, 1.30, 1.34, 1.36];
@@ -440,7 +452,11 @@ export const THUMB: readonly [number, number, number] = [0.15, 0.05, 0.55];
 
 /** Wrist position and direction for a hand on the gun, in the world. */
 export function handOnGun(gun: Gun, grip: Grip, offset: THREE.Vector3 | null, position: THREE.Vector3, rotation: THREE.Quaternion): void {
-  const pose = grip === 'grip-bolt' && gun.slot === 0 ? HANDS['bolt-0'] : grip === 'grip-mag' || grip === 'grip-bolt' ? HANDS.mag : grip === 'grip-right' ? HANDS[`right-${gun.slot}`] : HANDS[`left-${gun.slot}`];
+  const { slot } = gun;
+  // Every big gun is held like the rifle.
+  const kind = isPrimary(slot) ? 0 : slot;
+  const pose = grip === 'grip-bolt' && slot !== PISTOL ? HANDS[slot === SNIPER ? 'bolt-3' : 'bolt-0']
+    : grip === 'grip-mag' || grip === 'grip-bolt' ? HANDS.mag : grip === 'grip-right' ? HANDS[`right-${kind}`] : HANDS[`left-${kind}`];
   x.fromArray(pose.fingers).normalize();
   y.fromArray(pose.palm);
   y.addScaledVector(x, -x.dot(y)).normalize();

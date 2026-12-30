@@ -21,8 +21,11 @@ const cli = (...args) => execFileSync(process.execPath, ['node_modules/@gltf-tra
 const mb = (f) => `${(statSync(f).size / 1e6).toFixed(2)} MB`;
 
 // Longest side in pixels for each texture: [colour, relief, roughness]. Chosen so every surface has 400 to 800 pixels per metre.
-const SIZES = { floor: [2048, 1024, 512], concrete: [2048, 1024, 512], plaster: [1024, 1024, 512], dark: [1024, 1024, 512], teal: [1024, 1024, 512], orange: [1024, 1024, 512], wood: [1024, 1024, 512],
-  'soldier-body': [2048, 2048, 512], 'soldier-head': [1024, 512, 256], 'soldier-glove': [512, 512, 256], 'soldier-helmet': [1024, 1024, 256], 'soldier-equipment': [1024, 512, 256], rifle: [2048, 2048, 1024], pistol: [1024, 1024, 512], 'pistol-2': [1024, 1024, 512], gear: [1024, 1024, 512] };
+const SIZES = { floor: [1536, 1024, 512], concrete: [1536, 1024, 512], plaster: [1024, 1024, 512], dark: [1024, 1024, 512], teal: [1024, 1024, 512], orange: [1024, 1024, 512], wood: [1024, 1024, 512],
+  'soldier-body': [2048, 2048, 512], 'soldier-head': [1024, 512, 256], 'soldier-glove': [512, 512, 256], 'soldier-helmet': [1024, 1024, 256], 'soldier-equipment': [1024, 512, 256], rifle: [2048, 2048, 1024], pistol: [1024, 1024, 512], 'pistol-2': [1024, 1024, 512], gear: [1024, 1024, 512], arms: [2048, 1024, 512],
+  // Things that stand along the walls. Each of them is there once in the file, however often it is seen.
+  wooden_military_crate: [512, 512, 256], wooden_crate_02: [512, 512, 256], modular_industrial_pipes_01_group01: [512, 512, 256], 'modular_industrial_pipes_01_group02.001': [512, 512, 256],
+  steel_frame_shelves_01: [512, 512, 256], Barrel_02: [512, 512, 256], barrel_03: [1024, 512, 256], concrete_road_barrier_02: [1024, 512, 256], rollershutter_door: [1024, 512, 256] };
 const DEFAULT = [1024, 512, 512];
 
 async function squeeze(input, name, sizes = SIZES, fallback = DEFAULT, simplify = []) {
@@ -44,7 +47,7 @@ async function squeeze(input, name, sizes = SIZES, fallback = DEFAULT, simplify 
   const [a, c, out] = [join(tmp, 'a.glb'), join(tmp, 'c.glb'), join(OUT, `${name}.glb`)];
   // The guns are right in front of the camera, so their relief gets the better format. Average error in the direction of the
   // surface, measured on the rifle: 1.6 degrees instead of 4.1. Elsewhere the small format is good enough.
-  const close = ['rifle', 'pistol', 'gear'].includes(name);
+  const close = ['rifle', 'pistol', 'gear', 'arms'].includes(name);
   // The ktx program is called directly, because gltf-transform leaves out the size reduction ("rdo") for relief.
   if (close) for (const t of new Set(doc.getRoot().listMaterials().map((m) => m.getNormalTexture()).filter(Boolean))) {
     const [png, ktx] = [join(tmp, 'relief.png'), join(tmp, 'relief.ktx2')];
@@ -56,7 +59,8 @@ async function squeeze(input, name, sizes = SIZES, fallback = DEFAULT, simplify 
   }
   await io.write(a, doc);
   cli('etc1s', a, c, '--slots', close ? '{baseColorTexture,emissiveTexture,occlusionTexture,metallicRoughnessTexture}' : '*', '--quality', '255', '--compression', '2');
-  cli('meshopt', c, out, '--level', 'medium', '--quantize-position', '16', '--quantize-texcoord', '16', '--quantize-normal', '10');
+  // Maps are large and mostly flat, so their directions need fewer steps than a gun in front of the camera.
+  cli('meshopt', c, out, '--level', name.startsWith('maps') ? 'high' : 'medium', '--quantize-position', '16', '--quantize-texcoord', '16', '--quantize-normal', name.startsWith('maps') ? '8' : '10');
   const root = doc.getRoot();
   let triangles = 0;
   for (const m of root.listMeshes()) for (const p of m.listPrimitives()) triangles += (p.getIndices()?.getCount() ?? p.getAttribute('POSITION').getCount()) / 3;

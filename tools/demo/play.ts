@@ -1,5 +1,6 @@
 import { TICK_RATE } from '../../src/shared/config.ts';
 import { newBomb } from '../../src/shared/bomb.ts';
+import { FULL_KIT } from '../../src/shared/player.ts';
 import { HOME, type Vec3 } from '../../src/shared/map.ts';
 import { newMatch } from '../../src/shared/match.ts';
 import { packPitch, packYaw } from '../../src/shared/math.ts';
@@ -17,9 +18,11 @@ import { DEMO } from '../../src/client/ui/demo.ts';
 
 const SEED = 20;
 /** Seconds into the last fight at which the opponent steps out. */
-const OUT = 2.6;
-/** In zone B, where the wall hides us from the east. */
-const BOMB_AT: readonly [number, number] = [-3.7, -8.1];
+const OUT = 2.75;
+/** In zone B, close to the doorway to the middle hall. */
+const BOMB_AT: readonly [number, number] = [-3.9, -13.6];
+/** In the middle hall, from where the doorway shows the bomb. */
+const POST: readonly [number, number] = [-6.3, -10.8];
 const turn = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 const RAD = Math.PI / 180;
 
@@ -91,7 +94,10 @@ export interface Take {
 export function demo(): Take {
   // Round 5 at 3 to 1. We attack from the west and carry the bomb.
   const match = { ...newMatch(0, 1, HOME, SEED), round: 5, score: [3, 1] as [number, number], layout: 0, bomb: newBomb(0) };
-  const sim = new Simulation({ seed: SEED, map: HOME, size: 1 }, { tick: 0, match, players: null, seats: [0, 5], tallies: [] });
+  const sim = new Simulation({ seed: SEED, map: HOME, size: 1 }, {
+    tick: 0, match, players: null, seats: [0, 5], tallies: [], streaks: [0, 0], items: [], estates: [0, 1].map(() => ({ money: 0, kit: FULL_KIT, alive: true })),
+  });
+  sim.match.bomb = newBomb(0);
   const me = new Hands(0, -90 * RAD);
   const them = new Hands(5, 90 * RAD);
   const tick = (commands: [Command, Command]): void => {
@@ -100,15 +106,21 @@ export function demo(): Take {
   };
   while (sim.match.phase === 'freeze') tick([me.command(sim), them.command(sim)]);
   sim.players[0]!.events = [];
+  // The film begins on the way, or it would only show running.
+  Object.assign(sim.players[0]!.state, { x: -16.5, z: 0 });
+  Object.assign(sim.players[5]!.state, { x: 16.5, z: 0 });
 
   const starts = DEMO.map((_, i) => DEMO.slice(0, i).reduce((sum, s) => sum + s.seconds, 0));
   const at = Object.fromEntries(DEMO.map((s, i) => [s.id, starts[i]!]));
   const way: (readonly [number, number])[] = [[-16.2, -8.6], [-13.4, -10.1], [-7.4, -9.9], [-5.6, -8.4]];
   const wall: Vec3 = [-2.6, 1.55, -3.3];
-  const corner: Vec3 = [-1.5, 1.45, -4.3];
-  /** Behind the pillar, out of our sight. */
-  const hidden: Vec3 = [1.4, 0, -4.1];
-  const theirWay = navOf(HOME).findPath([16.5, 0, 0], hidden)!.map(([x, , z]) => [x, z] as const);
+  const corner: Vec3 = [-3, 1.45, -14.3];
+  /** Behind the container in the side hall, and then beside the doorway, both out of our sight. */
+  const waits: Vec3 = [14.3, 0, -14.2];
+  const hidden: Vec3 = [-1, 0, -13.9];
+  const walk = (from: Vec3, to: Vec3): (readonly [number, number])[] => navOf(HOME).findPath(from, to)!.map(([x, , z]) => [x, z] as const);
+  let theirWay = walk([16.5, 0, 0], waits);
+  let coming = false;
   let step = 0;
   let t = 0;
   /** Between two moments of the current scene. */
@@ -149,34 +161,42 @@ export function demo(): Take {
     } else if (!after('aim')) {
       // Into the zone, both hands at the bomb, and back behind the corner.
       me.speed = 6;
-      me.goal = after('plant', 4.35) ? [-4.9, -7.5] : BOMB_AT;
-      me.look = after('plant', 4.5) ? corner : [BOMB_AT[0] + 0.9, 0.2, BOMB_AT[1] + 0.6];
-      if (during('plant', 0.95, 4.35)) me.buttons |= BTN.use;
+      const door = [-5.7, -12.3] as const;
+      const inside = s.z < -11.9;
+      const done = after('plant', 4.75);
+      me.goal = done ? (inside ? [-5.9, -11.8] : POST) : inside ? BOMB_AT : door;
+      me.look = done ? [POST[0], 1.5, POST[1]] : inside ? [BOMB_AT[0] + 0.7, 0.2, BOMB_AT[1] - 0.7] : [door[0] + 0.4, 1.4, door[1] - 2];
+      if (during('plant', 1.4, 4.75)) me.buttons |= BTN.use;
     } else {
-      const seen = foe.hp > 0 && foe.x < -0.7;
-      me.goal = after('aim', 2.9) ? null : [-4.9, -7.5];
-      me.look = seen ? [foe.x, foe.y + (after('aim', 4) ? 1.68 : 1.25), foe.z] : foe.hp > 0 ? corner : [foe.x, 0.7, foe.z];
+      const seen = foe.hp > 0 && foe.x < -2.5 && after('aim', OUT);
+      me.goal = after('aim', 2.9) ? null : s.z < -11.9 ? [-5.9, -11.8] : POST;
+      me.look = !after('aim', 0.4) ? [POST[0], 1.5, POST[1]] : seen ? [foe.x, foe.y + (after('aim', 4.25) ? 1.68 : 1.25), foe.z] : foe.hp > 0 ? corner : [foe.x, 0.7, foe.z];
       me.speed = seen ? 11 : 6;
       me.pull = 1;
-      if (!after('aim', 2.9)) me.buttons |= BTN.walk;
+      if (after('aim', 0.8) && !after('aim', 2.9)) me.buttons |= BTN.walk;
       if (after('aim', 1.1) && foe.hp > 0) me.buttons |= BTN.aim;
       if (after('aim', 3.7) && foe.hp > 0) me.buttons |= BTN.crouch;
-      if (seen && (during('aim', 3.45, 3.62) || (after('aim', 4.65) && foe.hp > 0))) me.buttons |= BTN.fire;
+      if (seen && (during('aim', 3.93, 4.1) || (after('aim', 4.65) && foe.hp > 0))) me.buttons |= BTN.fire;
     }
     // The opponent waits behind the corner, steps out, shoots and steps back and forth.
     them.buttons = 0;
     them.speed = 8;
     if (!after('aim', OUT)) {
+      if (!coming && after('plant', 4.6)) {
+        coming = true;
+        theirWay = walk([foe.x, 0, foe.z], hidden);
+        them.goal = theirWay[0]!;
+      }
       if (theirWay.length > 1 && them.arrived(sim)) theirWay.shift();
       const [x, z] = theirWay[0]!;
       them.goal = [x, z];
       them.look = [x, 1.6, z];
       if (after('aim', OUT - 1)) them.look = [s.x, 1.7, s.z];
     } else {
-      them.goal = !after('aim', OUT + 0.95) ? [-2.8, -5] : [-2.2, -4.8];
+      them.goal = !after('aim', OUT + 0.95) ? [-3.5, -14.4] : [-3, -14.2];
       them.look = [s.x, s.y + (after('aim', 3.55) ? 0.75 : 2.1), s.z];
     }
-    if (during('aim', 3.2, 3.5) || during('aim', 4.2, 4.4)) them.buttons |= BTN.fire;
+    if (during('aim', 3.2, 3.5) || during('aim', 4.28, 4.4)) them.buttons |= BTN.fire;
   };
 
   const take: Take = {

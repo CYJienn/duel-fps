@@ -219,7 +219,7 @@ describe('sound files', () => {
       for (const what of ['step', 'impact']) expect(list[`${what}-${s}`]?.length, `${what}-${s}`).toBeGreaterThanOrEqual(4);
       expect(list[`land-${s}`]?.length).toBeGreaterThanOrEqual(1);
     }
-    for (const [, name] of RELOAD_SOUNDS.flat()) expect(list[name], name).toBeDefined();
+    for (const [, name] of Object.values(RELOAD_SOUNDS).flat()) expect(list[name], name).toBeDefined();
     for (const name of ['rifle-deploy', 'pistol-deploy', 'jump', 'shell', 'hit-body', 'hit-armour', 'hit-head', 'kill', 'hurt',
       'signal-start', 'signal-planted', 'signal-defused', 'signal-won', 'signal-lost', 'bomb-hands', 'bomb-beep', 'bomb-blast', 'bomb-rumble']) expect(list[name], name).toBeDefined();
   });

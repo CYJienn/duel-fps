@@ -1,5 +1,5 @@
 import { newBomb, type Bomb } from './bomb.ts';
-import { isGun, MATCH, TICK_RATE, type Slot, type Team, type TeamSize } from './config.ts';
+import { isGun, MATCH, TICK_RATE, type Mode, type Slot, type Team, type TeamSize } from './config.ts';
 import type { GameMap } from './map.ts';
 import { BTN } from './movement.ts';
 import { shotRandom } from './rng.ts';
@@ -14,7 +14,8 @@ export const roundTicks = (size: TeamSize): number => ticks(MATCH.roundMs[size -
 export type RoundPhase = 'freeze' | 'live' | 'roundEnd';
 
 export interface RoundResult {
-  winner: Team;
+  /** Null when nobody has won it. Only in a deathmatch. */
+  winner: Team | null;
   reason: 'kill' | 'time' | 'exploded' | 'defused';
 }
 
@@ -23,6 +24,7 @@ export interface MatchState {
   /** End of the freeze, of the time to plant, of the fuse, or of the result. */
   phaseEndTick: number;
   size: TeamSize;
+  mode: Mode;
   /** From 1. */
   round: number;
   /** Rounds won, by team. */
@@ -51,6 +53,8 @@ export const attackersIn = (round: number): Team => {
 export const sidesChanged = (round: number): boolean => round > 1 && attackersIn(round) !== attackersIn(round - 1);
 
 export const isPistolRound = (round: number): boolean => MATCH.pistolRounds.includes(round);
+/** The round after 6 to 6. Everybody starts it with the same money and without gear. Not by its number: a deathmatch can have rounds that nobody won. */
+export const isExtraStart = (score: readonly [number, number]): boolean => score.every((s) => s === MATCH.halfRounds);
 
 /** 7, or 8 once both teams have won 6. */
 export const roundsToWin = (score: readonly [number, number]): number =>
@@ -73,8 +77,9 @@ export function layoutFor(map: GameMap, seed: number, round: number): number {
 
 const freezeTicks = (round: number): number => (round === 1 || sidesChanged(round) ? SWITCH_TICKS : FREEZE_TICKS);
 
-export const newMatch = (tick: number, size: TeamSize, map: GameMap, seed: number): MatchState => ({
-  phase: 'freeze', phaseEndTick: tick + freezeTicks(1), size, round: 1, score: [0, 0], layout: layoutFor(map, seed, 1),
+/** seed: for what nobody may know beforehand, so it never leaves the server. */
+export const newMatch = (tick: number, size: TeamSize, map: GameMap, seed: number, mode: Mode = 'classic'): MatchState => ({
+  phase: 'freeze', phaseEndTick: tick + freezeTicks(1), size, mode, round: 1, score: [0, 0], layout: layoutFor(map, seed, 1),
   liveTicks: roundTicks(size), life: 0, idleRounds: 0, result: null, bomb: newBomb(),
 });
 
@@ -84,7 +89,7 @@ export const cloneMatch = (m: MatchState): MatchState => ({
 
 /** Before the start players may look around, aim, change weapon and reload, but not move or shoot. */
 export const buttonsIn = (phase: string, buttons: number, slot: Slot): number =>
-  phase === 'freeze' ? buttons & (BTN.slot1 | BTN.slot2 | BTN.slot3 | BTN.reload | BTN.drop | (isGun(slot) ? BTN.aim : 0)) : buttons;
+  phase === 'freeze' ? buttons & (BTN.slot1 | BTN.slot2 | BTN.slot3 | BTN.reload | BTN.drop | BTN.toss | BTN.use | (isGun(slot) ? BTN.aim : 0)) : buttons;
 
 function freeze(m: MatchState, tick: number, liveTicks: number): void {
   Object.assign(m, { phase: 'freeze', phaseEndTick: tick + freezeTicks(m.round), liveTicks, result: null } satisfies Partial<MatchState>);
@@ -102,8 +107,18 @@ function nextRound(m: MatchState, tick: number, map: GameMap, seed: number): voi
   startOver(m, tick);
 }
 
+/** Who is ahead of the other team, if anybody is. */
+const ahead = (n: readonly [number, number]): Team | null => (n[0] > n[1] ? 0 : n[1] > n[0] ? 1 : null);
+
+/** Without a bomb: the last team alive. When the time is up the larger one, then the healthier one. */
+function judgeBodies(m: MatchState, tick: number, alive: readonly [number, number], health: readonly [number, number]): RoundResult | null {
+  if (alive[0] === 0 || alive[1] === 0) return { winner: ahead(alive), reason: 'kill' };
+  return tick >= m.phaseEndTick ? { winner: ahead(alive) ?? ahead(health), reason: 'time' } : null;
+}
+
 /** alive: living players by team, after all damage of this step. The bomb comes first, then the bodies, then the clock. */
-function judge(m: MatchState, tick: number, alive: readonly [number, number]): RoundResult | null {
+function judge(m: MatchState, tick: number, alive: readonly [number, number], health: readonly [number, number]): RoundResult | null {
+  if (m.mode === 'deathmatch') return judgeBodies(m, tick, alive, health);
   const attack = attackersIn(m.round);
   const defend = (1 - attack) as Team;
   const { state } = m.bomb;
@@ -119,11 +134,13 @@ function judge(m: MatchState, tick: number, alive: readonly [number, number]): R
  * Runs once per step, after all damage and after everything that happened to the bomb. active says whether
  * a person has moved, looked or shot since the round went live. Returns the phase that has just begun, if any.
  */
-export function stepMatch(m: MatchState, tick: number, alive: readonly [number, number], active: boolean, map: GameMap, seed: number): MatchChange | null {
+export function stepMatch(
+  m: MatchState, tick: number, alive: readonly [number, number], active: boolean, map: GameMap, seed: number, health: readonly [number, number] = [0, 0],
+): MatchChange | null {
   if (m.phase === 'live') {
-    m.result = judge(m, tick, alive);
+    m.result = judge(m, tick, alive, health);
     if (!m.result) return null;
-    m.score[m.result.winner]++;
+    if (m.result.winner !== null) m.score[m.result.winner]++;
     m.idleRounds = active ? 0 : m.idleRounds + 1;
     m.phase = 'roundEnd';
     m.phaseEndTick = tick + RESULT_TICKS;

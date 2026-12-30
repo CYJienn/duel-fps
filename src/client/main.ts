@@ -4,7 +4,7 @@ import { Combat } from './combat.ts';
 import { Fitting } from './fitting.ts';
 import { Game, hasSeat } from './game.ts';
 import { Keyboard } from './input/keyboard.ts';
-import { readLayout } from './input/keys.ts';
+import { keyName, readLayout } from './input/keys.ts';
 import { Mouse } from './input/mouse.ts';
 import { isTouch, Touch } from './input/touch.ts';
 import { Practice } from './practice/practice.ts';
@@ -15,9 +15,11 @@ import { byId } from './ui/dom.ts';
 import { Hud } from './ui/hud.ts';
 import { keysControl } from './ui/keysControl.ts';
 import * as screens from './ui/screens.ts';
+import { Shop } from './ui/shop.ts';
 import { TEAM, type Quality } from '../shared/config.ts';
 import { HOME, type MapId } from '../shared/map.ts';
 import type { Setup } from '../shared/protocol.ts';
+import { gunOf, GOODS } from '../shared/shop.ts';
 import {
   applyCrosshair, calmControl, crosshairControl, loadBest, loadCalm, loadLook, loadName, loadOutput, loadPractice, loadQuality, loadSensitivity, loadSetup,
   loadTouch, loadVolume, nextQuality, outputControl, qualityControl, saveBest, saveSetup, sensitivityControl, setBriefed, touchControl, volumeControl, wasBriefed,
@@ -43,6 +45,7 @@ audio.output = loadOutput();
 applyCrosshair();
 const display = new Hud();
 display.touch = touch !== null;
+display.onWatch = (step) => game?.watchNext(step);
 const combat = new Combat(renderer, display, audio, mouse);
 combat.calm = loadCalm();
 const gpuHint = !touch && looksIntegrated(renderer.gpu)
@@ -50,6 +53,16 @@ const gpuHint = !touch && looksIntegrated(renderer.gpu)
   : null;
 
 let game: Game | null = null;
+/** A spectator is looking. They need no captured mouse: their mouse presses the buttons on the screen. */
+let looking = false;
+/** The shop is open. Its mouse is free, and the match goes on behind it. */
+let shopping = false;
+/** The shop has closed by itself, and the browser gives the mouse back only after a key or a click. */
+let handsOff = false;
+/** The table of players is held open, or shown for a moment after a round. */
+let tableHeld = false;
+let tableShown = false;
+let endedAt = 0;
 /** Set instead of game while practising. */
 let practice: Practice | null = null;
 /** Set while the character page is open. */
@@ -66,15 +79,94 @@ const pace = { ms: 0, seconds: 0 };
 let broken = false;
 
 /** The mouse is captured, or two thumbs are playing. */
-const captured = (): boolean => (touch ? touch.on : mouse.locked);
+const captured = (): boolean => (touch ? touch.on : shopping || (game && game.room && game.team === null ? looking : mouse.locked));
 const capture = (): void => {
   if (touch) touch.start();
-  else void mouse.lock();
+  else if (game && game.team === null) {
+    looking = true;
+    refresh();
+  } else void mouse.lock();
 };
 const release = (): void => {
   touch?.stop();
+  looking = false;
+  closeShop(false);
   mouse.unlock();
 };
+
+// ---- The shop
+
+const shop = new Shop((good) => {
+  if (practice) practice.take(good);
+  else game?.buy(good);
+  // The new gun is worth a look. Armour leaves the shop open.
+  if (gunOf(good) !== null) closeShop();
+}, () => closeShop());
+
+/** Whether the shop can be open at this moment. */
+const shopOpen = (): boolean => (practice ? practice.phase === 'playing' : game !== null && game.playing && game.table.shop && game.eyes === null);
+
+function openShop(): void {
+  if (shopping || !captured() || !shopOpen()) return;
+  shopping = keyboard.shopping = true;
+  mouse.unlock();
+}
+
+/** again: goes on playing, so the mouse is captured again. */
+function closeShop(again = true): void {
+  if (!keyboard.shopping) {
+    // The player leaves before the mouse was captured again.
+    if (!again) shopping = handsOff = false;
+    return;
+  }
+  keyboard.shopping = false;
+  shop.show(null);
+  if (again && !touch) void takeMouse();
+  else shopping = false;
+}
+
+/** After the shop. The match goes on, so a refusal must not bring up the page with the settings. */
+async function takeMouse(): Promise<void> {
+  const taken = await mouse.lock();
+  if (!shopping || keyboard.shopping) return;
+  handsOff = !taken;
+  if (taken) shopping = false;
+  refresh();
+}
+
+addEventListener('keydown', (e) => {
+  if (handsOff && e.code !== 'Escape') void takeMouse();
+}, true);
+addEventListener('mousedown', (e) => {
+  if (!handsOff) return;
+  // This click is for the mouse. It is not a shot.
+  e.stopPropagation();
+  void takeMouse();
+}, true);
+
+function showShop(): void {
+  // Between closing it and the moment when the mouse is captured again, shopping is still true.
+  if (!keyboard.shopping) return;
+  const has = (game ?? practice)?.prediction.state;
+  if (!has || !shopOpen()) return closeShop();
+  const { primary, armour, helmet } = has;
+  shop.show({ money: game ? (game.money ?? 0) : null, has: { primary, armour, helmet }, close: touch ? 'Close' : `Close  ${keyName(keyboard.keys.shop)}`, touch: touch !== null });
+}
+
+// ---- The table of players
+
+function showTable(): void {
+  if (game?.phase !== 'roundEnd') endedAt = 0;
+  else if (endedAt === 0) endedAt = performance.now();
+  // The words about the result come first.
+  const after = endedAt > 0 && performance.now() - endedAt > 900;
+  const show = game !== null && game.playing && (tableHeld || after);
+  if (show !== tableShown) screens.table(show ? game : null);
+  tableShown = show;
+  hud.classList.toggle('results', show);
+  hud.classList.toggle('shopping', keyboard.shopping);
+  hud.classList.toggle('handsoff', handsOff);
+}
 
 const failed = (e: unknown): void => {
   console.error(e);
@@ -188,6 +280,9 @@ function join(id: string, name: string): void {
   game?.dispose();
   screens.connecting('Joining');
   game = new Game(id, name, loadLook, mouse, keyboard, combat, refresh);
+  game.onTable = () => {
+    if (tableShown) screens.table(game);
+  };
   combat.game = game;
   combat.fresh();
 }
@@ -245,6 +340,7 @@ function refresh(): void {
   if (waiting) {
     release();
     screens.table(null);
+    tableShown = false;
     if (reading) return;
     // After the map, while the player waits: then the guide can start at once.
     if (mapReady && !wasBriefed()) loadDemo().catch(() => undefined);
@@ -280,14 +376,31 @@ function refresh(): void {
 }
 
 keyboard.onMap = () => combat.radar.toggle();
-keyboard.onTable = (on) => screens.table(on ? game : null);
+keyboard.onTable = (on) => (tableHeld = on);
+keyboard.onShop = () => (shopping ? closeShop() : openShop());
+keyboard.onPick = (n) => {
+  const good = GOODS[n - 1];
+  if (good) byId<HTMLElement>(`buy-${good}`)?.dispatchEvent(new PointerEvent('pointerdown'));
+};
+// While the mouse is free, Esc does not reach the game by itself.
+addEventListener('keydown', (e) => {
+  if (e.code !== 'Escape') return;
+  if (handsOff) {
+    closeShop(false);
+    refresh();
+  } else if (shopping) closeShop();
+  else if (looking) {
+    looking = false;
+    refresh();
+  }
+});
 byId<HTMLElement>('radar').addEventListener('pointerdown', () => combat.radar.toggle());
 
 async function createBattle(name: string, setup: Setup): Promise<string | null> {
   saveSetup(setup);
   try {
-    const { size, map, bots, level } = setup;
-    const r = await fetch(`/api/rooms?size=${size}&map=${map}&bots=${bots ? 1 : 0}&level=${level}`, { method: 'POST', priority: 'high' });
+    const { size, mode, map, bots, level } = setup;
+    const r = await fetch(`/api/rooms?size=${size}&mode=${mode}&map=${map}&bots=${bots ? 1 : 0}&level=${level}`, { method: 'POST', priority: 'high' });
     if (r.status === 429) return 'Too many battles created. Wait a minute and try again.';
     if (!r.ok) return 'The server could not create a battle. Try again.';
     const { id, path } = (await r.json()) as { id: string; path: string };
@@ -346,7 +459,15 @@ function frame(now: number): void {
   debug.update(game, (game ?? practice)!.prediction.state, mouse, renderer, audio.status);
   if (eye && renderer.map) {
     combat.update(eye, ms, debug.open);
-    if (touch) touch.update(game !== null && game.task !== 'none', game?.bomb?.state === 'carried' && game.bomb.seat === game.seat && game.room!.setup.size > 1, ((game ?? practice)!.prediction.state?.hp ?? 0) > 0);
+    const me = (game ?? practice)!.prediction.state;
+    const alive = me !== null && me.hp > 0;
+    showShop();
+    showTable();
+    if (touch) touch.update({
+      use: !game ? null : game.task !== 'none' ? 'bomb' : game.swap ? 'gun' : null,
+      drop: game !== null && game.classic && game.bomb?.state === 'carried' && game.bomb.seat === game.seat && game.room!.setup.size > 1,
+      toss: game !== null && alive && me.primary !== null, shop: shopOpen(), alive,
+    });
     // Long gaps are a hidden window, not a slow computer.
     if (captured() && ms < 250) {
       pace.ms += (ms - pace.ms) * Math.min(1, ms / Math.min(5000, 1000 * pace.seconds + 1));

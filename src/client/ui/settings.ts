@@ -1,4 +1,4 @@
-import { PRACTICE, QUALITY, SOUND, TEAM, TOUCH, VIEW, type BotLevel, type Quality, type TeamSize } from '../../shared/config.ts';
+import { PRACTICE, QUALITY, SOUND, TEAM, TOUCH, VIEW, type BotLevel, type Mode, type Quality, type TeamSize } from '../../shared/config.ts';
 import { BODIES, lookFrom, SKINS, type BodyKind, type Look } from '../../shared/look.ts';
 import { MAP_IDS, MAPS } from '../../shared/map.ts';
 import { clamp } from '../../shared/math.ts';
@@ -29,7 +29,7 @@ export const loadLook = (): Look => lookFrom(saved(LOOK));
 
 const SETUP = 'duel:setup';
 /** What the player chose for the last battle. */
-export const loadSetup = (): Setup => setupFrom(saved(SETUP)) ?? { size: 1, map: 'random', bots: true, level: 'easy' };
+export const loadSetup = (): Setup => setupFrom(saved(SETUP)) ?? { size: 1, mode: 'classic', map: 'random', bots: true, level: 'easy' };
 export const saveSetup = (setup: Setup): void => localStorage.setItem(SETUP, JSON.stringify(setup));
 
 const BRIEFED = 'duel:briefed';
@@ -63,12 +63,19 @@ export const sizeControl = (now: TeamSize, set: (size: TeamSize) => void): HTMLE
   oneOf('size', 'Players', Object.fromEntries(TEAM.sizes.map((n) => [String(n), [`${n}v${n}`, '']])) as Record<string, readonly [string, string]>,
     String(now), (v) => set(Number(v) as TeamSize));
 
+export const MODE_TEXT: Record<Mode, readonly [string, string]> = {
+  classic: ['Classic', 'One team plants the bomb, the other one stops it.'],
+  deathmatch: ['Deathmatch', 'No bomb, only guns. The last team alive wins the round.'],
+};
+export const modeControl = (now: Mode, set: (mode: Mode) => void): HTMLElement => oneOf('mode', 'Mode', MODE_TEXT, now, set);
+
 /** Everything the owner of a room can choose. */
 export function setupControls(now: Setup, set: (setup: Setup) => void): HTMLElement[] {
   const change = (part: Partial<Setup>): void => set({ ...now, ...part });
   const maps = { random: ['Random', 'Another map for every match.'], ...Object.fromEntries(MAP_IDS.map((id) => [id, [MAPS[id].name, MAPS[id].about]])) } as unknown as Record<Setup['map'], readonly [string, string]>;
   return [
     sizeControl(now.size, (size) => change({ size })),
+    modeControl(now.mode, (mode) => change({ mode })),
     oneOf('map', 'Map', maps, now.map, (map) => change({ map })),
     oneOf('bots', 'Empty places', { yes: ['Bots', ''], no: ['Stay empty', ''] }, now.bots ? 'yes' : 'no', (v) => change({ bots: v === 'yes' })),
     ...(now.bots ? [oneOf('level', 'Bot level', BOT_TEXT, now.level, (level) => change({ level }))] : []),

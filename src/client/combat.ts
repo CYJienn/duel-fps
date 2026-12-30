@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { beepGap, onFloor, taskTicks } from '../shared/bomb.ts';
-import { FX, KNIFE, TEAM, teamOf, TICK_RATE, VIEW, WEAPONS, type Slot } from '../shared/config.ts';
+import { FX, HEAVY, KNIFE, RIFLE, SNIPER, TEAM, teamOf, TICK_RATE, VIEW, WEAPONS, type Slot } from '../shared/config.ts';
 import { middleOf } from '../shared/hitboxes.ts';
 import { DEFAULT_LOOK } from '../shared/look.ts';
 import { HOME, placeAt, type GameMap, type Vec3 } from '../shared/map.ts';
@@ -21,6 +21,8 @@ import { alone, Radar } from './ui/radar.ts';
 import { clockText, minutes, type RoundView } from './ui/roundText.ts';
 
 const RAD = Math.PI / 180;
+/** Which bullets leave a line of light: every one of the sniper, some of a gun that fires fast. */
+const glows = (slot: Slot, number: number): boolean => slot === SNIPER || ((slot === RIFLE || slot === HEAVY) && number % FX.tracerEvery === 0);
 /** Bots to practise on wear the clothes of the other team. */
 const TARGET_DRESS: Dress = { team: 1, look: DEFAULT_LOOK };
 
@@ -43,6 +45,7 @@ export class Combat implements PracticeFeedback {
   private lastPhase = '';
   private lastRound = 0;
   private lastBomb = '';
+  private lastHolder: number | null = null;
   /** What the clock showed when the round ended. */
   private lastLeft = 0;
   /** The tick of the next beep. */
@@ -92,7 +95,7 @@ export class Combat implements PracticeFeedback {
     effects.shell(viewmodel.port, yaw, feet);
     const sign = Math.random() < 0.5 ? -1 : 1;
     this.shake = { pitch: FX.shakeDeg * RAD, yaw: FX.shakeDeg * 0.5 * sign * RAD, roll: FX.shakeDeg * sign * RAD, left: FX.shakeMs };
-    if (slot === 0 && number % FX.tracerEvery === 0) effects.tracer(viewmodel.muzzle, end);
+    if (glows(slot, number)) effects.tracer(viewmodel.muzzle, end);
   }
 
   fired(shot: Shot): void {
@@ -137,7 +140,7 @@ export class Combat implements PracticeFeedback {
         body?.fired(e.slot);
         if (e.slot === KNIFE) break;
         if (body) effects.muzzleFlash(muzzle);
-        if (e.slot === 0 && e.number % FX.tracerEvery === 0) effects.tracer(muzzle, e.to);
+        if (glows(e.slot, e.number)) effects.tracer(muzzle, e.to);
         if (e.target === 'world') {
           const wall = effects.impact(from, e.to);
           if (wall) this.audio.impact(wall, e.to);
@@ -212,7 +215,7 @@ export class Combat implements PracticeFeedback {
     if (!room?.round) return;
     const { phase } = game;
     const view: RoundView = {
-      phase, round: room.round, score: room.score, team: teamOf(game.camera), size: room.setup.size,
+      phase, round: room.round, score: room.score, team: teamOf(game.camera), size: room.setup.size, mode: room.setup.mode,
       names: this.sides(game), ticksLeft: game.ticksLeft, bomb: game.bomb, zones: game.map.zones.map((z) => z.name), closed: game.layout?.closed ?? null,
       carrier: game.bomb?.state === 'carried' && game.bomb.seat === game.camera,
     };
@@ -244,6 +247,12 @@ export class Combat implements PracticeFeedback {
     const { renderer, audio } = this;
     const state = bomb?.state ?? '';
     const at: Vec3 | null = bomb && [bomb.x, bomb.y + 0.1, bomb.z];
+    // Everybody in the team is told who has it now.
+    const holder = bomb?.state === 'carried' ? bomb.seat : null;
+    if (holder !== null && holder !== this.lastHolder && game.phase === 'live') {
+      this.hud.message(holder === game.seat ? 'You have the bomb' : `${game.nameOf(holder)} has the bomb`, 2200);
+    }
+    this.lastHolder = holder;
     if (state !== this.lastBomb) {
       if (state === 'planted' && this.lastBomb !== '') audio.signal('planted');
       if (state === 'defused') audio.signal('defused');
@@ -267,7 +276,10 @@ export class Combat implements PracticeFeedback {
 
   private showTask(game: Game, p: PlayerState): void {
     const { task } = game;
-    if (task === 'none' || p.hp <= 0) return this.hud.task(null);
+    if (task === 'none' || p.hp <= 0) {
+      this.hud.task(null);
+      return this.hud.offer(game.swap?.gun ?? null);
+    }
     this.hud.task({ task, share: Math.min(1, p.use / taskTicks(task)) });
   }
 
@@ -362,31 +374,36 @@ export class Combat implements PracticeFeedback {
     else renderer.world.light([...views.values()][0] ?? null, eye, seconds);
     if (game) this.showBomb(game, seconds);
     else renderer.bomb.update(null, null, seconds);
-    if (p) viewmodel.update(p, yaw, pitch, camera, frameMs, this.calm, this.aimed);
+    // Behind a scope there is only the picture in it.
+    const scoped = p !== null && alive && WEAPONS[p.slot].scope && this.aimed > 0.7;
+    if (p && !scoped) viewmodel.update(p, yaw, pitch, camera, frameMs, this.calm, this.aimed);
     else viewmodel.hide();
+    renderer.floor.show(game?.floor.items ?? []);
     effects.update(seconds);
     this.audio.solids = this.map.solids;
     this.audio.update([eye.x, eye.y, eye.z], yaw, pitch, views);
     // The dot in the sight of the rifle takes the place of the crosshair.
-    this.hud.update(p, yaw, frameMs, showAim, p?.slot === 0 && this.aimed > 0.5, camera.fov);
+    this.hud.update(p, yaw, frameMs, showAim, p !== null && (p.slot === RIFLE || p.slot === SNIPER) && this.aimed > 0.5, camera.fov, scoped);
     this.radar.update(game ?? alone(this.map, p), eye, yaw, seconds);
     if (game) {
       this.showRound(game);
       this.hud.tags(this.tags(game));
       if (p) this.showTask(game, p);
+      this.hud.purse(game.money, game.table.shop && game.eyes === null);
       const other = game.eyes?.seat ?? null;
       this.hud.watching(other === null ? null : { name: game.nameOf(other), team: teamOf(other)!, spectator: game.team === null });
       this.hud.place(placeAt(this.map, eye.x, eye.z), onBomb(game));
     } else if (this.practice) {
       this.showPractice(this.practice);
+      this.hud.purse(null, true);
       this.hud.place(placeAt(this.map, eye.x, eye.z), '');
     }
   }
 }
 
 /** What our team needs to know about a bomb that nobody carries. */
-function onBomb({ bomb, team, attackers }: Game): string {
-  if (!bomb || !onFloor(bomb)) return '';
+function onBomb({ bomb, team, attackers, phase }: Game): string {
+  if (!bomb || !onFloor(bomb) || phase === 'freeze') return '';
   if (bomb.state === 'planted') return `Bomb planted at ${bomb.zone}`;
   return team === null || team === attackers ? 'The bomb lies on the ground' : '';
 }

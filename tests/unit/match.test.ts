@@ -42,7 +42,7 @@ describe('a round', () => {
     expect(r.next()).toEqual(['roundEnd', roundTicks(1)]);
     expect(r.next()).toEqual(['freeze', RESULT_TICKS]);
     expect(r.next()).toEqual(['live', FREEZE_TICKS]);
-    expect([SWITCH_TICKS, FREEZE_TICKS, RESULT_TICKS]).toEqual([480, 300, 240]);
+    expect([SWITCH_TICKS, FREEZE_TICKS, RESULT_TICKS]).toEqual([600, 480, 300]);
     expect(([1, 2, 3, 4, 5] as const).map((n) => roundTicks(n) / TICK_RATE)).toEqual([75, 75, 90, 100, 100]);
   });
 
@@ -307,11 +307,11 @@ describe('the bomb', () => {
 });
 
 describe('rounds in the simulation', () => {
-  it('starts with pistols and no helmets, then rifles and helmets', () => {
+  it('starts with a pistol and nothing else, and at a place of the own team', () => {
     for (const size of [1, 5] as const) {
       const sim = newSim(HOME, size);
       expect(sim.seats).toHaveLength(2 * size);
-      for (const seat of sim.seats) expect(sim.players[seat]!.state).toMatchObject({ slot: 1, mags: [0, 13], spare: [0, 39], helmet: false, armour: 100 });
+      for (const seat of sim.seats) expect(sim.players[seat]!.state).toMatchObject({ slot: 1, mags: [0, 13], spare: [0, 39], helmet: false, armour: 0, primary: null });
       run(sim, 'live');
       press(sim, 0, BTN.slot1);
       sim.step();
@@ -324,7 +324,7 @@ describe('rounds in the simulation', () => {
       expect(sim.match).toMatchObject({ round: 2, score: [1, 0] });
       for (const seat of sim.seats) {
         const p = sim.players[seat]!;
-        expect(p.state).toMatchObject({ hp: 100, armour: 100, helmet: true, slot: 0, mags: [30, 13], spare: [90, 39], life: 1 });
+        expect(p.state).toMatchObject({ hp: 100, armour: 0, helmet: false, slot: 1, mags: [0, 13], spare: [0, 39], life: 1 });
         // Everybody stands at a place of their own in the area of their team, and looks into the map.
         const area = seat < 5 ? sim.layout.attack : sim.layout.defend;
         expect(area.filter((a) => a.x === p.state.x && a.z === p.state.z && packYaw(a.yaw) === p.yaw)).toHaveLength(1);
@@ -340,14 +340,14 @@ describe('rounds in the simulation', () => {
     run(sim, 'freeze');
     const { x, z } = sim.players[0]!.state;
     for (let i = 0; i < 60; i++) {
-      press(sim, 0, BTN.forward | BTN.jump | BTN.fire | (i === 0 ? BTN.slot2 : 0));
+      press(sim, 0, BTN.forward | BTN.jump | BTN.fire | (i === 0 ? BTN.slot3 : 0));
       sim.step();
     }
-    expect(sim.players[0]!.state).toMatchObject({ x, y: 0, slot: 1, mags: [30, 13] });
+    expect(sim.players[0]!.state).toMatchObject({ x, y: 0, slot: KNIFE, mags: [0, 13], shotNumber: 0 });
     expect(sim.players[0]!.state.z).toBeCloseTo(z, 9);
   });
 
-  it('a knife kills with the second slice, and both players are told with what', () => {
+  it('a knife kills with one slice, armour or not, and both players are told with what', () => {
     const sim = newSim();
     sim.players[0]!.state.hp = 0;
     run(sim, 'live');
@@ -372,9 +372,8 @@ describe('rounds in the simulation', () => {
     slice(2.6);
     expect(sim.players[5]!.state.hp).toBe(100);
     expect(sim.players[5]!.events).toMatchObject([{ t: 'shot', seat: 0, slot: KNIFE, target: 'none' }]);
-    slice(1.3);
-    expect(sim.players[5]!.state).toMatchObject({ hp: 50, armour: 100 });
     expect(sim.match.phase).toBe('live');
+    Object.assign(sim.players[5]!.state, { armour: 100, helmet: true });
     slice(1.3);
     expect(sim.players[5]!.state).toMatchObject({ hp: 0 });
     const kill = { t: 'kill', seat: 0, victim: 5, weapon: KNIFE, headshot: false };
@@ -446,18 +445,20 @@ describe('rounds in the simulation', () => {
 
 describe('what the screen says', () => {
   const view = (over: Partial<RoundView>, result: RoundView['round']['result'] = null): RoundView => ({
-    phase: 'live', round: { number: 3, layout: 0, liveTicks: roundTicks(1), result }, score: [2, 1], team: 0, size: 1, names: ['Ann', 'Ben'], ticksLeft: 90,
+    phase: 'live', round: { number: 3, layout: 0, liveTicks: roundTicks(1), result }, score: [2, 1], team: 0, size: 1, mode: 'classic', names: ['Ann', 'Ben'], ticksLeft: 90,
     bomb: null, zones: ['A', 'B', 'C'], closed: 'C', carrier: false, ...over,
   });
   const round = (number: number, liveTicks = roundTicks(1)): RoundView['round'] => ({ number, layout: 0, liveTicks, result: null });
 
   it('says before the start what each side has to do', () => {
-    expect(roundText(view({ phase: 'freeze' }))).toEqual({ title: 'Round 3', detail: 'Plant it at A or B. Starting in 2' });
+    expect(roundText(view({ phase: 'freeze' }))).toEqual({ title: 'Round 3', detail: 'Pick up the bomb and plant it at A or B. Starting in 2' });
     expect(roundText(view({ phase: 'freeze', carrier: true })).detail).toBe('You carry the bomb. Plant it at A or B. Starting in 2');
-    expect(roundText(view({ phase: 'freeze', team: 1 })).detail).toBe('Defend A and B. Starting in 2');
+    // The defenders are not told where the others start, and so not which zone is closed.
+    expect(roundText(view({ phase: 'freeze', team: 1 })).detail).toBe('Defend A, B and C. Starting in 2');
     expect(roundText(view({ phase: 'freeze', team: null, zones: ['A', 'B'], closed: null })).detail).toBe('Team Teal attacks A or B. Starting in 2');
-    expect(roundText(view({ phase: 'freeze', round: round(7), team: 1 })).detail).toBe('Sides changed. Pistols only, no helmets. Plant it at A or B. Starting in 2');
-    expect(roundText(view({ phase: 'freeze', round: round(13) })).detail).toContain('First to 8 wins now.');
+    expect(roundText(view({ phase: 'freeze', round: round(7), team: 1 })).detail).toBe('Sides changed. Pistol round. Pick up the bomb and plant it at A or B. Starting in 2');
+    expect(roundText(view({ phase: 'freeze', round: round(13), score: [6, 6] })).detail).toContain('First to 8 wins now. Everybody has the same money again.');
+    expect(roundText(view({ phase: 'freeze', mode: 'deathmatch', size: 2 })).detail).toBe('The last team alive wins. Starting in 2');
     expect(roundText(view({ phase: 'freeze', round: round(3, 700) })).title).toBe('Round 3 continues');
     expect(roundText(view({}))).toEqual({ title: '', detail: '' });
   });
@@ -473,6 +474,9 @@ describe('what the screen says', () => {
     expect(end({}, 1, 'defused').detail).toBe('The bomb was defused');
     expect(end({ score: [7, 4] }, 0, 'exploded')).toEqual({ title: 'You win the match', detail: 'The bomb has gone off' });
     expect(end({ score: [7, 6] }, 0, 'kill').title).toBe('You win the round');
+    const last = (over: Partial<RoundView>, winner: Team | null, reason: 'kill' | 'time') => roundText(view({ phase: 'roundEnd', mode: 'deathmatch', ...over }, { winner, reason }));
+    expect(last({}, null, 'time')).toEqual({ title: 'Nobody wins the round', detail: 'The time is up, and both sides are equal' });
+    expect(last({ size: 2 }, 0, 'time').detail).toBe('The time is up. More of them are left');
   });
 
   it('shows the time as minutes and seconds, and never how long the bomb still ticks', () => {

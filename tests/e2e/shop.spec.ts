@@ -1,0 +1,129 @@
+import { expect, type Page } from '@playwright/test';
+import { aim, buy, DUEL, duel, go, meet, newPlayer, openProxy, originOf, phase, test } from './helpers.ts';
+
+const inGame = <T>(page: Page, read: string): Promise<T> => page.evaluate(`(() => { const { game, renderer, combat, mouse, practice } = window.duel; return ${read}; })()`) as Promise<T>;
+/** The rows of the table: name, then what follows. */
+const rows = (page: Page): Promise<string[][]> => page.locator('#table tbody tr').evaluateAll((list) => list.map((r) => [...r.children].map((c) => c.textContent!)));
+
+/** Fires until the round is over. */
+async function finish(shooter: Page): Promise<void> {
+  await aim(shooter, 0, 1.25);
+  await shooter.waitForTimeout(250);
+  for (let i = 0; i < 45 && (await inGame<string>(shooter, 'game.phase')) === 'live'; i++) {
+    await shooter.mouse.down();
+    await shooter.waitForTimeout(60);
+    await shooter.mouse.up();
+    await shooter.waitForTimeout(190);
+  }
+  await aim(shooter, null);
+}
+
+test('deathmatch: money, the shop, a gun that changes hands, crosses and the table', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const proxy = await openProxy(40);
+  const { a, b, errors } = await duel(browser, proxy, { ...DUEL, mode: 'deathmatch' });
+  // No bomb, and no word about one.
+  for (const p of [a, b]) expect(await inGame(p, '[game.bomb, game.layout, game.money]')).toEqual([null, null, 800]);
+
+  await meet(a, b);
+  await finish(a);
+  await phase(b, 'roundEnd', 2000);
+  // The table comes by itself. Money is only for the own team.
+  await expect(a.locator('#table')).toBeVisible();
+  await expect.poll(() => rows(a)).toEqual([['Ann', '', '$4,650', '1', '0', '0'], ['Ben', '0', '1', '0']]);
+  await expect.poll(() => rows(b)).toEqual([['Ben', '', '$2,700', '0', '1', '0'], ['Ann', '1', '0', '0']]);
+  await a.screenshot({ path: 'test-results/results.png' });
+  // The body has gone, and both small maps have a cross.
+  await a.waitForTimeout(1200);
+  for (const p of [a, b]) expect(await inGame(p, 'game.floor.fallen.map((f) => f.seat)')).toEqual([5]);
+  expect(await inGame(a, 'renderer.bodies.filter((o) => o.root.visible).length')).toBe(0);
+
+  await Promise.all([phase(a, 'freeze'), phase(b, 'freeze')]);
+  await expect(a.locator('#table')).toBeHidden();
+  expect(await inGame(a, 'game.floor.fallen')).toEqual([]);
+  // Too expensive things cannot be bought, and the mouse belongs to the shop while it is open.
+  await a.keyboard.press('KeyB');
+  await expect(a.locator('#shop')).toBeVisible();
+  await expect(a.locator('#buy-sniper')).toBeDisabled();
+  expect(await inGame(a, 'mouse.locked')).toBe(false);
+  await a.locator('#buy-vest').click();
+  await expect(a.locator('#buy-vest')).toContainText('Yours');
+  await a.screenshot({ path: 'test-results/shop.png' });
+  await a.keyboard.press('Digit1');
+  await expect(a.locator('#shop')).toBeHidden();
+  await expect.poll(() => inGame(a, '[game.money, game.prediction.state.primary, game.prediction.state.armour, mouse.locked]')).toEqual([1300, 0, 100, true]);
+  await expect(a.locator('.arm:visible')).toHaveCount(3);
+  // The shop is still open when buying ends. The match goes on without a page in front of it, and the next key takes the mouse.
+  await a.keyboard.press('KeyB');
+  await expect(a.locator('#shop')).toBeVisible();
+  await a.waitForFunction(() => !(window as any).duel.game.table.shop, null, { timeout: 40_000 });
+  await expect(a.locator('#shop')).toBeHidden();
+  await a.waitForTimeout(500);
+  await expect(a.getByText('Click to play')).toBeHidden();
+  await a.keyboard.press('KeyW');
+  await expect.poll(() => inGame(a, 'mouse.locked')).toBe(true);
+  await expect(a.locator('#hud')).not.toHaveClass(/handsoff/);
+
+  // Ann throws the rifle away in the middle. Ben walks over it and has it.
+  await Promise.all([phase(a, 'live'), phase(b, 'live')]);
+  await go(a, 7.5, 0);
+  await a.evaluate(() => ((window as any).duel.mouse.yaw = -Math.PI / 2));
+  await a.waitForTimeout(100);
+  await a.keyboard.press('KeyG');
+  await expect.poll(() => inGame<unknown[]>(b, 'game.floor.items.map((i) => i.gun)')).toEqual([0]);
+  await expect(a.locator('.arm:visible')).toHaveCount(2);
+  const [x, z] = await inGame<[number, number]>(b, '[game.floor.items[0].x, game.floor.items[0].z]');
+  expect(Math.hypot(x - 9.2, z)).toBeLessThan(1);
+  // Ann goes out of the way, so that she does not take it back herself.
+  await go(a, 4.6, 0);
+  await go(b, x, z);
+  await expect.poll(() => inGame(b, 'game.prediction.state.primary')).toBe(0);
+  for (const p of [a, b]) await expect.poll(() => inGame<unknown[]>(p, 'game.floor.items')).toEqual([]);
+  await expect(b.locator('#weapon')).toHaveText('Rifle');
+  expect(errors).toEqual([]);
+  proxy.close();
+});
+
+test('the sniper: the scope fills the picture, one hit kills, and the machine gun holds a hundred', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const proxy = await openProxy(0);
+  const { page, errors } = await newPlayer(browser, proxy);
+  await page.goto(`${originOf(proxy)}/?test`);
+  await page.getByRole('button', { name: 'Practice' }).click();
+  await page.getByRole('button', { name: 'Start' }).click({ timeout: 30_000 });
+  await expect.poll(() => inGame(page, 'mouse.locked')).toBe(true);
+  // In practice every gun is free.
+  await buy(page, 2);
+  await expect(page.locator('#weapon')).toHaveText('Sniper');
+  await expect.poll(() => inGame(page, 'mouse.locked')).toBe(true);
+  await page.waitForTimeout(1300);
+  await page.mouse.move(400, 300);
+  await page.mouse.down({ button: 'right' });
+  await expect(page.locator('#scope')).toBeVisible();
+  expect(await inGame(page, 'renderer.viewmodel.scene.visible')).toBe(false);
+  await expect.poll(async () => {
+    await page.evaluate(() => {
+      const { practice: p, mouse } = (window as any).duel;
+      const s = p.prediction.state;
+      const far = (v: any): number => Math.hypot(v.x - s.x, v.z - s.z);
+      const v = p.views.filter((o: any) => o.alive).sort((m: any, n: any) => far(m) - far(n))[0];
+      mouse.yaw = Math.atan2(s.x - v.x, s.z - v.z);
+      mouse.pitch = Math.atan2(v.y + 1.25 - s.y - 1.63, far(v));
+    });
+    await page.waitForTimeout(80);
+    await page.mouse.down();
+    await page.waitForTimeout(40);
+    await page.mouse.up();
+    return inGame<number>(page, 'practice.score.kills');
+  }, { intervals: [1500], timeout: 20_000 }).toBeGreaterThanOrEqual(2);
+  // Every shot that hits a body kills.
+  expect(await inGame<number>(page, 'practice.score.hits - practice.score.kills')).toBe(0);
+  await page.screenshot({ path: 'test-results/scope.png' });
+  await page.mouse.up({ button: 'right' });
+  await expect(page.locator('#scope')).toBeHidden();
+  await buy(page, 3);
+  await expect(page.locator('#weapon')).toHaveText('Machine gun');
+  await expect(page.locator('#ammo')).toHaveText('100');
+  expect(errors).toEqual([]);
+  proxy.close();
+});

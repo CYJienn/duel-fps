@@ -1,5 +1,5 @@
 import { taskFor, taskTicks } from '../../shared/bomb.ts';
-import { BODY, BOT, BOT_BODY, isGun, TEAM_BOT, teamOf, TICK_RATE, WEAPONS, type BotLevel, type BotSpec, type Team } from '../../shared/config.ts';
+import { BODY, BOT, BOT_BODY, HEAVY, isGun, PISTOL, SNIPER, TEAM_BOT, teamOf, TICK_RATE, WEAPONS, type BotLevel, type BotSpec, type Team } from '../../shared/config.ts';
 import type { Rect, Vec3 } from '../../shared/map.ts';
 import { clamp, lerp, packPitch, packYaw, unpackYaw } from '../../shared/math.ts';
 import { BTN, eyeHeight } from '../../shared/movement.ts';
@@ -7,7 +7,8 @@ import { navOf, type Nav } from '../../shared/nav.ts';
 import type { PlayerState } from '../../shared/player.ts';
 import type { GameEvent } from '../../shared/protocol.ts';
 import { shotRandom } from '../../shared/rng.ts';
-import { ACTION, coneOf, recoilOffset } from '../../shared/weapons.ts';
+import { wishes } from '../../shared/shop.ts';
+import { ACTION, ammoOf, coneOf, recoilOffset } from '../../shared/weapons.ts';
 import type { Simulation } from '../simulation.ts';
 import { flat } from './sites.ts';
 import { squadOf, type Order } from './squad.ts';
@@ -91,6 +92,8 @@ export class Bot {
   private drift: [number, number] = [0, 0];
   private stuck = { x: 0, z: 0, at: 0, wanted: 0 };
   private freeing = 0;
+  /** When it goes shopping, and how it feels about expensive guns today. */
+  private shopping = { at: 0, luck: 0 };
 
   private fight = { shots: 0, burst: 0, lastShot: -1, pauseUntil: 0, side: 0, crouch: false, head: false, nextClick: 0 };
 
@@ -123,6 +126,7 @@ export class Bot {
       squadOf(sim, this.team).think(sim);
       this.obey(squadOf(sim, this.team).orderFor(this.seat));
     }
+    if (phase === 'freeze' && this.tick >= this.shopping.at) this.shop(sim);
     if (phase === 'live' && me.hp > 0) {
       const at: Vec3 = [me.x, me.y, me.z];
       const eye: Vec3 = [me.x, me.y + eyeHeight(me.crouch), me.z];
@@ -130,7 +134,7 @@ export class Bot {
       this.see(sim, eye);
       this.wander();
       const work = this.atBomb(sim, me, at, eye);
-      buttons = work ?? (this.target ? this.fighting(me, at, eye) : this.searching(me, at, eye));
+      buttons = work ?? (this.target ? this.fighting(me, at, eye) : this.searching(me, at, eye, sim));
     }
     mine.queue.push([{ seq: ++this.seq, buttons, yaw: packYaw(this.yaw), pitch: packPitch(this.pitch), viewTime: this.tick * 256 }]);
   }
@@ -142,6 +146,14 @@ export class Bot {
     Object.assign(this, { drift: [0, 0], freeing: 0, lastContact: -10_000 });
     this.stuck = { x: me.x, z: me.z, at: this.tick, wanted: 0 };
     this.fight = { ...this.fight, shots: 0, pauseUntil: 0, nextClick: 0 };
+    this.shopping = { at: this.tick + ticks(this.between(500, 2600)), luck: this.random() };
+  }
+
+  /** Buys the first thing on its list that it can pay for, then looks again. */
+  private shop(sim: Simulation): void {
+    const { money, state } = sim.players[this.seat]!;
+    const list = wishes(money, this.shopping.luck).filter((g) => state.primary === null || g === 'full' || g === 'vest');
+    this.shopping.at = list.some((g) => sim.buy(this.seat, g)) ? this.tick + ticks(400) : Infinity;
   }
 
   /** Takes on a new order after a moment of thought, and drops what it was doing for the old one. */
@@ -324,9 +336,14 @@ export class Bot {
 
   // ---- Fighting
 
+  /** The weapon in its hand, for how it shoots. */
+  private gun = 0;
+
   private newBurst(distance: number): void {
     const { burst, headShare, crouch } = this.spec;
-    const n = burst[distance < 7 ? 0 : distance < 15 ? 1 : 2];
+    const { gun } = this;
+    // One shot of the sniper is enough, and nobody saves the rounds of a machine gun.
+    const n = gun === SNIPER ? 1 : burst[distance < 7 ? 0 : distance < 15 ? 1 : 2] * (gun === HEAVY ? 2.2 : 1);
     this.fight.shots = 0;
     this.fight.burst = Math.max(1, Math.round(n * this.between(0.7, 1.4)));
     this.fight.head = this.chance(headShare);
@@ -335,6 +352,7 @@ export class Bot {
 
   private fighting(me: PlayerState, at: Vec3, eye: Vec3): number {
     const { spec, fight } = this;
+    this.gun = me.slot;
     const track = this.target!;
     const seen = this.picture(track);
     const distance = Math.max(0.5, flat(eye, seen.at));
@@ -350,9 +368,9 @@ export class Bot {
       fight.lastShot = me.shotNumber;
     }
     let buttons = 0;
-    const reloading = me.action === ACTION.reload || (isGun(me.slot) && me.mags[me.slot] === 0);
+    const reloading = me.action === ACTION.reload || (isGun(me.slot) && ammoOf(me, me.slot).mag === 0);
     if (reloading && spec.clever) {
-      if (me.slot === 0 && me.mags[1] > 0) return BTN.slot2 | this.dodge(me, at);
+      if (me.slot === me.primary && me.mags[1] > 0) return BTN.slot2 | this.dodge(me, at);
       if (this.plan?.kind !== 'cover') this.takeCover(at, seen.at);
       if (this.plan?.kind === 'cover') return this.follow(me, at) || this.dodge(me, at);
     }
@@ -363,6 +381,8 @@ export class Bot {
     // Stop first: a running rifle hits nothing.
     buttons |= this.stop(me);
     if (fight.crouch) buttons |= BTN.crouch;
+    // Without its scope a sniper hits nobody who is not right in front of it.
+    if (WEAPONS[me.slot].scope && distance > 2.5) buttons |= BTN.aim;
     const cone = coneOf(me) * distance;
     const onTarget = left < Math.atan(spec.triggerM / distance) + 0.004;
     const { auto } = WEAPONS[me.slot];
@@ -413,10 +433,10 @@ export class Bot {
     this.gaze = null;
   }
 
-  private searching(me: PlayerState, at: Vec3, eye: Vec3): number {
+  private searching(me: PlayerState, at: Vec3, eye: Vec3, sim: Simulation): number {
     const calm = this.tick - this.lastContact > ticks(BOT_BODY.calmMs);
     const known = this.known && this.tick - this.known.tick < ticks(this.spec.memoryMs) ? this.known : null;
-    if (!this.plan) this.decide(at, eye, known);
+    if (!this.plan && !(me.primary === null && !known && this.fetchGun(sim, at))) this.decide(at, eye, known);
     const { plan } = this;
     let buttons = this.handle(me, calm);
     if (!plan) return buttons;
@@ -438,6 +458,15 @@ export class Bot {
     // Something in view that it has not made out yet keeps its eyes where they are.
     if (this.gaze && this.sightless) this.look(eye, this.gaze);
     return buttons;
+  }
+
+  /** Somebody with a pistol takes a gun that lies close by. */
+  private fetchGun(sim: Simulation, at: Vec3): boolean {
+    if (this.order?.urgent || this.order?.task) return false;
+    const spots = sim.items.map((i): Vec3 => [i.x, i.y, i.z]).filter((p) => flat(at, p) < 9 && this.nav.walk(at, p) < 13);
+    if (spots.length === 0) return false;
+    this.go(at, spots.reduce((a, b) => (flat(at, b) < flat(at, a) ? b : a)), false);
+    return true;
   }
 
   private decide(at: Vec3, eye: Vec3, known: { at: Vec3 } | null): void {
@@ -468,10 +497,11 @@ export class Bot {
   /** Reloading and changing guns, when there is time for it. */
   private handle(me: PlayerState, calm: boolean): number {
     if (!calm || me.action !== ACTION.none) return 0;
-    if (me.slot === 1 && me.mags[0] + me.spare[0] > 0) return BTN.slot1;
+    if (me.slot === PISTOL && me.mags[0] + me.spare[0] > 0) return BTN.slot1;
     const { slot } = me;
-    if (!isGun(slot)) return BTN.slot1 | BTN.slot2;
-    return me.spare[slot] > 0 && me.mags[slot] < WEAPONS[slot].magazine * BOT_BODY.reloadShare ? BTN.reload : 0;
+    if (!isGun(slot)) return BTN.slot2;
+    const { mag, spare } = ammoOf(me, slot);
+    return spare > 0 && mag < WEAPONS[slot].magazine * BOT_BODY.reloadShare ? BTN.reload : 0;
   }
 
   /** The furthest point of the way that can be seen: whoever comes will appear there. */

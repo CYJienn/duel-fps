@@ -1,5 +1,5 @@
 import { DEFAULT_LOOK, type Look } from '../shared/look.ts';
-import { NET, PROTOCOL_VERSION, ROOM, SEATS, TEAM, teamOf, TICK_MS, type Team } from '../shared/config.ts';
+import { FLOOR, NET, PROTOCOL_VERSION, ROOM, SEATS, TEAM, teamOf, TICK_MS, type Team } from '../shared/config.ts';
 import { taskFor, type Bomb, type Stage, type Task } from '../shared/bomb.ts';
 import { HOME, MAPS, MAPS_HASH, type GameMap, type Layout, type MapId } from '../shared/map.ts';
 import { attackersIn, buttonsIn } from '../shared/match.ts';
@@ -7,9 +7,10 @@ import { packPitch, packYaw, percentile, unpackPitch, unpackYaw } from '../share
 import { BTN, eyeHeight } from '../shared/movement.ts';
 import {
   CLOSE, decodeSnapshot, encodeInput,
-  type Command, type GameEvent, type Mark, type Phase, type PlayerInfo, type RefusalCode, type RoomMessage, type ServerMessage, type Setup,
+  type Command, type FloorMessage, type GameEvent, type Item, type Mark, type Phase, type PlayerInfo, type RefusalCode, type RoomMessage, type ServerMessage, type Setup, type TableMessage,
 } from '../shared/protocol.ts';
 import type { PlayerState } from '../shared/player.ts';
+import type { Good } from '../shared/shop.ts';
 import type { Shot } from '../shared/weapons.ts';
 import type { Keyboard } from './input/keyboard.ts';
 import type { Mouse } from './input/mouse.ts';
@@ -41,9 +42,9 @@ export interface GameFeedback {
 }
 
 const inMatch = (p: Phase | undefined): boolean => p === 'freeze' || p === 'live' || p === 'roundEnd';
-/** While watching: the next player, and the one before. */
-const NEXT = BTN.fire | BTN.jump;
-const BEFORE = BTN.aim;
+/** While watching, the keys that move to the side change the player: the next one, and the one before. */
+const NEXT = BTN.right;
+const BEFORE = BTN.left;
 const tokenKey = (id: string): string => `duel:token:${id}`;
 export const hasSeat = (id: string): boolean => sessionStorage.getItem(tokenKey(id)) !== null;
 
@@ -71,6 +72,10 @@ export class Game {
   /** Who is alive, one bit for each seat. */
   aliveBits = 0;
   viewTick = 0;
+  /** Guns on the floor, and where somebody has fallen in this round. */
+  floor: Pick<FloorMessage, 'items' | 'fallen'> = { items: [], fallen: [] };
+  /** Kills, deaths and assists of everybody, the money of our own team, and whether the shop is open for us. */
+  table: Omit<TableMessage, 't'> = { tally: [], money: [], shop: false };
 
   readonly stats = {
     pings: [] as number[], gaps: [] as number[], queueDepth: 0, stalledTicks: 0,
@@ -105,6 +110,8 @@ export class Game {
   private readonly keyboard: Keyboard;
   private readonly onChange: () => void;
   private readonly feedback: GameFeedback;
+  /** Called when the table has changed. */
+  onTable: () => void = () => undefined;
 
   constructor(id: string, name: string, look: (() => Look) | null, mouse: Mouse, keyboard: Keyboard, feedback: GameFeedback, onChange: () => void) {
     this.id = id;
@@ -155,9 +162,28 @@ export class Game {
     return this.eyes?.state ?? this.prediction.state;
   }
 
+  /** Played with the bomb. */
+  get classic(): boolean {
+    return this.room?.setup.mode !== 'deathmatch';
+  }
+
+  /** Null as long as we may not know where the attackers have started. */
   get layout(): Layout | null {
-    const { room } = this;
-    return room?.round ? (this.map.layouts[room.round.layout] ?? null) : null;
+    const layout = this.room?.round?.layout;
+    return layout == null ? null : (this.map.layouts[layout] ?? null);
+  }
+
+  get money(): number | null {
+    return this.table.money[this.seat] ?? null;
+  }
+
+  /** The gun on the floor that the use key would give us in exchange for our own. */
+  get swap(): Item | null {
+    const me = this.prediction.state;
+    if (!me || me.hp <= 0 || me.primary === null || this.eyes || this.phase === 'roundEnd' || this.task !== 'none') return null;
+    const far = (i: Item): number => Math.hypot(i.x - me.x, i.z - me.z);
+    const near = this.floor.items.filter((i) => far(i) < FLOOR.pickupM && Math.abs(i.y - me.y) < 1.2);
+    return near.length === 0 ? null : near.reduce((a, b) => (far(b) < far(a) ? b : a));
   }
 
   get attackers(): Team | null {
@@ -191,7 +217,7 @@ export class Game {
 
   private get stage(): Stage | null {
     const { layout, attackers } = this;
-    return layout && attackers !== null ? { map: this.map, closed: layout.closed, attackers, bomb: this.bomb, live: this.phase === 'live' } : null;
+    return attackers !== null ? { map: this.map, closed: layout?.closed ?? null, attackers, bomb: this.classic ? this.bomb : null, live: this.phase === 'live' } : null;
   }
 
   /** What the use key would do for the player at the camera. */
@@ -216,6 +242,10 @@ export class Game {
 
   sit(seat: number): void {
     this.say({ t: 'sit', seat });
+  }
+
+  buy(good: Good): void {
+    this.say({ t: 'buy', good });
   }
 
   /** Our look has changed in the lobby. */
@@ -298,6 +328,7 @@ export class Game {
     this.resetMotion();
     this.seq = 0;
     this.eyes = null;
+    this.table = { ...this.table, money: [], shop: false };
   }
 
   private onText(m: ServerMessage): void {
@@ -339,6 +370,13 @@ export class Game {
         break;
       case 'loop':
         this.stats.loop = m;
+        break;
+      case 'floor':
+        this.floor = m;
+        break;
+      case 'table':
+        this.table = m;
+        this.onTable();
         break;
     }
   }

@@ -6,7 +6,7 @@ import { Game } from '../../src/client/game.ts';
 import type { Mouse } from '../../src/client/input/mouse.ts';
 import { Prediction } from '../../src/client/net/prediction.ts';
 import { Renderer } from '../../src/client/render/renderer.ts';
-import { TICK_MS } from '../../src/shared/config.ts';
+import { TICK_MS, type Quality } from '../../src/shared/config.ts';
 import { DEFAULT_LOOK } from '../../src/shared/look.ts';
 import { HOME } from '../../src/shared/map.ts';
 import { buttonsIn } from '../../src/shared/match.ts';
@@ -20,11 +20,11 @@ Math.random = () => (dice = (dice * 16807) % 2147483647) / 2147483647;
 
 // The same crosshair, clock and health as in the game.
 const page = new DOMParser().parseFromString(await (await fetch('/index.html')).text(), 'text/html');
-document.body.append(page.getElementById('hud')!);
+document.body.append(page.getElementById('hud')!, page.getElementById('scope')!);
 document.getElementById('hud')!.hidden = false;
 const { Hud } = await import('../../src/client/ui/hud.ts');
 
-const renderer = new Renderer(document.querySelector('canvas')!, 'high');
+const renderer = new Renderer(document.querySelector('canvas')!, (new URLSearchParams(location.search).get('quality') ?? 'high') as Quality);
 const mouse = { yaw: 0, pitch: 0 } as Mouse;
 const silent = new Proxy({}, { get: () => () => undefined }) as AudioEngine;
 const combat = new Combat(renderer, new Hud(), silent, mouse);
@@ -42,8 +42,8 @@ function view(): void {
   const { bodies, marks, bomb, alive } = film.sim.snapshotFor(0, 0);
   const seats = Array.from({ length: 14 }, (_, i) => (i === 0 ? person('You') : i === 5 ? person('Opponent') : null));
   Object.assign(game, {
-    phase: match.phase, phaseEndTick: match.phaseEndTick, tick, viewTick: tick, marks, bomb, aliveBits: alive,
-    room: { map: 'depot', seed, phase: match.phase, setup: { size: 1 }, round: { number: match.round, layout: match.layout, liveTicks: match.liveTicks, result: match.result }, score: match.score, seats },
+    phase: match.phase, floor: { items: [], fallen: [] }, table: { tally: [], money: [2350], shop: false }, phaseEndTick: match.phaseEndTick, tick, viewTick: tick, marks, bomb, aliveBits: alive,
+    room: { map: 'depot', seed, phase: match.phase, setup: { size: 1, mode: 'classic' }, round: { number: match.round, layout: match.layout, liveTicks: match.liveTicks, result: match.result }, score: match.score, seats },
     views: new Map(bodies.length ? [[5, { ...foe, seat: 5, yaw: unpackYaw(yaw), pitch: unpackPitch(pitch), alive: foe.hp > 0, busy: false, tick }]] : []),
   });
 }
@@ -65,10 +65,10 @@ function tick(): void {
 
 Object.assign(window, {
   loading: renderer.want('depot', () => undefined).then(() => combat.spawned()),
-  /** Goes on by one picture. */
-  next: (ticks: number) => {
+  /** Goes on by one picture. The match goes on without drawing when nobody wants to see this part. */
+  next: (ticks: number, show = true) => {
     for (let i = 0; i < ticks; i++) tick();
-    renderer.draw();
+    if (show) renderer.draw();
     return film.seconds;
   },
 });
