@@ -301,7 +301,7 @@ for k, name, away in ((-1, 'WEST', 'west'), (1, 'EAST', 'east')):
 for k, name, front, back in ((1, 'A', 'south', 'north'), (-1, 'B', 'north', 'south')):
     sign(name, (0, 2.6, k * 12.405), 0.9, front)
     sign(name, (0, 2.6, k * 17.995), 0.9, back)
-    for x in (3.7, -12.4):
+    for x in (3.7, -13.2):
         sign(name, (k * x, 2.6, k * 11.995), 0.7, back)
     sign('C', (k * -3, 2.6, k * 2.795), 0.6, back)
     sign('C', (0, 2.6, k * 3.205), 0.7, front)

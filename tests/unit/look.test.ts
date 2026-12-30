@@ -79,9 +79,9 @@ describe('art files', () => {
     const common = [...Object.values(FILES).map(([f]) => f), 'sounds.flac'].map(size);
     for (const id of MAP_IDS) {
       const all = [...common, ...Object.values(MAP_FILES[id]).map(([f]) => size(f))];
-      // Cloudflare refuses files above 25 MiB. docs/03 aims at 25 MB for one map with everything. The program itself adds about 0.6 MB.
+      // Cloudflare refuses files above 25 MiB. docs/03 aims at 25 MB for one map with everything. Depot needs 2 MB more since it is twice as large. The program itself adds about 0.6 MB.
       expect(Math.max(...all)).toBeLessThan(25 * 1024 * 1024);
-      expect(all.reduce((a, b) => a + b), id).toBeLessThan(26e6);
+      expect(all.reduce((a, b) => a + b), id).toBeLessThan(27.5e6);
     }
     // The demo video comes on top, but only for those who open the guide.
     expect(size('demo.mp4')).toBeLessThan(4e6);

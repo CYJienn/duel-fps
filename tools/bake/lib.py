@@ -410,8 +410,8 @@ def save_exr(img, path, codec='ZIP', half=False):
     s = bpy.data.scenes.new('exr')
     f = s.render.image_settings
     f.file_format, f.color_mode, f.color_depth, f.exr_codec = 'OPEN_EXR', 'RGB', '16' if half else '32', codec
-    # Only counts for the DWA formats. Below 1% average error, and 1.1 MB less to download than at 90.
-    f.quality = 80
+    # Only counts for the DWA formats. About 1% average error on walls and floors, 2% on props. At 80 the light of Depot is 2 MB larger.
+    f.quality = 60
     s.view_settings.view_transform = 'Raw'
     img.save_render(path, scene=s)
     bpy.data.scenes.remove(s)
