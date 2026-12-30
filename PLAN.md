@@ -300,7 +300,7 @@ After a stall, the client uses only the newest snapshot for positions, but it st
 - **Server loop:** wakes about every 8 ms, runs the 1/60 s steps that are owed, and drops anything beyond 10. It starts at countdown and stops when a match ends, pauses or empties.
 - **Your movement:** applied at once on your screen. When a snapshot arrives, unconfirmed commands are replayed on top of it. Errors over 2 cm are eased out over 100 ms, and errors over 1 m snap.
 - **Commands on the server:** one per tick from a queue of about 2. Catching up costs budget: 1 per tick, at most 16 saved, so a pause of up to 267 ms loses no shots. Older commands are dropped. If the queue is empty, the player waits, which rebuilds the queue without causing a correction. After 250 ms with no commands the server lets them fall and stop. A shot is never repeated.
-- **Other players:** drawn 66 to 100 ms in the past, depending on measured jitter.
+- **Other players:** drawn 66 to 100 ms in the past, depending on measured jitter. When the server has thrown time away, the browser starts to measure its clock again at once.
 - **Shots:** the client sends the time at which it was showing the others. The server rejects impossible times, rewinds the hitboxes by up to 400 ms, checks walls, and uses its own record of your position, ammunition, recoil and spread.
 - **Three separate states:** recoil and flinch move bullets, camera shake moves only the picture, and inaccuracy is the random cone. The camera shows 45% of the recoil, so later bullets land above the crosshair.
 - **Weapon timers** count down in the player's own commands, not in server time, so both sides fire on exactly the same command.
@@ -720,7 +720,13 @@ You asked for twelve things. The research before it is in [reports/](reports/), 
 
 These are 24 rounds each, so 10 to 20 points up or down are chance. Both teams attack for six rounds, so an uneven map is still fair.
 
-**Tests on this laptop:** types are clean, 206 unit tests and 40 room tests passed, before the last fix in the browser code. **The browser tests are not finished on the final code.** One build earlier, 28 of 31 passed; the three failures are explained. On the final code, the bomb test passed three times out of three, and 7 of 8 others passed before the run was stopped. Shooting without added delay failed once (7 of 10 shots hit), and the cause is not known yet. [HANDOVER.md](HANDOVER.md) has the details.
+**Tests in the cloud, on the final code (30 December):** types are clean, 209 unit tests (3 new) and 40 room tests pass, three times in a row. Scripted players also played on the built server for 40 s each, in a 1v1 on Depot, a 5v5 with ten people on Harbour and a 5v5 with four people on Old Town: the server's timer came at the latest after 16 ms, and the worst gap between snapshots was 63 ms.
+
+**The browser tests are not finished on the final code.** The cloud computer has no graphics chip. It draws 0.3 pictures per second at 960 x 540, and 2.8 at 320 x 180 on Low, so matches cannot be tested there. Seven of the 32 tests were tried: 3 passed (a slow connection, a lost connection while somebody reads, a map that does not load) and 4 ran out of time while the page stood still, which says nothing about the game. The other 25 were not run there. On the laptop, before the last fix below, the bomb test passed three times out of three, and 7 of 8 others passed before the run was stopped. One build earlier, 28 of 31 passed; the three failures are explained.
+
+**Shots that hit on the screen and were refused.** On the laptop, "shooting with 0 ms added delay" failed once, with 7 of 10 shots. A real fault that fits was found and fixed. A server that stands still catches up 10 steps at most and throws the rest of the time away. The browser noticed only up to 3 seconds later, and until then it drew the opponent where the server did not have them yet. In virtual time, with the game's own browser and server code, one pause of 350 ms cost about 3 shots at 0 ms delay, 5 at most, up to 2.6 s after the pause. At 150 ms it cost 2 at most, and only around the pause itself. Pauses of the pages cost none. Now the browser notices with the first snapshot after the pause (`src/client/net/clock.ts`), and no later shot is refused at any delay. A shot fired while the server itself stands still can still be refused. **It is not proven that this was the reason in that run,** because nothing was logged then. The test has to pass on the laptop.
+
+**One unit test failed by chance,** about once in 500 runs: it fired 700 random shots and wanted more than 100 hits. It now fires until it has enough. In 280,000 random shots no real hit was hidden.
 
 **What the tests measured:**
 

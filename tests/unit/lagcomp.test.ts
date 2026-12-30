@@ -14,6 +14,7 @@ import { freshPlayer } from '../../src/shared/player.ts';
 import {
   decodeInput, decodeSnapshot, encodeInput, encodeSnapshot, type Command,
 } from '../../src/shared/protocol.ts';
+import { strikeFirst } from '../../src/shared/strike.ts';
 import type { Shot } from '../../src/shared/weapons.ts';
 
 /** Both players in the open space at the east end, facing each other 4.2 m apart. */
@@ -48,12 +49,16 @@ function shootAtStrafer(rtt: number, lead: number, seconds = 60, jitter = 4, slo
   const later = (q: { at: number }[], now: number): number =>
     Math.max(q.at(-1)?.at ?? 0, now + rtt / 2 + Math.random() * jitter);
   const mine = new Map<number, Shot>();
-  const result = { fired: 0, confirmed: 0, hits: 0, disagree: 0, corrections: prediction.corrections, rewind: 0 };
+  /** Shots that hit on the shooter's screen, fired when nothing was paused and the news of the last pause had arrived. */
+  const calm = new Set<number>();
+  let pausedAt = -Infinity;
+  const result = { fired: 0, confirmed: 0, hits: 0, disagree: 0, calm: 0, refused: 0, corrections: prediction.corrections, rewind: 0 };
   let outbox: Command[] = [];
-  let [seq, accumulator, sinceShot, targetSeq, nextFrame] = [0, 0, 0, 0, 0];
+  let [seq, accumulator, sinceShot, targetSeq, nextFrame, sent] = [0, 0, 0, 0, 0, 0];
   const FRAME = 1000 / 144;
 
   for (let now = 0; now < seconds * 1000; now++) {
+    if (hitch && paused(hitch.where, now)) pausedAt = now;
     // Server
     if (!paused('server', now) && !paused('network', now)) while (up[0] && up[0].at <= now) sim.players[0]!.queue.push(decodeInput(up.shift()!.data)!.commands);
     for (let n = paused('server', now) ? 0 : serverClock.advance(now); n > 0; n--) {
@@ -63,7 +68,11 @@ function shootAtStrafer(rtt: number, lead: number, seconds = 60, jitter = 4, slo
       sim.players[5]!.queue.push([{ seq: ++targetSeq, buttons, yaw: packYaw(Math.PI / 2), pitch: 0, viewTime: 0 }]);
       Object.assign(sim.players[5]!.state, { hp: 100, armour: 100, slow: 0 });
       sim.step();
-      if (sim.tick % 2 === 0) down.push({ at: later(down, now), data: encodeSnapshot(sim.snapshotFor(0, now)) });
+    }
+    // After a catch-up burst only the newest state is sent, as in MatchRoom.
+    if (sim.tick - sent >= NET.ticksPerSnapshot) {
+      sent = sim.tick;
+      down.push({ at: later(down, now), data: encodeSnapshot(sim.snapshotFor(0, now)) });
     }
     // Browser
     while (down[0] && down[0].at <= now && !paused('browser', now) && !paused('network', now)) {
@@ -76,6 +85,7 @@ function shootAtStrafer(rtt: number, lead: number, seconds = 60, jitter = 4, slo
         const shot = e.t === 'shot' && mine.get(e.number);
         if (shot) result.confirmed++;
         if (!shot || e.t !== 'shot') continue;
+        if (calm.has(e.number) && e.target !== 'player') result.refused++;
         const along = (e.to[0] - shot.origin[0]) * shot.dir[0] + (e.to[1] - shot.origin[1]) * shot.dir[1] + (e.to[2] - shot.origin[2]) * shot.dir[2];
         const off = Math.hypot(e.to[0] - shot.origin[0] - shot.dir[0] * along, e.to[1] - shot.origin[1] - shot.dir[1] * along, e.to[2] - shot.origin[2] - shot.dir[2] * along);
         if (off > 0.01) result.disagree++;
@@ -103,6 +113,10 @@ function shootAtStrafer(rtt: number, lead: number, seconds = 60, jitter = 4, slo
       if (shot) {
         mine.set(shot.number, shot);
         result.fired++;
+        if (now - pausedAt > rtt + 50 && strikeFirst(HOME.solids, shot, [view]).hit) {
+          calm.add(shot.number);
+          result.calm++;
+        }
       }
       outbox.push(command);
       if (outbox.length === 2) {
@@ -142,6 +156,14 @@ describe('lag compensation', () => {
       // The last shot may still be on its way when the clock stops.
       expect(r.confirmed).toBeGreaterThanOrEqual(r.fired - 1);
     }
+  });
+
+  it.each([0, 30, 150])('with %i ms delay, a server that stood still judges the next shots by the picture again', (rtt) => {
+    // Longer than it can catch up, so it throws time away and its clock falls behind.
+    const r = shootAtStrafer(rtt, 0, 60, 4, 1, { where: 'server', ms: 450 });
+    console.log(`[${rtt} ms, server stands still 450 ms] ${r.refused} of ${r.calm} shots refused that hit on the screen`);
+    expect(r.calm).toBeGreaterThan(30);
+    expect(r.refused).toBe(0);
   });
 
   it('never rewinds past the cap, even for a dishonest browser', () => {

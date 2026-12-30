@@ -12,15 +12,25 @@ export class ServerClock {
   private base = 0;
   private shown: number | null = null;
   private lastFrame = 0;
+  private newest: number | null = null;
   delayMs: number = NET.interpMinMs;
 
   reset(): void {
     this.samples = [];
     this.shown = null;
+    this.newest = null;
     this.delayMs = NET.interpMinMs;
   }
 
   onSnapshot(tick: number, now: number): void {
+    // A server that stood still catches up this many steps at most and throws the rest of the time away, so from
+    // now on its clock is behind the one we knew. With the old one we would draw the others where they are not
+    // yet, and for seconds the server would refuse shots that hit on the screen.
+    if (this.newest !== null && tick - this.newest >= NET.maxCatchUpSteps) {
+      this.samples = [];
+      this.shown = null;
+    }
+    this.newest = tick;
     const offset = now - tick * TICK_MS;
     this.samples.push({ at: now, offset });
     while (this.samples[0]!.at < now - WINDOW_MS) this.samples.shift();

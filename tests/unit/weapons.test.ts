@@ -365,7 +365,8 @@ describe('hitboxes', () => {
 
   it('the quick reject never hides a real hit', () => {
     let hits = 0;
-    for (let i = 0; i < 700; i++) {
+    // About one in five hits. A fixed number of shots had too few hits about once in 500 runs, by chance alone.
+    for (let i = 0; i < 700 || (hits <= 100 && i < 7000); i++) {
       const r = (): number => Math.random() * 2 - 1;
       const o = [r() * 4, 1 + r(), r() * 4] as const;
       const to = [r() * 0.7, 1 + r(), r() * 0.7];
