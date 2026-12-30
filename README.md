@@ -356,9 +356,9 @@ CREDITS.md        source, author and licence of every asset
 
 | Kind | Command | What it covers |
 |---|---|---|
-| Unit | `npm run test:unit` | Movement, collision, weapons, aiming, knife, damage, rounds and the bomb, all three maps, who is told what, bots, practice, keys, looks, sounds, file sizes, licences |
-| Room | `npm run test:room` | The real server code: places and swapping, spectators, reconnecting, invite links, rounds, the bomb, bots |
-| Browser | `npm run test:e2e` | Shooting, moving, whole matches with a change of sides and a rematch, with 0 and 150 ms of added delay. Planting, defusing and the explosion. Three friends with bots who swap and watch. A phone screen with two thumbs. The character page. Practice, own keys and the guide. Zoom, knife, weapon list and kill messages |
+| Unit | `npm run test:unit` | Movement, collision, weapons, aiming, knife, damage, rounds and the bomb, money, the shop and guns on the floor, all three maps, who is told what, bots, practice, keys, looks, sounds, file sizes, licences |
+| Room | `npm run test:room` | The real server code: places and swapping, spectators, reconnecting, invite links, rounds, the bomb, the shop, who is told about money and starts, bots |
+| Browser | `npm run test:e2e` | Shooting, moving, whole matches with a change of sides and a rematch, with 0 and 150 ms of added delay. Planting, defusing and the explosion. Deathmatch with the shop, a gun that changes hands, crosses and the table. The sniper with its scope. Three friends with bots who swap and watch. A phone screen with two thumbs. The character page. Practice, own keys and the guide. Zoom, knife, weapon list and kill messages |
 
 The browser tests use the Chrome on your computer. Close other heavy programs first, plug in the charger, and wait a few minutes after a restart.
 
@@ -395,6 +395,7 @@ Run these in Git Bash, from the project folder. `<work>` is the full path of an 
 | Map and its light | `sh tools/bake/bake.sh <depot, harbour or oldtown> <work>` |
 | Guns | `node tools/import-guns.mjs <work>`, then `node tools/optimise-assets.mjs model <work>/rifle.glb rifle` and the same for `pistol` |
 | Knife and red dot sight | `blender -b --factory-startup -P tools/bake/build_gear.py -- <work>`, then `node tools/optimise-assets.mjs model <work>/gear.glb gear` |
+| Sniper and machine gun | `blender -b --factory-startup -P tools/bake/build_arms.py -- <work>`, then `node tools/optimise-assets.mjs model <work>/arms.glb arms` |
 | Soldier and arms | `blender -b --factory-startup -P tools/bake/build_soldier.py -- <copy of assets-src/opponent> <work>/soldier.glb`, then `node tools/optimise-assets.mjs model <work>/soldier.glb soldier` |
 | Sounds | `blender -b --factory-startup -P tools/audio/pack.py -- .` |
 | Download the free originals again | `node tools/assets/download.mjs` (not the two guns, which need a Sketchfab account) |

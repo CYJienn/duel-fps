@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { aim, duel, fetchBomb, go, look, meet, openProxy, phase, test, walk, zoneSpot } from './helpers.ts';
-import { MAPS } from '../../src/shared/map.ts';
+import { MAPS, type Vec3 } from '../../src/shared/map.ts';
 import { navOf } from '../../src/shared/nav.ts';
 
 interface RoundLook {
@@ -177,8 +177,9 @@ test('the bomb: planted and defused, then planted and gone off, then not planted
   // As far away as Ann can get, and Ben close enough to die.
   const { map, me } = await look(a);
   const nav = navOf(MAPS[map]);
-  const away = nav.reachable().filter((p) => Math.hypot(p[0] - second[0], p[2] - second[1]) > 20)
-    .sort((p, q) => nav.walk([me!.x, me!.y, me!.z], p) - nav.walk([me!.x, me!.y, me!.z], q))[0]!;
+  // Always asked for the way to the same place, or the search takes seconds and this process, which carries the messages, stands still.
+  const far = (p: Vec3): number => nav.walk(p, [me!.x, me!.y, me!.z]);
+  const away = nav.reachable().filter((p) => Math.hypot(p[0] - second[0], p[2] - second[1]) > 20).sort((p, q) => far(p) - far(q))[0]!;
   await Promise.all([go(a, away[0], away[2]), go(b, ...second)]);
   await phase(a, 'roundEnd', 45_000);
   await a.screenshot({ path: 'test-results/explosion.png' });

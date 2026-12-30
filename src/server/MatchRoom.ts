@@ -667,6 +667,8 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
     // Going live changes nothing worth keeping. Play does not wait for the disk.
     if (change !== 'live') this.ctx.waitUntil(this.save(true));
     this.broadcastRoom();
+    // Whether the shop is open must not come later than the round itself.
+    if (this.sim) this.sendNews();
     return change === 'over';
   }
 

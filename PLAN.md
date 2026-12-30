@@ -132,6 +132,7 @@ src/shared/          no DOM and no three.js in here
   damage.ts          2    body parts, armour, distance
   sounds.ts          5    when a step, jump or landing makes a noise, and what walls block
   player.ts          2    everything about one player, and one 1/60 s step of it
+  shop.ts           10    prices, what somebody can buy, money for a round, the wishes of bots
   match.ts           3    rules of a round and a match: phases, score, sides, layouts, pauses
   nav.ts             6    where a player can walk on this map, shortest ways, cover
 
@@ -179,6 +180,7 @@ src/client/
   render/wardrobe.ts 9    colours of the teams and of the skin
   render/marking.ts  9    the painted zones
   render/bomb.ts     9    the bomb, its lamp and the explosion
+  render/items.ts   10    the guns on the floor
   render/warmup.ts   4    hidden frames before the round
   render/assets.ts   4    GLB, KTX2 and EXR loading
   render/exrWorker.ts  5  unpacks the baked light away from the page
@@ -188,6 +190,7 @@ src/client/
   audio/clips.json   5    where each clip is in sounds.flac, written by tools/audio/pack.py
   ui/screens.ts      1    home, invite, lobby with both teams, room full, reconnect, result, table of players
   ui/radar.ts        9    the small map and the large one
+  ui/shop.ts        10    the shop
   ui/hud.ts          2    health, ammo, crosshair, hit marker, score, clock, reveal marker, weapon list, kill messages
   ui/icons.ts        8    our own drawings of the weapons and the headshot sign
   ui/roundText.ts    3    clock and messages of a round
@@ -211,6 +214,7 @@ tools/bake/build_map.py   4  builds the look of Depot and bakes its light
 tools/bake/outdoor.py     9  the same for Harbour and Old Town, with sun and sky. kit.py and patterns.py belong to it
 tools/bake/build_soldier.py  4  soldier, animation clips, first-person arms and gloves
 tools/bake/build_gear.py  8  the knife and the red dot sight
+tools/bake/build_arms.py  10  the sniper and the machine gun. shapes.py belongs to both
 tools/import-guns.mjs     5  turns the two downloaded guns into the game's own parts and points
 tools/bake/bake.sh        4  runs the builds. lib.py, room.py, preview.sh and check/ belong to it
 tools/look/               4  takes pictures, measures brightness and speed without a match

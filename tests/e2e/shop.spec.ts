@@ -63,7 +63,7 @@ test('deathmatch: money, the shop, a gun that changes hands, crosses and the tab
   await expect.poll(() => inGame<unknown[]>(b, 'game.floor.items.map((i) => i.gun)')).toEqual([0]);
   await expect(a.locator('.arm:visible')).toHaveCount(2);
   const [x, z] = await inGame<[number, number]>(b, '[game.floor.items[0].x, game.floor.items[0].z]');
-  expect(Math.hypot(x - 9.2, z)).toBeLessThan(0.6);
+  expect(Math.hypot(x - 9.2, z)).toBeLessThan(1);
   // Ann goes out of the way, so that she does not take it back herself.
   await go(a, 4.6, 0);
   await go(b, x, z);

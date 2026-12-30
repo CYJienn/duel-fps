@@ -146,7 +146,7 @@ test('a phone: every button is in reach, two thumbs move, turn and shoot', async
     const r = e.getBoundingClientRect();
     return { name: e.getAttribute('aria-label')!, x: r.x, y: r.y, w: r.width, h: r.height };
   }));
-  expect(boxes.length).toBe(13);
+  expect(boxes.length).toBe(12);
   const { width, height } = page.viewportSize()!;
   for (const [i, p] of boxes.entries()) {
     expect(p.x >= 0 && p.y >= 0 && p.x + p.w <= width && p.y + p.h <= height, `${p.name} is on the screen`).toBe(true);

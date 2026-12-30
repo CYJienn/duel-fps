@@ -157,6 +157,33 @@ describe.each(MAP_IDS)('%s', (id) => {
     }
   });
 
+  it('knows a way from wherever somebody can stand, also beside and on top of crates', () => {
+    const [west, north] = map.bounds;
+    const goal = nav.reachable()[0]!;
+    const lost: string[] = [];
+    const ask = (x: number, y: number, z: number): void => {
+      if (!nav.findPath([x, y, z], goal)) lost.push(`${x.toFixed(1)}, ${y}, ${z.toFixed(1)}`);
+    };
+    // On the floor: everywhere that can be walked to in small steps. Closed gaps between containers do not count.
+    const STEP = 0.23;
+    const at = (i: number, j: number): [number, number] => [west + i * STEP, north + j * STEP];
+    const seen = new Set<string>();
+    const todo: [number, number][] = [[Math.round((goal[0] - west) / STEP), Math.round((goal[2] - north) / STEP)]];
+    for (let p = todo.pop(); p; p = todo.pop()) {
+      const [x, z] = at(...p);
+      if (seen.has(p.join()) || !fits(map.solids, x, 0.001, z, BODY.standHeight)) continue;
+      seen.add(p.join());
+      ask(x, 0, z);
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) todo.push([p[0] + di, p[1] + dj]);
+    }
+    expect(seen.size).toBeGreaterThan(5000);
+    for (const { min, max, mat } of map.solids) {
+      if (mat !== 'cover' || min[1] !== 0 || max[1] > 1.5) continue;
+      for (const [x, z] of [[min[0], min[2]], [max[0], max[2]], [(min[0] + max[0]) / 2, (min[2] + max[2]) / 2]] as const) if (fits(map.solids, x, max[1] + 0.001, z, BODY.standHeight)) ask(x, max[1], z);
+    }
+    expect(lost).toEqual([]);
+  });
+
   it('has a name for every place, and nothing beyond the reach of the messages', () => {
     const places = nav.reachable();
     expect(places.length).toBeGreaterThan(1500);

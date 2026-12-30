@@ -253,6 +253,10 @@ export async function fetchBomb(page: Page): Promise<void> {
 
 /** Buys the thing with this number in the shop. The mouse is captured again afterwards. */
 export async function buy(page: Page, n: number): Promise<void> {
+  await page.waitForFunction(() => {
+    const { game, practice } = (window as any).duel;
+    return practice || game.table.shop;
+  });
   await page.keyboard.press('KeyB');
   await expect(page.locator('#shop')).toBeVisible();
   await page.keyboard.press(`Digit${n}`);
@@ -270,6 +274,16 @@ export async function meet(a: Page, b: Page, least = 5, most = 12): Promise<void
     for (let k = 0; k < n; k++) way.push([p[0] + ((q[0] - p[0]) * k) / n, p[1] + ((q[1] - p[1]) * k) / n, p[2] + ((q[2] - p[2]) * k) / n]);
   }
   const eye = ([x, y, z]: Vec3): Vec3 => [x, y + BODY.standEye, z];
+  /** Also from a little beside these places: nobody stops exactly on them, and the edge of a wall must not cover half of somebody. */
+  const open = (p: Vec3, q: Vec3): boolean => {
+    const far = Math.hypot(q[0] - p[0], q[2] - p[2]);
+    const [sx, sz] = [-(q[2] - p[2]) / far, (q[0] - p[0]) / far];
+    const beside = ([x, y, z]: Vec3, m: number): Vec3 => [x + sx * m, y, z + sz * m];
+    return [-0.45, 0, 0.45].every((m) => [-0.45, 0, 0.45].every((n) => {
+      const [from, to] = [beside(p, m), beside(q, n)];
+      return nav.clearView(eye(from), eye(to)) && nav.clearView(eye(from), [to[0], to[1] + 0.6, to[2]]);
+    }));
+  };
   let best: [Vec3, Vec3] | null = null;
   let off = Infinity;
   for (let i = 0; i < way.length; i++) {
@@ -277,7 +291,7 @@ export async function meet(a: Page, b: Page, least = 5, most = 12): Promise<void
       const [p, q] = [way[i]!, way[j]!];
       const far = Math.hypot(p[0] - q[0], p[2] - q[2]);
       const uneven = Math.abs(i + j - way.length);
-      if (far < least || far > most || uneven >= off || !nav.clearView(eye(p), eye(q)) || !nav.clearView(eye(p), [q[0], q[1] + 0.6, q[2]])) continue;
+      if (far < least || far > most || uneven >= off || !open(p, q)) continue;
       [best, off] = [[p, q], uneven];
     }
   }
