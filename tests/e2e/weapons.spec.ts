@@ -75,7 +75,7 @@ test('the red dot sight of the rifle and the headshot sign, in practice', async 
   await page.getByRole('button', { name: 'Practice' }).click();
   await page.getByRole('button', { name: 'Start' }).click({ timeout: 30_000 });
   await expect.poll(() => page.evaluate(() => (window as any).duel.mouse.locked)).toBe(true);
-  expect(await list(page)).toEqual([['1', 'Rifle', true, false], ['2', 'Pistol', false, false], ['3', 'Knife', false, false]]);
+  expect(await list(page)).toEqual([['1', 'Rifle', true, false], ['2', 'Pistol', false, false], ['3', 'Knife', false, false], ['4', 'Grenade', false, false], ['5', 'Flashbang', false, false]]);
 
   // Held down, the button keeps the rifle at the eye for as long. The dot takes the place of the crosshair.
   await page.mouse.move(400, 300);

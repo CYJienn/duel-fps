@@ -1,5 +1,5 @@
 import { BOMB_STATES, type Bomb } from './bomb.ts';
-import { BODY, COMBAT, isBotLevel, isMode, isPrimary, KNIFE, NET, ROOM, SEATS, TEAM, WEAPONS, type BotLevel, type GunSlot, type Mode, type Slot, type Team, type TeamSize } from './config.ts';
+import { BODY, COMBAT, GRENADE, isBotLevel, isMode, isPrimary, KNIFE, NET, ROOM, SEATS, TEAM, WEAPONS, type BotLevel, type GunSlot, type Mode, type Slot, type Team, type TeamSize, type ThrownSlot } from './config.ts';
 import { PARTS, type Part } from './hitboxes.ts';
 import { lookFrom, type Look } from './look.ts';
 import { isMapId, ZONES, type MapId, type Vec3 } from './map.ts';
@@ -219,7 +219,7 @@ export interface InputPacket {
 }
 
 const INPUT_HEADER = 12;
-const COMMAND_BYTES = 10;
+const COMMAND_BYTES = 12;
 const MAX_COMMANDS = 4;
 
 export function encodeInput(p: InputPacket): ArrayBuffer {
@@ -232,10 +232,10 @@ export function encodeInput(p: InputPacket): ArrayBuffer {
   v.setUint16(10, p.pingStamp & 0xffff, true);
   let o = INPUT_HEADER;
   for (const c of p.commands) {
-    v.setUint16(o, c.buttons, true);
-    v.setUint16(o + 2, c.yaw, true);
-    v.setInt16(o + 4, c.pitch, true);
-    v.setUint32(o + 6, c.viewTime, true);
+    v.setUint32(o, c.buttons, true);
+    v.setUint16(o + 4, c.yaw, true);
+    v.setInt16(o + 6, c.pitch, true);
+    v.setUint32(o + 8, c.viewTime, true);
     o += COMMAND_BYTES;
   }
   return buf;
@@ -255,10 +255,10 @@ export function decodeInput(buf: ArrayBuffer): InputPacket | null {
     const o = INPUT_HEADER + i * COMMAND_BYTES;
     commands.push({
       seq: firstSeq + i,
-      buttons: v.getUint16(o, true) & ALL_BUTTONS,
-      yaw: v.getUint16(o + 2, true),
-      pitch: Math.max(-32767, v.getInt16(o + 4, true)),
-      viewTime: v.getUint32(o + 6, true),
+      buttons: v.getUint32(o, true) & ALL_BUTTONS,
+      yaw: v.getUint16(o + 4, true),
+      pitch: Math.max(-32767, v.getInt16(o + 6, true)),
+      viewTime: v.getUint32(o + 8, true),
     });
   }
   return { lastTick: v.getUint32(6, true), pingStamp: v.getUint16(10, true), commands };
@@ -310,13 +310,19 @@ export type GameEvent =
   /** Everybody. From the shooter to where the server says the bullet stopped. The start is rough when the shooter is hidden. */
   | { t: 'shot'; seat: number; slot: Slot; number: number; from: Vec3; to: Vec3; target: HitTarget }
   /** The shooter and whoever looks through their eyes. */
-  | { t: 'hit'; part: Part; damage: number; armoured: boolean; kill: boolean }
+  | { t: 'hit'; part: Part; damage: number; armoured: boolean; kill: boolean; blast?: boolean }
   /** The victim likewise. The angle points at the attacker, in world yaw. */
   | { t: 'damaged'; part: Part; damage: number; fromYaw: number }
   /** Everybody. The seat is null when the bomb did it. */
   | { t: 'kill'; seat: number | null; victim: number; weapon: Weapon; headshot: boolean }
   /** Only those close enough to hear it. */
-  | { t: 'noise'; seat: number; noise: Noise; x: number; y: number; z: number };
+  | { t: 'noise'; seat: number; noise: Noise; x: number; y: number; z: number }
+  /** A grenade flies from here on. Team-mates at once, enemies as soon as they can see or hear it. left: steps until it goes off. */
+  | { t: 'thrown'; id: number; seat: number; slot: ThrownSlot; left: number; at: Vec3; vel: Vec3 }
+  /** Everybody. It went off here. */
+  | { t: 'burst'; id: number; seat: number; slot: ThrownSlot; x: number; y: number; z: number }
+  /** Whoever is blinded, and all who look through their eyes. */
+  | { t: 'blinded'; ms: number };
 
 export interface Snapshot {
   tick: number;
@@ -341,7 +347,7 @@ export interface Snapshot {
 }
 
 const FLAG = { ping: 1, you: 2, eyes: 4, bomb: 8 } as const;
-const EVENT_IDS = { shot: 1, hit: 2, damaged: 3, kill: 4, noise: 5 } as const;
+const EVENT_IDS = { shot: 1, hit: 2, damaged: 3, kill: 4, noise: 5, thrown: 6, burst: 7, blinded: 8 } as const;
 const MAX_EVENTS = 120;
 const NOBODY = 15;
 const BOMB_WEAPON = 7;
@@ -353,6 +359,7 @@ const at = (m: number): number => Math.max(-32767, Math.min(32767, Math.round(m 
 const mm = (m: number): number => Math.max(-32767, Math.min(32767, Math.round(m * 1000)));
 const u8 = (n: number): number => Math.max(0, Math.min(255, Math.round(n)));
 /** Anything unknown is the knife, which can do the least from afar. */
+const thrownSlot = (n: number): ThrownSlot => (n > GRENADE ? 6 : 5);
 const slotOf = (n: number): Slot => (n >= 0 && n < WEAPONS.length ? (n as Slot) : KNIFE);
 /** The big gun as one number. 0 stands for none. */
 const NO_GUN = 0;
@@ -388,7 +395,7 @@ function putYou(c: Cursor, p: PlayerState): void {
   for (const n of [p.x, p.y, p.z, p.vx, p.vy, p.vz]) c.pf32(n);
   c.pu8(bits(p.grounded, p.jumpHeld, p.triggerUsed, p.helmet) | (p.slot << 4));
   c.pu8(p.primary === null ? NO_GUN : p.primary + 1);
-  for (const n of [p.crouch, p.hp, p.armour, p.mags[0], p.mags[1], p.spare[0], p.spare[1], p.action, p.aim]) c.pu8(n);
+  for (const n of [p.crouch, p.hp, p.armour, p.mags[0], p.mags[1], p.spare[0], p.spare[1], p.pouch[0] | (p.pouch[1] << 4), p.action, p.aim]) c.pu8(n);
   c.pu16(p.actionTicks);
   c.pi16(p.cooldown);
   c.pu16(p.recoil);
@@ -409,6 +416,8 @@ function getYou(c: Cursor): PlayerState {
   const [hp, armour] = [c.u8(), c.u8()];
   const mags: [number, number] = [c.u8(), c.u8()];
   const spare: [number, number] = [c.u8(), c.u8()];
+  const carried = c.u8();
+  const pouch: [number, number] = [carried & 15, carried >> 4];
   const action = c.u8();
   const aim = Math.min(COMBAT.aimTicks, c.u8());
   const actionTicks = c.u16();
@@ -417,7 +426,7 @@ function getYou(c: Cursor): PlayerState {
   const [flinchUp, flinchRight] = [c.i16(), c.i16()];
   const [slow, shotNumber] = [c.u16(), c.u16()];
   return {
-    x, y, z, vx, vy, vz, crouch, slow, hp, armour, primary: isPrimary(gun) ? gun : null, mags, spare, action, actionTicks, aim, cooldown, recoil, bloom,
+    x, y, z, vx, vy, vz, crouch, slow, hp, armour, primary: isPrimary(gun) ? gun : null, mags, spare, pouch, action, actionTicks, aim, cooldown, recoil, bloom,
     flinchUp, flinchRight, shotNumber, life: c.u8(), use: c.u16(),
     grounded: (f & 1) !== 0, jumpHeld: (f & 2) !== 0, triggerUsed: (f & 4) !== 0, helmet: (f & 8) !== 0, slot: slotOf(f >> 4),
   };
@@ -478,7 +487,7 @@ function putEvent(c: Cursor, e: GameEvent): void {
     case 'hit':
       c.pu8(PARTS.indexOf(e.part));
       c.pu8(u8(e.damage));
-      c.pu8(bits(e.armoured, e.kill));
+      c.pu8(bits(e.armoured, e.kill, e.blast ?? false));
       break;
     case 'damaged':
       c.pu8(PARTS.indexOf(e.part));
@@ -492,6 +501,21 @@ function putEvent(c: Cursor, e: GameEvent): void {
     case 'noise':
       c.pu8(e.seat | (NOISES.indexOf(e.noise) << 4));
       putPlace(c, e.x, e.y, e.z);
+      break;
+    case 'thrown':
+      c.pu8(e.id);
+      c.pu8(e.seat | (e.slot << 4));
+      c.pu8(u8(e.left));
+      putPlace(c, ...e.at);
+      for (const n of e.vel) c.pi16(mm(n));
+      break;
+    case 'burst':
+      c.pu8(e.id);
+      c.pu8(e.seat | (e.slot << 4));
+      putPlace(c, e.x, e.y, e.z);
+      break;
+    case 'blinded':
+      c.pu16(e.ms);
   }
 }
 
@@ -503,7 +527,7 @@ function getEvent(c: Cursor): GameEvent | null {
     }
     case EVENT_IDS.hit: {
       const [part, damage, f] = [PARTS[c.u8()], c.u8(), c.u8()];
-      return part ? { t: 'hit', part, damage, armoured: (f & 1) !== 0, kill: (f & 2) !== 0 } : null;
+      return part ? { t: 'hit', part, damage, armoured: (f & 1) !== 0, kill: (f & 2) !== 0, blast: (f & 4) !== 0 } : null;
     }
     case EVENT_IDS.damaged: {
       const [part, damage, fromYaw] = [PARTS[c.u8()], c.u8(), c.u16()];
@@ -520,6 +544,18 @@ function getEvent(c: Cursor): GameEvent | null {
       const [x, y, z] = getPlace(c);
       return noise ? { t: 'noise', seat: f & 15, noise, x, y, z } : null;
     }
+    case EVENT_IDS.thrown: {
+      const [id, f, left] = [c.u8(), c.u8(), c.u8()];
+      const at = getPlace(c);
+      return { t: 'thrown', id, seat: f & 15, slot: thrownSlot(f >> 4), left, at, vel: [c.i16() / 1000, c.i16() / 1000, c.i16() / 1000] };
+    }
+    case EVENT_IDS.burst: {
+      const [id, f] = [c.u8(), c.u8()];
+      const [x, y, z] = getPlace(c);
+      return { t: 'burst', id, seat: f & 15, slot: thrownSlot(f >> 4), x, y, z };
+    }
+    case EVENT_IDS.blinded:
+      return { t: 'blinded', ms: c.u16() };
     default:
       return null;
   }

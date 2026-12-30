@@ -36,6 +36,20 @@ export function slicePose(ms: number): SlicePose {
   return { out: between(ms, 0, 45) * (1 - back), across: 2 * between(ms, 30, 165) - 1, low: 4 * back * (1 - back) };
 }
 
+export interface ThrowPose {
+  /** How far the hand has gone back over the shoulder, and then how far forward, 0 to 1. */
+  back: number;
+  ahead: number;
+  /** The other hand pulls the pin: from below to the grenade and away again. */
+  pull: number;
+}
+/** Winding up and throwing. pin: ms since the pin, or a negative number. gone: ms since it left the hand. */
+export function throwPose(pin: number, gone: number): ThrowPose {
+  if (gone < 1000) return { back: 1 - between(gone, 0, 70), ahead: between(gone, 0, 95), pull: 0 };
+  if (pin < 0) return { back: 0, ahead: 0, pull: 0 };
+  return { back: between(pin, 90, 240), ahead: 0, pull: between(pin, 0, 80) - between(pin, 110, 230) };
+}
+
 /** The right hand works the bolt of the sniper after every shot: how far it is there, and how far the bolt is back. */
 export function boltPose(ms: number): { hand: number; rack: number } {
   return { hand: between(ms, 190, 360) - between(ms, 800, 980), rack: between(ms, 390, 540) - between(ms, 580, 740) };

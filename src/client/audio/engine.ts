@@ -1,5 +1,5 @@
 import { download } from '../net/download.ts';
-import { HEAVY, isGun, KNIFE, PISTOL, RELOAD_SOUNDS, SNIPER, SOUND, WEAPONS, type Slot } from '../../shared/config.ts';
+import { FLASHBANG, GRENADE, HEAVY, isGun, isThrown, KNIFE, PISTOL, RELOAD_SOUNDS, SNIPER, SOUND, WEAPONS, type Slot, type ThrownSlot } from '../../shared/config.ts';
 import { HOME, type Solid, type Vec3 } from '../../shared/map.ts';
 import { blockedShare, type Noise, type Surface } from '../../shared/sounds.ts';
 import clips from './clips.json' with { type: 'json' };
@@ -36,6 +36,8 @@ const VOICE: Readonly<Record<Slot, { gun: 'rifle' | 'pistol'; pace: number; loud
   [KNIFE]: { gun: 'pistol', pace: 1, loud: 0, long: 0 },
   [SNIPER]: { gun: 'rifle', pace: 0.68, loud: 1.2, long: 1.9 },
   [HEAVY]: { gun: 'rifle', pace: 0.86, loud: 1.02, long: 0.9 },
+  [GRENADE]: { gun: 'pistol', pace: 1, loud: 0, long: 0 },
+  [FLASHBANG]: { gun: 'pistol', pace: 1, loud: 0, long: 0 },
 };
 
 /** Everything the player hears. The own gun is plain stereo, everything else has a place in the world. */
@@ -275,6 +277,11 @@ export class AudioEngine {
   // ---- What can be heard
 
   ownShot(slot: Slot): void {
+    if (isThrown(slot)) {
+      this.count('own-throw');
+      this.plain('knife-swing', SOUND.level.own.slice * 0.7, SOUND.send.own / 2, 0, 0.8);
+      return;
+    }
     if (slot === KNIFE) {
       this.count('own-slice');
       this.plain('knife-swing', SOUND.level.own.slice, SOUND.send.own / 2);
@@ -293,8 +300,8 @@ export class AudioEngine {
   }
 
   otherShot(slot: Slot, at: Vec3): void {
-    if (slot === KNIFE) {
-      this.count('slice');
+    if (slot === KNIFE || isThrown(slot)) {
+      this.count(slot === KNIFE ? 'slice' : 'throw');
       const far = this.distanceTo(at);
       const gain = SOUND.level.other.slice * noiseGain(far, SOUND.range.slice);
       if (gain > 0) this.positioned([this.source('knife-swing', gain)], at, far, SOUND.send.noise, null);
@@ -315,7 +322,7 @@ export class AudioEngine {
   noise(noise: Noise, slot: Slot, ground: Surface, at: Vec3 | null, seat = 0): void {
     this.count(`${at ? 'other' : 'own'}-${noise}`);
     if (noise === 'reload' || noise === 'deploy') return this.handling(noise, slot, at, seat);
-    const name = noise === 'step' ? `step-${ground}` : noise === 'jump' ? 'jump' : noise === 'bomb' ? 'bomb-hands' : `land-${ground}`;
+    const name = noise === 'step' || noise === 'sprint' ? `step-${ground}` : noise === 'jump' ? 'jump' : noise === 'bomb' ? 'bomb-hands' : `land-${ground}`;
     if (!at) return void this.plain(name, SOUND.level.own[noise], SOUND.send.own / 2);
     const from: Vec3 = [at[0], at[1] + SOUND.sourceHeight, at[2]];
     const d = this.distanceTo(from);
@@ -326,7 +333,7 @@ export class AudioEngine {
     this.stopHandling(at && seat);
     const parts = noise === 'reload' && isGun(slot)
       ? RELOAD_SOUNDS[slot].map(([share, name]) => [share * WEAPONS[slot].reloadSeconds, name] as const)
-      : [[0.02, slot === KNIFE ? 'knife-deploy' : slot === PISTOL ? 'pistol-deploy' : 'rifle-deploy'] as const];
+      : [[0.02, slot === KNIFE || isThrown(slot) ? 'knife-deploy' : slot === PISTOL ? 'pistol-deploy' : 'rifle-deploy'] as const];
     if (!at) {
       const level = SOUND.level.own[noise];
       this.ownHandling = parts.map(([delay, name]) => this.plain(name, level, SOUND.send.own / 2, delay)).filter((s) => s !== null);
@@ -400,6 +407,51 @@ export class AudioEngine {
     const near = shotLayers(d);
     this.positioned([this.source('bomb-blast', SOUND.level.blast * Math.max(0.35, near.body))], at, d, SOUND.send.shot, null);
     this.tail('bomb', 'bomb-rumble', SOUND.level.blast * 0.8, 0, 6000);
+  }
+
+  /** Our own hand pulls the pin. */
+  pin(): void {
+    this.count('pin');
+    this.plain('pistol-mag-out', SOUND.level.own.reload, 0, 0.05, 1.5);
+  }
+
+  /** A grenade meets a wall or the floor. fast: metres per second. */
+  clink(at: Vec3, fast: number): void {
+    this.count('clink');
+    const d = this.distanceTo(at);
+    const gain = SOUND.level.clink * Math.min(1, fast / 6) * noiseGain(d, SOUND.range.clink);
+    if (gain > 0) this.positioned([this.source('shell', gain, 0, 0.55), this.source('impact-metal', gain * 0.35, 0, 1.3)], at, d, SOUND.send.noise, null);
+  }
+
+  /** A grenade or a flashbang goes off. The recording of the bomb, played faster, and the crack of a gun in front of it. */
+  bang(slot: ThrownSlot, at: Vec3): void {
+    this.count(slot === GRENADE ? 'grenade' : 'flash');
+    const d = this.distanceTo(at);
+    const near = shotLayers(d);
+    const flash = slot === FLASHBANG;
+    const level = flash ? SOUND.level.flash : SOUND.level.grenade;
+    this.positioned([
+      this.source('rifle-crack', level * near.crack * 1.4, 0, flash ? 0.9 : 0.5),
+      this.source('bomb-blast', level * Math.max(0.22, near.body) * (flash ? 0.6 : 1), 0, flash ? 2.4 : 1.45),
+    ], at, d, SOUND.send.shot, null);
+  }
+
+  /** The ears ring after a flashbang: a thin tone that dies away. */
+  ringing(ms: number): void {
+    this.count('ringing');
+    const { ctx } = this;
+    if (!ctx) return;
+    const seconds = ms / 1000;
+    const level = new GainNode(ctx, { gain: 0 });
+    level.gain.setValueAtTime(SOUND.level.ring * Math.min(1, ms / 1500), ctx.currentTime);
+    level.gain.exponentialRampToValueAtTime(0.0004, ctx.currentTime + seconds);
+    level.connect(this.master);
+    for (const frequency of [3520, 3533]) {
+      const tone = new OscillatorNode(ctx, { frequency });
+      tone.connect(level);
+      tone.start();
+      tone.stop(ctx.currentTime + seconds);
+    }
   }
 
   /** start: the round goes live. planted and defused: news about the bomb for everybody. */

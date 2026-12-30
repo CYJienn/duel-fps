@@ -1,13 +1,16 @@
-import { PRACTICE, TEAM, TICK_MS, TICK_RATE, WEAPONS } from '../../shared/config.ts';
-import { HOME } from '../../shared/map.ts';
+import { FLASHBANG, PRACTICE, TEAM, THROW, TICK_MS, TICK_RATE, WEAPONS, type Slot } from '../../shared/config.ts';
+import { blindMs, startOf, type Flight } from '../../shared/grenade.ts';
+import { HOME, type Vec3 } from '../../shared/map.ts';
 import { packPitch, packYaw } from '../../shared/math.ts';
-import { freshPlayer } from '../../shared/player.ts';
+import { eyeHeight } from '../../shared/movement.ts';
+import { FULL_KIT, freshPlayer } from '../../shared/player.ts';
 import { strikeFirst } from '../../shared/strike.ts';
 import { gunOf, type Good } from '../../shared/shop.ts';
-import { giveGun, type Shot } from '../../shared/weapons.ts';
+import { giveGun, isThrow, type Shot } from '../../shared/weapons.ts';
 import type { Eye, GameFeedback } from '../game.ts';
 import type { Keyboard } from '../input/keyboard.ts';
 import type { Mouse } from '../input/mouse.ts';
+import { Flights } from '../net/flights.ts';
 import type { BodyView } from '../net/interpolation.ts';
 import { Prediction } from '../net/prediction.ts';
 import { Targets, type Kind } from './targets.ts';
@@ -39,6 +42,11 @@ export class Practice {
   /** 'ready' until the player starts, 'over' when the time is up. */
   phase: 'ready' | 'playing' | 'over' = 'ready';
   readonly targets: Targets;
+  readonly flights = new Flights();
+  /** Progress towards the next step, 0 to 1. */
+  alpha = 0;
+  /** The player has fired or thrown something in this round. */
+  private begun = false;
   private accumulator = 0;
   private readonly mouse: Mouse;
   private readonly keyboard: Keyboard;
@@ -56,7 +64,9 @@ export class Practice {
 
   private reset(kind: Kind): void {
     this.prediction.seed = Math.floor(Math.random() * 2 ** 31);
-    this.prediction.place(freshPlayer(PRACTICE.start));
+    this.prediction.place(freshPlayer(PRACTICE.start, { ...FULL_KIT, pouch: [...THROW.most] }));
+    this.flights.clear();
+    this.begun = false;
     this.mouse.yaw = PRACTICE.start.yaw;
     this.mouse.pitch = 0;
     this.accumulator = 0;
@@ -86,7 +96,7 @@ export class Practice {
         this.step();
       }
     }
-    const alpha = this.accumulator / TICK_MS;
+    const alpha = (this.alpha = this.accumulator / TICK_MS);
     const eye = this.prediction.eye(alpha, frameMs / 1000);
     if (eye) this.views = this.targets.list.map((t, i) => t.view(alpha, [eye.x, eye.y, eye.z], TEAM.size + i));
     return eye && { ...eye, turned: null };
@@ -101,14 +111,18 @@ export class Practice {
     prediction.settle();
     // There is always another magazine.
     me.spare = [WEAPONS[0].spare, WEAPONS[1].spare];
+    me.pouch = [...THROW.most];
+    this.fly();
     if (shot) {
+      this.begun = true;
       this.feedback.fired(shot);
-      this.resolve(shot);
+      if (isThrow(shot)) this.flights.own(0, startOf(HOME, shot.slot, shot.origin, shot.dir, shot.vel));
+      else this.resolve(shot);
     }
     this.feedback.stepped(me);
     this.targets.step(me, mouse.yaw);
     // The clock waits for the first shot, so there is time to look round and to try the mouse.
-    if (this.left === null || this.score.shots === 0 || --this.left > 0) return;
+    if (this.left === null || !this.begun || --this.left > 0) return;
     this.phase = 'over';
     this.onOver();
   }
@@ -123,13 +137,41 @@ export class Practice {
     const d = target.hit(shot.slot, part, hit.dist);
     score.hits++;
     this.feedback.event({ t: 'hit', part, damage: d.hp, armoured: d.armoured, kill: d.kill }, view);
-    if (!d.kill) return;
-    const head = part === 'head';
+    if (d.kill) this.killed(who, shot.slot, part === 'head');
+  }
+
+  private fly(): void {
+    this.flights.step(HOME, (at, fast) => this.feedback.bounced(at, fast));
+    for (const { f } of this.flights.list.filter((a) => a.f.left <= 0)) this.goOff(f);
+    this.flights.list = this.flights.list.filter((a) => a.f.left > 0);
+  }
+
+  private goOff({ slot, x, y, z }: Flight): void {
+    this.feedback.event({ t: 'burst', id: 0, seat: 0, slot, x, y, z });
+    const at: Vec3 = [x, y, z];
+    if (slot === FLASHBANG) {
+      const me = this.prediction.state!;
+      const ms = blindMs(HOME.solids, [me.x, me.y + eyeHeight(me.crouch), me.z], this.mouse.yaw, this.mouse.pitch, at);
+      if (ms > 150) this.feedback.event({ t: 'blinded', ms });
+      return;
+    }
+    // It cannot hurt us here.
+    this.targets.list.forEach((target, who) => {
+      const d = target.blast([x, y + 0.05, z]);
+      if (!d) return;
+      this.feedback.event({ t: 'hit', part: 'chest', damage: d.hp, armoured: d.armoured, kill: d.kill, blast: true });
+      if (d.kill) this.killed(who, slot, false);
+    });
+  }
+
+  private killed(who: number, weapon: Slot, head: boolean): void {
+    const { score } = this;
+    const [target, view] = [this.targets.list[who]!, this.views[who]!];
     const points = PRACTICE.points.kill + (head ? PRACTICE.points.head : 0) + (target.track ? PRACTICE.points.moving : 0);
     score.kills++;
     if (head) score.heads++;
     score.points += points;
-    this.feedback.event({ t: 'kill', seat: 0, victim: view.seat, weapon: shot.slot, headshot: head });
+    this.feedback.event({ t: 'kill', seat: 0, victim: view.seat, weapon, headshot: head });
     this.feedback.scored(points, head);
   }
 }

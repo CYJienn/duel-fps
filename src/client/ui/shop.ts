@@ -1,6 +1,6 @@
-import { COMBAT, WEAPONS } from '../../shared/config.ts';
+import { COMBAT, FLASHBANG, GRENADE, pouchOf, THROW, WEAPONS } from '../../shared/config.ts';
 import type { Kit } from '../../shared/player.ts';
-import { GOODS, gunOf, priceFor, type Good } from '../../shared/shop.ts';
+import { GOODS, gunOf, priceFor, thrownOf, type Good } from '../../shared/shop.ts';
 import { byId, h } from './dom.ts';
 import { icon, WEAPON_ICONS, type Icon } from './icons.ts';
 
@@ -11,10 +11,12 @@ const TEXT: Readonly<Record<Good, readonly [name: string, about: string]>> = {
   sniper: [WEAPONS[3].name, `One hit kills. ${WEAPONS[3].magazine} rounds, and a scope`],
   heavy: [WEAPONS[4].name, `${WEAPONS[4].magazine} rounds. Heavy, and slow to reload`],
   vest: ['Armour', 'Body only'],
-  full: ['Armour and helmet', 'Body and head'],
+  full: ['Armour and helmet', 'Also stops one shot to the head, but no sniper'],
+  grenade: [WEAPONS[GRENADE].name, 'Hurts enemies close to it, and you'],
+  flash: [WEAPONS[FLASHBANG].name, 'Blinds whoever looks at it, also you'],
 };
 const picture = (good: Good): Icon => {
-  const gun = gunOf(good);
+  const gun = gunOf(good) ?? thrownOf(good);
   return gun === null ? (good === 'vest' ? 'vest' : 'helmet') : WEAPON_ICONS[gun];
 };
 
@@ -53,8 +55,10 @@ export class Shop {
       const price = priceFor(good, v.has);
       const dear = price !== null && v.money !== null && price > v.money;
       const [name, about] = TEXT[good];
+      const thrown = thrownOf(good);
+      const [carried, most] = thrown === null ? [0, 0] : [v.has.pouch[pouchOf(thrown)], THROW.most[pouchOf(thrown)]];
       const row = h('button', { cls: `good${price === null ? ' owned' : dear ? ' dear' : ''}`, type: 'button', id: `buy-${good}`, disabled: price === null || dear },
-        !v.touch && h('kbd', {}, String(i + 1)), icon(picture(good)), h('span', { cls: 'what' }, h('b', {}, name), h('small', {}, about)),
+        !v.touch && h('kbd', {}, String(i + 1)), icon(picture(good)), h('span', { cls: 'what' }, h('b', {}, name, carried > 0 && most > 1 && ` ${carried} of ${most}`), h('small', {}, about)),
         h('span', { cls: 'price' }, price === null ? 'Yours' : v.money === null ? 'Free' : dollars(price)));
       // Not onclick: on a phone the touches in the game never become clicks.
       row.onpointerdown = (e) => {

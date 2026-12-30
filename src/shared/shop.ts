@@ -1,19 +1,22 @@
-import { ARMOUR, COMBAT, HEAVY, MONEY, RIFLE, SNIPER, WEAPONS, type Primary } from './config.ts';
+import { ARMOUR, COMBAT, FLASHBANG, GRENADE, HEAVY, MONEY, pouchOf, RIFLE, SNIPER, THROW, WEAPONS, type Primary, type ThrownSlot } from './config.ts';
 import type { Kit } from './player.ts';
 
 /** What can be bought, in the order of the shop. The numbers are the keys. */
-export const GOODS = ['rifle', 'sniper', 'heavy', 'vest', 'full'] as const;
+export const GOODS = ['rifle', 'sniper', 'heavy', 'vest', 'full', 'grenade', 'flash'] as const;
 export type Good = (typeof GOODS)[number];
 export const isGood = (v: unknown): v is Good => GOODS.includes(v as Good);
 
 const GUNS: Partial<Record<Good, Primary>> = { rifle: RIFLE, sniper: SNIPER, heavy: HEAVY };
-/** The gun behind a word of the shop, or null for armour. */
+/** The gun behind a word of the shop, or null for armour and what is thrown. */
 export const gunOf = (good: Good): Primary | null => GUNS[good] ?? null;
+export const thrownOf = (good: Good): ThrownSlot | null => (good === 'grenade' ? GRENADE : good === 'flash' ? FLASHBANG : null);
 
 /** Dollars for somebody who has these things already. Null when it would change nothing. */
 export function priceFor(good: Good, has: Kit): number | null {
   const gun = gunOf(good);
   if (gun !== null) return has.primary === gun ? null : WEAPONS[gun].price;
+  const thrown = thrownOf(good);
+  if (thrown !== null) return has.pouch[pouchOf(thrown)] >= THROW.most[pouchOf(thrown)] ? null : WEAPONS[thrown].price;
   const whole = has.armour >= COMBAT.armour;
   if (good === 'vest') return whole ? null : ARMOUR.vest;
   if (has.helmet) return whole ? null : ARMOUR.vest;
@@ -33,5 +36,5 @@ export const wishes = (dollars: number, luck: number): Good[] => {
   if (dollars >= WEAPONS[SNIPER].price + ARMOUR.vest && luck < 0.14) guns.push('sniper');
   else if (dollars >= WEAPONS[HEAVY].price + ARMOUR.vest && luck > 0.88) guns.push('heavy');
   guns.push('rifle');
-  return [...guns, 'full', 'vest'];
+  return [...guns, 'full', 'vest', ...(luck % 0.5 < 0.3 ? ['grenade'] as const : []), ...(luck % 0.3 < 0.12 ? ['flash'] as const : [])];
 };

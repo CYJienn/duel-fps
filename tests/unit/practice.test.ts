@@ -5,7 +5,7 @@ import type { Mouse } from '../../src/client/input/mouse.ts';
 import { accuracy, Practice, type PracticeFeedback } from '../../src/client/practice/practice.ts';
 import { Targets, type Kind } from '../../src/client/practice/targets.ts';
 import { DEMO, DEMO_SECONDS, demoText } from '../../src/client/ui/demo.ts';
-import { KNIFE, PRACTICE, TICK_MS, TICK_RATE, WEAPONS } from '../../src/shared/config.ts';
+import { GRENADE, KNIFE, PRACTICE, TICK_MS, TICK_RATE, WEAPONS } from '../../src/shared/config.ts';
 import { HOME, type Vec3 } from '../../src/shared/map.ts';
 import { BTN } from '../../src/shared/movement.ts';
 import { navOf } from '../../src/shared/nav.ts';
@@ -136,7 +136,7 @@ function round(kind: Kind, timed: boolean) {
   let buttons = 0;
   const keyboard = { take: () => buttons } as unknown as Keyboard;
   const feedback: PracticeFeedback = {
-    fired: () => log.push('fired'), stepped: () => undefined, spawned: () => undefined,
+    fired: () => log.push('fired'), stepped: () => undefined, spawned: () => undefined, bounced: () => undefined,
     event: (e) => log.push(e.t === 'hit' ? `${e.part}${e.kill ? ' kill' : ''}` : e.t === 'kill' ? `weapon ${e.weapon === 'bomb' ? 'bomb' : e.weapon + 1}${e.headshot ? ' headshot' : ''}` : e.t), scored: (n) => log.push(String(n)),
   };
   let over = 0;
@@ -162,15 +162,19 @@ describe('practice round', () => {
     const near = p.views.map((v, i) => [Math.hypot(v.x - p.prediction.state!.x, v.z - p.prediction.state!.z), i] as const).sort((a, b) => a[0] - b[0])[0]![1];
     aim(near, 1.68);
     run(1, BTN.fire);
-    expect(log).toEqual(['fired', 'head kill', 'weapon 1 headshot', '150']);
-    expect(p.score).toEqual({ points: 150, shots: 1, hits: 1, kills: 1, heads: 1 });
+    // They wear a helmet, as in a match: it stops the first one.
+    run(40);
+    aim(near, 1.68);
+    run(1, BTN.fire);
+    expect(log).toEqual(['fired', 'head', 'fired', 'head kill', 'weapon 1 headshot', '150']);
+    expect(p.score).toEqual({ points: 150, shots: 2, hits: 2, kills: 1, heads: 1 });
     expect(p.targets.list[near]!.alive).toBe(false);
     // A shot at the ceiling.
     run(30);
     mouse.pitch = 1.2;
     run(1, BTN.fire);
-    expect(p.score).toEqual({ points: 150, shots: 2, hits: 1, kills: 1, heads: 1 });
-    expect([accuracy(p.score), accuracy({ ...p.score, shots: 0 })]).toEqual([50, 0]);
+    expect(p.score).toEqual({ points: 150, shots: 3, hits: 2, kills: 1, heads: 1 });
+    expect([accuracy(p.score), accuracy({ ...p.score, shots: 0 })]).toEqual([67, 0]);
   });
 
   it('the knife kills with one slice, but only from close by', () => {
@@ -189,6 +193,29 @@ describe('practice round', () => {
     run(1, BTN.fire);
     expect(log.slice(1)).toEqual(['fired', 'chest kill', 'weapon 3', `${PRACTICE.points.kill}`]);
     expect(p.score).toMatchObject({ shots: 2, hits: 1, kills: 1, heads: 0 });
+  });
+
+  it('has a grenade for everybody who wants to try one, and it never runs out', () => {
+    const { p, log, run, aim } = round('still', true);
+    const far = (i: number): number => Math.hypot(p.views[i]!.x - p.prediction.state!.x, p.views[i]!.z - p.prediction.state!.z);
+    run(1, BTN.slot4);
+    run(Math.round(WEAPONS[GRENADE].deploySeconds * TICK_RATE) + 1);
+    const near = [0, 1, 2, 3].sort((a, b) => far(a) - far(b))[0]!;
+    // Beside a bot it kills or hurts it, and it takes no points for a shot that missed.
+    const { x, z } = p.views[near]!;
+    p.prediction.place({ ...p.prediction.state!, x: x + (p.prediction.state!.x - x) * 0.4, z: z + (p.prediction.state!.z - z) * 0.4 });
+    run(1);
+    aim(near, 0.4);
+    run(20, BTN.aim);
+    run(1);
+    expect(p.flights.list.length).toBe(1);
+    run(120);
+    expect(log).toContain('burst');
+    expect(p.flights.list.length).toBe(0);
+    expect(p.score.shots).toBe(0);
+    expect(p.prediction.state).toMatchObject({ pouch: [1, 2], hp: 100, slot: GRENADE });
+    // The clock runs from the first throw on.
+    expect(p.left).toBeLessThan(PRACTICE.seconds * TICK_RATE);
   });
 
   it('takes as many bullets to the body as a match, and pays more for a moving bot', () => {

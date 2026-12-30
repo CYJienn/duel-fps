@@ -28,17 +28,29 @@ test('deathmatch: money, the shop, a gun that changes hands, crosses and the tab
   await meet(a, b);
   await finish(a);
   await phase(b, 'roundEnd', 2000);
-  // The table comes by itself. Money is only for the own team.
+  // After a round everybody reads who has won. The table comes only when somebody asks for it.
+  await expect(a.locator('#banner')).toHaveText('You win the round');
+  await expect(b.locator('#banner')).toHaveText('Ann wins the round');
+  await a.waitForTimeout(1300);
+  for (const p of [a, b]) await expect(p.locator('#table')).toBeHidden();
+  await a.screenshot({ path: 'test-results/round-end.png' });
+  // Money is only for the own team.
+  for (const p of [a, b]) await p.keyboard.down('Tab');
   await expect(a.locator('#table')).toBeVisible();
   await expect.poll(() => rows(a)).toEqual([['Ann', '', '$4,650', '1', '0', '0'], ['Ben', '0', '1', '0']]);
   await expect.poll(() => rows(b)).toEqual([['Ben', '', '$2,700', '0', '1', '0'], ['Ann', '1', '0', '0']]);
   await a.screenshot({ path: 'test-results/results.png' });
+  for (const p of [a, b]) await p.keyboard.up('Tab');
+  await expect(a.locator('#table')).toBeHidden();
   // The body has gone, and both small maps have a cross.
-  await a.waitForTimeout(1200);
   for (const p of [a, b]) expect(await inGame(p, 'game.floor.fallen.map((f) => f.seat)')).toEqual([5]);
   expect(await inGame(a, 'renderer.bodies.filter((o) => o.root.visible).length')).toBe(0);
 
   await Promise.all([phase(a, 'freeze'), phase(b, 'freeze')]);
+  // Before the start the table is there as well, for as long as the key is held.
+  await a.keyboard.down('Tab');
+  await expect(a.locator('#table')).toBeVisible();
+  await a.keyboard.up('Tab');
   await expect(a.locator('#table')).toBeHidden();
   expect(await inGame(a, 'game.floor.fallen')).toEqual([]);
   // Too expensive things cannot be bought, and the mouse belongs to the shop while it is open.

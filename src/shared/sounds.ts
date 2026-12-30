@@ -5,7 +5,7 @@ import type { PlayerState } from './player.ts';
 import { ACTION } from './weapons.ts';
 
 /** Sounds a player makes by moving and handling a gun. Shots are events of their own. */
-export const NOISES = ['step', 'jump', 'land', 'reload', 'deploy', 'bomb'] as const;
+export const NOISES = ['step', 'jump', 'land', 'reload', 'deploy', 'bomb', 'sprint'] as const;
 export type Noise = (typeof NOISES)[number];
 
 export type Surface = 'stone' | 'metal' | 'wood';
@@ -43,7 +43,7 @@ export class NoiseMaker {
       this.walked += speed * DT;
       if (this.walked >= SOUND.strideM) {
         this.walked -= SOUND.strideM;
-        out.push('step');
+        out.push(speed > WEAPONS[p.slot].runSpeed * SOUND.sprintShare ? 'sprint' : 'step');
       }
     }
     if (p.action === ACTION.reload && was.action !== ACTION.reload) out.push('reload');

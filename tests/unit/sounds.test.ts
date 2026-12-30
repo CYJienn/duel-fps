@@ -46,6 +46,15 @@ describe('footsteps', () => {
     }
   });
 
+  it('of a sprint are a sound of their own, which carries further', () => {
+    const heard = listen(start(), () => BTN.forward | BTN.sprint, 1.4).map((n) => n.noise);
+    expect(heard.filter((n) => n === 'sprint').length).toBeGreaterThanOrEqual(3);
+    expect(heard.slice(1)).not.toContain('step');
+    expect(SOUND.range.sprint).toBeGreaterThan(SOUND.range.step);
+    // An ordinary run never counts as one, also with the fastest thing in the hand.
+    for (const slot of [0, 1, 2, 3, 4, 5, 6] as const) expect(listen(start(slot), () => BTN.forward, 1.2).map((n) => n.noise)).not.toContain('sprint');
+  });
+
   it('cannot be avoided by running in short bursts', () => {
     // A quarter of a second of running, then a quarter of walking.
     const p = start();

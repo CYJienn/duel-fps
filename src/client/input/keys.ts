@@ -15,6 +15,8 @@ export const ACTIONS = {
   slot1: ['Big gun', BTN.slot1, 'Digit1'],
   slot2: ['Pistol', BTN.slot2, 'Digit2'],
   slot3: ['Knife', BTN.slot3, 'Digit3'],
+  slot4: ['Grenade', BTN.slot4, 'Digit4'],
+  slot5: ['Flashbang', BTN.slot5, 'Digit5'],
   use: ['Plant, defuse or swap guns', BTN.use, 'KeyE'],
   toss: ['Drop your gun', BTN.toss, 'KeyG'],
   drop: ['Drop the bomb', BTN.drop, 'KeyX'],
@@ -31,7 +33,7 @@ export type Keys = Record<Action, string>;
 const SPARE: Record<string, Action> = { ArrowUp: 'forward', ArrowDown: 'back', ArrowLeft: 'left', ArrowRight: 'right', ShiftRight: 'walk' };
 
 /** Actions that keys saved before December 2026 do not know, and keys for them when their normal one is already taken. */
-const NEWER: readonly Action[] = ['aim', 'slot3', 'use', 'drop', 'toss', 'shop', 'map'];
+const NEWER: readonly Action[] = ['aim', 'slot3', 'slot4', 'slot5', 'use', 'drop', 'toss', 'shop', 'map'];
 const FREE = ['Mouse1', 'KeyQ', 'KeyE', 'KeyF', 'KeyV', 'KeyX', 'KeyZ', 'KeyG', 'KeyT', 'KeyH', 'KeyB', 'KeyN', 'Mouse3', 'Mouse4'] as const;
 
 const STORE = 'duel:keys';

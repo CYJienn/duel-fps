@@ -23,8 +23,18 @@ export const BTN = {
   drop: 1 << 14,
   /** Drops the gun in the hand. */
   toss: 1 << 15,
+  /** The grenade and the flashbangs. */
+  slot4: 1 << 16,
+  slot5: 1 << 17,
+  /** Held together with forward. */
+  sprint: 1 << 18,
 } as const;
-export const ALL_BUTTONS = (1 << 16) - 1;
+export const ALL_BUTTONS = (1 << 19) - 1;
+
+/** Whether these buttons are a sprint. Anything that needs a steady hand or a soft step ends it. */
+const SPRINT = BTN.sprint | BTN.forward;
+const NO_SPRINT = BTN.back | BTN.walk | BTN.crouch | BTN.fire | BTN.aim | BTN.use;
+export const sprints = (buttons: number): boolean => (buttons & SPRINT) === SPRINT && (buttons & NO_SPRINT) === 0;
 
 export interface MoveState extends Body {
   /** 0 standing to BODY.crouchTicks fully crouched. */
@@ -99,7 +109,7 @@ export function stepMovement(
     len === 0 ? 0
     : s.crouch * 2 > BODY.crouchTicks ? MOVE.crouchSpeed * pace
     : buttons & BTN.walk ? MOVE.walkSpeed * pace
-    : MOVE.runSpeed * pace;
+    : MOVE.runSpeed * pace * (sprints(buttons) ? MOVE.sprint : 1);
 
   const jump = (buttons & BTN.jump) !== 0;
   if (s.grounded && jump && !s.jumpHeld) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BODY, COMBAT, KNIFE, KNIFE_REACH_M, SOUND, TICK_RATE, WEAPONS, type Slot } from '../../src/shared/config.ts';
+import { BODY, COMBAT, HEAVY, KNIFE, KNIFE_REACH_M, PISTOL, RIFLE, SNIPER, SOUND, TICK_RATE, WEAPONS, type Slot } from '../../src/shared/config.ts';
 import { damageFor } from '../../src/shared/damage.ts';
 import { slicePose } from '../../src/client/render/reload.ts';
 import { hitboxes, hitPlayer, localHitboxes, middleOf, PARTS, type Pose, type Capsule } from '../../src/shared/hitboxes.ts';
@@ -393,7 +393,7 @@ describe('hitboxes', () => {
 describe('damage', () => {
   // Point-blank values worked out by hand from the table in docs/02.
   it.each([
-    [0, 'head', 140, 105], [0, 'chest', 35, 26], [0, 'stomach', 43, 32], [0, 'legs', 26, 26],
+    [0, 'head', 140, 95], [0, 'chest', 35, 26], [0, 'stomach', 43, 32], [0, 'legs', 26, 26],
     [1, 'head', 128, 66], [1, 'chest', 32, 16], [1, 'stomach', 40, 20], [1, 'legs', 24, 24],
   ] as const)('weapon %i to the %s: %i bare, %i armoured', (slot, part, bare, armoured) => {
     expect(damageFor(slot, part, 0, 0, false).hp).toBe(bare);
@@ -402,9 +402,30 @@ describe('damage', () => {
 
   it('covers every body part', () => expect(Object.keys(COMBAT.bodyPart).sort()).toEqual([...PARTS].sort()));
 
-  it('a rifle headshot kills through a helmet at 30 m but not at 35 m', () => {
-    expect(damageFor(0, 'head', 30, 100, true).hp).toBeGreaterThanOrEqual(100);
-    expect(damageFor(0, 'head', 35, 100, true).hp).toBeLessThan(100);
+  it('a helmet stops the first shot to the head from the rifle and the machine gun, and not the second', () => {
+    for (const slot of [RIFLE, HEAVY] as const) for (const far of [0, 1, 5, 12, 25, 40, 55]) {
+      let [hp, armour] = [COMBAT.hp as number, COMBAT.armour as number];
+      const kills = (helmet: boolean): boolean => {
+        const d = damageFor(slot, 'head', far, armour, helmet);
+        [hp, armour] = [hp - d.hp, armour - d.armour];
+        return hp <= 0;
+      };
+      expect([kills(true), kills(true)], `${WEAPONS[slot].name} at ${far} m`).toEqual([false, true]);
+      // With the last bit of armour the helmet still does its work.
+      expect(damageFor(slot, 'head', far, 1, true).hp).toBeLessThan(COMBAT.hp);
+      // Without a helmet one is enough, whatever is worn below it.
+      expect(damageFor(slot, 'head', far, 100, false).hp).toBeGreaterThanOrEqual(COMBAT.hp);
+    }
+  });
+
+  it('a helmet does not help against the sniper', () => {
+    for (const far of [0, 25, 55]) expect(damageFor(SNIPER, 'head', far, 100, true).hp).toBeGreaterThanOrEqual(COMBAT.hp);
+  });
+
+  it('the pistol does the least damage of all guns to somebody with full armour', () => {
+    for (const part of ['head', 'chest', 'stomach'] as const) for (const far of [0, 12, 40]) {
+      for (const slot of [RIFLE, SNIPER, HEAVY] as const) expect(damageFor(PISTOL, part, far, 100, true).hp).toBeLessThan(damageFor(slot, part, far, 100, true).hp);
+    }
   });
 
   it('falls with distance, much faster for the pistol', () => {

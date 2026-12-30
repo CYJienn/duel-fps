@@ -62,13 +62,13 @@ function resultDetail({ round, team, size, names, mode }: RoundView): string {
     case 'exploded': return 'The bomb has gone off';
     case 'defused': return 'The bomb was defused';
     case 'kill':
-      if (size > 1) return team === loser ? 'Your team is down' : `${names[loser]} is down`;
+      if (size > 1) return `Nobody of ${names[loser]} is left`;
       return team === winner ? `You killed ${names[loser]}` : team === loser ? `${names[winner]} killed you` : `${names[winner]} killed ${names[loser]}`;
   }
 }
 
-/** The large line and the small line in the middle of the screen. */
-export function roundText(v: RoundView): { title: string; detail: string } {
+/** The large line and the small line in the middle of the screen. winner: the team that the large line names. */
+export function roundText(v: RoundView): { title: string; detail: string; winner?: Team } {
   const { phase, round, score, team, size, names } = v;
   if (phase === 'freeze') {
     const continued = round.liveTicks < roundTicks(size);
@@ -86,6 +86,8 @@ export function roundText(v: RoundView): { title: string; detail: string } {
   const { winner } = round.result;
   if (winner === null) return { title: 'Nobody wins the round', detail: resultDetail(v) };
   const what = matchWinner({ score }) !== null ? 'match' : 'round';
-  const title = team === null ? `${names[winner]} wins the ${what}` : `You ${winner === team ? 'win' : 'lose'} the ${what}`;
-  return { title, detail: resultDetail(v) };
+  // In a duel everybody knows who is meant. With teams the winner is named, in its colour, and we read what that means for us.
+  if (size === 1) return { title: team === winner ? `You win the ${what}` : `${names[winner]} wins the ${what}`, detail: resultDetail(v), winner };
+  const ours = team === null ? '' : team === winner ? 'Your team wins. ' : 'Your team loses. ';
+  return { title: `${names[winner]} wins the ${what}`, detail: ours + resultDetail(v), winner };
 }

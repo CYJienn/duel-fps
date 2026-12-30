@@ -465,18 +465,21 @@ describe('what the screen says', () => {
 
   it('gives each side its own words for the result', () => {
     const end = (over: Partial<RoundView>, winner: Team, reason: 'kill' | 'time' | 'exploded' | 'defused') => roundText(view({ phase: 'roundEnd', ...over }, { winner, reason }));
-    expect(end({}, 0, 'kill')).toEqual({ title: 'You win the round', detail: 'You killed Ben' });
-    expect(end({ team: 1 }, 0, 'kill')).toEqual({ title: 'You lose the round', detail: 'Ann killed you' });
-    expect(end({ team: null }, 0, 'kill')).toEqual({ title: 'Ann wins the round', detail: 'Ann killed Ben' });
-    expect(end({ size: 3, names: ['Team Teal', 'Team Orange'] }, 0, 'kill').detail).toBe('Team Orange is down');
-    expect(end({ size: 3, team: 1 }, 0, 'kill').detail).toBe('Your team is down');
+    expect(end({}, 0, 'kill')).toEqual({ title: 'You win the round', detail: 'You killed Ben', winner: 0 });
+    expect(end({ team: 1 }, 0, 'kill')).toEqual({ title: 'Ann wins the round', detail: 'Ann killed you', winner: 0 });
+    expect(end({ team: null }, 0, 'kill')).toEqual({ title: 'Ann wins the round', detail: 'Ann killed Ben', winner: 0 });
+    // With teams the winner is named, for everybody the same, and then what it means for us.
+    const names = ['Team Teal', 'Team Orange'] as const;
+    expect(end({ size: 3, names }, 0, 'kill')).toEqual({ title: 'Team Teal wins the round', detail: 'Your team wins. Nobody of Team Orange is left', winner: 0 });
+    expect(end({ size: 3, names, team: 1 }, 0, 'kill')).toEqual({ title: 'Team Teal wins the round', detail: 'Your team loses. Nobody of Team Orange is left', winner: 0 });
+    expect(end({ size: 3, names, team: null }, 1, 'defused')).toEqual({ title: 'Team Orange wins the round', detail: 'The bomb was defused', winner: 1 });
     expect(end({}, 1, 'time').detail).toBe('The bomb was not planted in time');
     expect(end({}, 1, 'defused').detail).toBe('The bomb was defused');
-    expect(end({ score: [7, 4] }, 0, 'exploded')).toEqual({ title: 'You win the match', detail: 'The bomb has gone off' });
+    expect(end({ score: [7, 4] }, 0, 'exploded')).toEqual({ title: 'You win the match', detail: 'The bomb has gone off', winner: 0 });
     expect(end({ score: [7, 6] }, 0, 'kill').title).toBe('You win the round');
     const last = (over: Partial<RoundView>, winner: Team | null, reason: 'kill' | 'time') => roundText(view({ phase: 'roundEnd', mode: 'deathmatch', ...over }, { winner, reason }));
     expect(last({}, null, 'time')).toEqual({ title: 'Nobody wins the round', detail: 'The time is up, and both sides are equal' });
-    expect(last({ size: 2 }, 0, 'time').detail).toBe('The time is up. More of them are left');
+    expect(last({ size: 2 }, 0, 'time').detail).toBe('Your team wins. The time is up. More of them are left');
   });
 
   it('shows the time as minutes and seconds, and never how long the bomb still ticks', () => {

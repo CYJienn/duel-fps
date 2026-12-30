@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { Bot } from '../../src/server/bot/bot.ts';
 import { Simulation } from '../../src/server/simulation.ts';
-import { BODY, BOT, BOT_LEVELS, TICK_RATE } from '../../src/shared/config.ts';
+import { BODY, BOT, BOT_LEVELS, GRENADE, TICK_RATE, type BotLevel } from '../../src/shared/config.ts';
+import { flightOf } from '../../src/shared/grenade.ts';
 import { HOME, MAP_IDS, MAPS, type Spawn, type Vec3 } from '../../src/shared/map.ts';
 import { packYaw, percentile } from '../../src/shared/math.ts';
 import { navOf } from '../../src/shared/nav.ts';
@@ -188,5 +189,76 @@ describe('levels', () => {
       expect(t.ms / t.steps).toBeLessThan(2);
       expect(t.still).toBe(0);
     }
+  });
+});
+
+describe('grenades', () => {
+  /** One bot against somebody who never moves, on Depot. Both have what the test gives them. */
+  const alone = (level: BotLevel, seed: number): Simulation => {
+    const sim = new Simulation({ seed, map: HOME, size: 1, mode: 'deathmatch' });
+    sim.setBot(5, new Bot(level, 5, seed));
+    while (sim.match.phase !== 'live') sim.step();
+    return sim;
+  };
+  const place = (sim: Simulation, seat: number, at: Vec3, yaw: number): void => {
+    Object.assign(sim.players[seat]!.state, { x: at[0], y: at[1], z: at[2], vx: 0, vz: 0 });
+    sim.players[seat]!.yaw = packYaw(yaw);
+  };
+
+  it('good bots use what they have bought, and seldom hurt themselves with it', () => {
+    let [thrown, bursts, own] = [0, 0, 0];
+    for (let seed = 1; seed <= 12; seed++) {
+      const sim = new Simulation({ seed, map: HOME, size: 3 });
+      for (const s of sim.seats) sim.setBot(s, new Bot('expert', s, seed * 10 + s));
+      for (let i = 0; i < 90 * TICK_RATE && sim.match.phase !== 'roundEnd'; i++) {
+        // Everybody has everything, so that one round is enough to see it.
+        if (sim.tick === 30) for (const s of sim.seats) sim.players[s]!.state.pouch = [1, 2];
+        const before = sim.grenades.length;
+        const health = sim.seats.map((s) => sim.players[s]!.state.hp);
+        const now = sim.grenades.filter((g) => g.left === 1);
+        sim.step();
+        thrown += Math.max(0, sim.grenades.length - before + now.length);
+        bursts += now.length;
+        for (const g of now) if (g.slot === GRENADE && sim.players[g.seat]!.state.hp < health[sim.seats.indexOf(g.seat)]!) own++;
+      }
+    }
+    expect(thrown).toBeGreaterThan(12);
+    expect(bursts).toBeGreaterThan(8);
+    expect(own).toBeLessThan(bursts * 0.15);
+  });
+
+  it('a blinded bot does not shoot at what it cannot see', () => {
+    let [seeing, blind] = [0, 0];
+    for (let seed = 1; seed <= 6; seed++) for (const flash of [false, true]) {
+      const sim = alone('expert', seed);
+      place(sim, 5, [7.5, 0, 0], -Math.PI / 2);
+      place(sim, 0, [12.5, 0, 0], Math.PI / 2);
+      sim.players[5]!.state.pouch = [0, 0];
+      if (flash) sim.players[5]!.events.push({ t: 'blinded', ms: 3800 });
+      const { shotNumber } = sim.players[5]!.state;
+      for (let i = 0; i < 1.5 * TICK_RATE; i++) sim.step();
+      const shots = sim.players[5]!.state.shotNumber - shotNumber;
+      if (flash) blind += shots;
+      else seeing += shots;
+    }
+    expect(seeing).toBeGreaterThan(6);
+    expect(blind).toBe(0);
+  });
+
+  it('runs away from a grenade', () => {
+    let gone = 0;
+    for (let seed = 1; seed <= 8; seed++) {
+      const sim = alone('hard', seed);
+      place(sim, 5, [9, 0, 0], -Math.PI / 2);
+      place(sim, 0, [-24, 0, 16], 0);
+      sim.step();
+      const { x, y, z } = sim.players[5]!.state;
+      const f = flightOf(GRENADE, [x + 1, y + 0.1, z], [0, 0, 0], 100);
+      sim.grenades.push({ ...f, id: 9, seat: 0, told: new Set() });
+      for (let i = 0; i < 99; i++) sim.step();
+      const me = sim.players[5]!.state;
+      if (Math.hypot(me.x - x, me.z - z) > 4) gone++;
+    }
+    expect(gone).toBeGreaterThanOrEqual(6);
   });
 });

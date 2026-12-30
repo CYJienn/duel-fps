@@ -1,7 +1,8 @@
 import { onFloor } from '../../shared/bomb.ts';
-import { FX, SIGHT, teamOf, TICK_RATE } from '../../shared/config.ts';
+import { FLASHBANG, FX, SIGHT, teamOf, TICK_RATE } from '../../shared/config.ts';
 import { inside, middleOfRect, type GameMap } from '../../shared/map.ts';
 import type { Eye, Game } from '../game.ts';
+import type { Flights } from '../net/flights.ts';
 import { TEAM_COLOURS } from '../render/wardrobe.ts';
 import { byId } from './dom.ts';
 
@@ -15,9 +16,31 @@ const ENEMY = '#ff4b38';
 const BOMB = '#ff5a47';
 
 /** What the maps show. In practice there is only the player. */
-export type Shown = Pick<Game, 'map' | 'layout' | 'marks' | 'bomb' | 'views' | 'camera' | 'team' | 'body' | 'nameOf' | 'floor'>;
-export const alone = (map: GameMap, body: Game['body']): Shown =>
-  ({ map, layout: null, marks: [], bomb: null, views: new Map(), camera: 0, team: 0, body, nameOf: () => '', floor: { items: [], fallen: [] } });
+export type Shown = Pick<Game, 'map' | 'layout' | 'marks' | 'bomb' | 'views' | 'camera' | 'team' | 'body' | 'nameOf' | 'floor' | 'flights'>;
+export const alone = (map: GameMap, body: Game['body'], flights: Flights): Shown =>
+  ({ map, flights, layout: null, marks: [], bomb: null, views: new Map(), camera: 0, team: 0, body, nameOf: () => '', floor: { items: [], fallen: [] } });
+
+/** Something that was heard or that went off, and where. */
+export interface Sign {
+  kind: 'step' | 'shot' | 'blast' | 'flash';
+  seat: number;
+  x: number;
+  z: number;
+}
+const LIFE = { step: FX.signMs.step, shot: FX.signMs.shot, blast: FX.signMs.burst, flash: FX.signMs.burst } as const;
+
+/** Small pictures, about 20 dots wide, with their middle at 0. */
+const PICTURE = {
+  // Two soles, one ahead of the other.
+  step: new Path2D('M-5.6 6.9a2 2 0 0 0 4 0l.1-1.700h-4.200ZM-5.800 4.100h4.400c.5-2.800 1-4.500.7-6.500-.3-2-1.500-3-2.700-3-1.700 0-3 1.600-3 4.100 0 1.900.4 3.300.6 5.400ZM1.600.9a2 2 0 0 0 4 0l.1-1.700H1.500ZM1.400-1.900h4.400c.2-2.100.6-3.500.6-5.400 0-2.500-1.300-4.100-3-4.100-1.200 0-2.400 1-2.700 3-.3 2 .2 3.700.7 6.500Z'),
+  // A rifle, pointing right.
+  shot: new Path2D('M-10-2.200-4.600-3H2.400V-4.200H4V-3H10.500V-1.300H4.400V.2H.9C1.100 2 1.800 3.400 2.800 4.700L.1 5.700C-1.200 4-1.900 2.200-2 .2H-3.600L-4.500 4H-6.800L-6 .3-9.800 2.200Z'),
+  // A ball with its lever.
+  grenade: new Path2D('M-1.800-7.800H4.200L6.800-2.600 5.200-1.900 3-5.900H2.100V-4.300A6 6 0 1 1-2.100-4.300V-5.900H-1.800Z'),
+  // A tube with two caps.
+  flash: new Path2D('M-1.600-9H3.600L5.800-3.800 4.300-3.200 2.700-7H1.900V-5.600H3.400V-3.700H2.900V5.600H3.600V7.700H-3.600V5.600H-2.900V-3.700H-3.400V-5.600H-1.600Z'),
+  burst: new Path2D('M0-10 2.200-4.400 7.600-6.700 5.200-1.500 10.500.8 5 2.600 6.200 8.400 1.500 5-1.800 10-2.900 4.500-8.700 5.800-5.400 1.200-10-2.200-4.300-2.600-5.600-8.200-1.500-4.400Z'),
+} as const;
 
 /** The walls and zones of a map, drawn once from the same solids that stop the players. */
 function drawMap(map: GameMap): HTMLCanvasElement {
@@ -54,6 +77,19 @@ export class Radar {
   private readonly g = this.canvas.getContext('2d')!;
   private readonly pictures = new Map<string, HTMLCanvasElement>();
   private wait = 0;
+  private signs: (Sign & { at: number })[] = [];
+
+  /** Of every player only the last sign of each kind is shown. */
+  heard(s: Sign): void {
+    if (s.kind === 'step' || s.kind === 'shot') this.signs = this.signs.filter((o) => o.seat !== s.seat || o.kind !== s.kind);
+    this.signs.push({ ...s, at: performance.now() });
+    if (this.signs.length > 40) this.signs.shift();
+  }
+
+  /** A new round. */
+  quiet(): void {
+    this.signs = [];
+  }
 
   toggle(on = !this.big): void {
     this.big = on;
@@ -99,6 +135,8 @@ export class Radar {
     this.letters(game, to, px);
     this.fallen(game, to, px);
     this.marks(game, to, px);
+    this.thrown(game, to, px, w, h);
+    this.heardNow(game, to, px, w, h);
     this.bomb(game, to, px);
     const mine = game.camera;
     for (const v of game.views.values()) {
@@ -160,6 +198,60 @@ export class Radar {
       g.stroke();
       if (m.seen) g.fill();
       g.globalAlpha = 1;
+    }
+  }
+
+  /** A small picture with a dark edge. */
+  private draw(what: Path2D, x: number, y: number, size: number, colour: string, strength = 1): void {
+    const { g } = this;
+    g.save();
+    g.globalAlpha = strength;
+    g.translate(x, y);
+    g.scale(size / 20, size / 20);
+    g.lineJoin = 'round';
+    g.lineWidth = 4.5;
+    g.strokeStyle = '#0b0f12e6';
+    g.stroke(what);
+    g.fillStyle = colour;
+    g.fill(what);
+    g.restore();
+  }
+
+  private colourOf({ team }: Shown, seat: number): string {
+    return team === null ? TEAM_COLOURS[teamOf(seat)!]! : teamOf(seat) === team ? '#ffffff' : ENEMY;
+  }
+
+  /** Grenades on their way. */
+  private thrown(game: Shown, to: (x: number, z: number) => [number, number], px: number, w: number, h: number): void {
+    for (const { seat, f } of game.flights.list) {
+      const [x, y] = this.keep(to(f.x, f.z), w, h, 8 * px);
+      this.draw(f.slot === FLASHBANG ? PICTURE.flash : PICTURE.grenade, x, y, 17 * px, this.colourOf(game, seat));
+    }
+  }
+
+  /** Steps, shots and explosions, fading. Beside an enemy who is seen the sign goes with them. */
+  private heardNow(game: Shown, to: (x: number, z: number) => [number, number], px: number, w: number, h: number): void {
+    const now = performance.now();
+    this.signs = this.signs.filter((s) => now - s.at < LIFE[s.kind]);
+    for (const s of this.signs) {
+      const age = (now - s.at) / LIFE[s.kind];
+      const strength = Math.min(1, (1 - age) * 2);
+      const colour = this.colourOf(game, s.seat);
+      if (s.kind === 'blast' || s.kind === 'flash') {
+        const [x, y] = to(s.x, s.z);
+        const grow = 0.6 + 0.4 * Math.min(1, age * 9);
+        this.draw(PICTURE.burst, x, y, 27 * px * grow, s.kind === 'flash' ? '#ffffff' : '#ff9d3b', strength);
+        this.draw(s.kind === 'flash' ? PICTURE.flash : PICTURE.grenade, x, y, 12 * px * grow, s.kind === 'flash' ? '#5b6b76' : '#5a1c08', strength);
+        continue;
+      }
+      const seen = game.marks.find((m) => m.seat === s.seat && m.seen);
+      const body = game.team === null ? game.views.get(s.seat) : undefined;
+      let [x, y] = this.keep(to(seen?.x ?? body?.x ?? s.x, seen?.z ?? body?.z ?? s.z), w, h, 10 * px);
+      // Above the mark of the enemy, and shots above steps.
+      if (seen || body) y -= 15 * px;
+      else if (s.kind === 'shot' && this.signs.some((o) => o.kind === 'step' && o.seat === s.seat)) y -= 13 * px;
+      if ((seen || body) && s.kind === 'step' && this.signs.some((o) => o.kind === 'shot' && o.seat === s.seat)) x += 17 * px;
+      this.draw(PICTURE[s.kind], x, y, (s.kind === 'shot' ? 21 : 17) * px, colour, strength);
     }
   }
 

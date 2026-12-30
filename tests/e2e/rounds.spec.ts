@@ -83,7 +83,7 @@ for (const rtt of [0, 150]) {
       const [win, lose] = winner === 0 ? [a, b] : [b, a];
       const what = last ? 'match' : 'round';
       await expect.poll(async () => (await round(win)).title, { intervals: [50] }).toBe(`You win the ${what}`);
-      await expect.poll(async () => (await round(lose)).title, { intervals: [50] }).toBe(`You lose the ${what}`);
+      await expect.poll(async () => (await round(lose)).title, { intervals: [50] }).toBe(`${win === a ? 'Ann' : 'Ben'} wins the ${what}`);
       // Team Teal stands on the left for everybody.
       for (const p of [a, b]) await expect.poll(async () => (await round(p)).score, { intervals: [50] }).toBe(score.join(':'));
       if (rtt === 0 && n === 2) {
@@ -195,7 +195,7 @@ test('the bomb: planted and defused, then planted and gone off, then not planted
   await phase(a, 'roundEnd', 80_000);
   await expect.poll(async () => (await round(b)).title).toBe('You win the round');
   const late = await round(a);
-  expect([late.title, late.detail, late.clock]).toEqual(['You lose the round', 'The bomb was not planted in time', '0:00']);
+  expect([late.title, late.detail, late.clock]).toEqual(['Ben wins the round', 'The bomb was not planted in time', '0:00']);
   expect(late.score).toBe('1:2');
   expect(errors).toEqual([]);
   proxy.close();

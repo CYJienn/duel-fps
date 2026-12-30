@@ -1,5 +1,6 @@
 import type { Task } from '../../shared/bomb.ts';
-import { COMBAT, FX, isGun, KNIFE, PISTOL, RIFLE, TICK_RATE, WEAPONS, type Slot, type Team } from '../../shared/config.ts';
+import { COMBAT, FLASHBANG, FX, GRENADE, isGun, isThrown, KNIFE, PISTOL, pouchOf, RIFLE, TICK_RATE, WEAPONS, type Slot, type Team } from '../../shared/config.ts';
+import { whiteness } from '../../shared/grenade.ts';
 import type { PlayerState } from '../../shared/player.ts';
 import type { Weapon } from '../../shared/protocol.ts';
 import { ACTION, ammoOf, canTake, coneOf, recoilOffset } from '../../shared/weapons.ts';
@@ -67,6 +68,7 @@ export class Hud {
   private readonly money = byId<HTMLElement>('money');
   private readonly shopHint = byId<HTMLElement>('shop-hint');
   private readonly scope = byId<HTMLElement>('scope');
+  private readonly glare = byId<HTMLElement>('glare');
   /** Called by the buttons at the name of the player we watch. */
   onWatch: (step: 1 | -1) => void = () => undefined;
   private readonly where = byId<HTMLElement>('place');
@@ -85,8 +87,8 @@ export class Hud {
   private readonly crosshair = byId<HTMLElement>('crosshair');
   private readonly aim = byId<HTMLElement>('aim');
   private readonly kills = byId<HTMLElement>('kills');
-  /** The big gun, the pistol and the knife. */
-  private readonly arms: { row: HTMLElement; key: HTMLElement; name: HTMLElement }[];
+  /** The big gun, the pistol, the knife, the grenade and the flashbangs. */
+  private readonly arms: { row: HTMLElement; key: HTMLElement; name: HTMLElement; count: HTMLElement }[];
   /** What the first of them shows. */
   private shown: Slot = RIFLE;
   private killLines: { line: HTMLElement; left: number }[] = [];
@@ -94,11 +96,13 @@ export class Hud {
   private arrowLeft = 0;
   private arrowYaw = 0;
   private noteLeft = 0;
+  /** Milliseconds until we see again, and how long it takes altogether. */
+  private blindness = { left: 0, whole: 0 };
 
   constructor() {
-    this.arms = ([RIFLE, PISTOL, KNIFE] as const).map((slot) => {
-      const [key, name] = [h('kbd', {}), h('span', {}, WEAPONS[slot].name)];
-      return { key, name, row: h('div', { cls: 'arm' }, key, name, icon(WEAPON_ICONS[slot])) };
+    this.arms = ([RIFLE, PISTOL, KNIFE, GRENADE, FLASHBANG] as const).map((slot) => {
+      const [key, name, count] = [h('kbd', {}), h('span', {}, WEAPONS[slot].name), h('b', { cls: 'count' })];
+      return { key, name, count, row: h('div', { cls: 'arm' }, key, name, icon(WEAPON_ICONS[slot]), count) };
     });
     for (const [id, picture, step] of [['watch-before', 'before', -1], ['watch-next', 'next', 1]] as const) {
       const b = byId<HTMLElement>(id);
@@ -118,7 +122,7 @@ export class Hud {
     this.useKey = keyName(keys.use);
     this.shopKey = keyName(keys.shop);
     this.sideKeys = `${keyName(keys.left)} and ${keyName(keys.right)}`;
-    this.arms.forEach(({ key }, i) => set(key, keyName(keys[(['slot1', 'slot2', 'slot3'] as const)[i]!])));
+    this.arms.forEach(({ key }, i) => set(key, keyName(keys[(['slot1', 'slot2', 'slot3', 'slot4', 'slot5'] as const)[i]!])));
   }
 
   killed({ killer, victim, weapon, headshot, ours, teams }: KillLine): void {
@@ -148,14 +152,22 @@ export class Hud {
     this.red.style.setProperty('--strength', String(Math.min(0.75, 0.25 + damage / 100)));
   }
 
+  /** A flashbang. A weaker one does not end a stronger one, and 0 ends all of them. calm: dark instead of white. */
+  blind(ms: number, calm: boolean): void {
+    if (ms > 0 && ms < this.blindness.left) return;
+    this.blindness = { left: ms, whole: ms };
+    this.glare.classList.toggle('calm', calm);
+  }
+
   message(text: string, ms = 2200): void {
     set(this.note, text);
     this.noteLeft = ms;
   }
 
   round(v: RoundView, clock: string): void {
-    const { title, detail } = roundText(v);
+    const { title, detail, winner } = roundText(v);
     set(this.title, title);
+    this.title.className = winner === undefined ? '' : `team${winner}`;
     set(this.detail, detail);
     set(this.clock, clock);
     this.board.classList.remove('wide');
@@ -283,6 +295,11 @@ export class Hud {
     this.arrow.style.opacity = this.red.style.opacity = String(Math.max(0, this.arrowLeft / FX.damageArrowMs));
     this.crosshair.hidden = !p || p.hp <= 0 || sighted;
 
+    this.blindness.left -= frameMs;
+    const white = whiteness(this.blindness.left, this.blindness.whole);
+    this.glare.hidden = white <= 0;
+    if (white > 0) this.glare.style.opacity = white.toFixed(3);
+
     this.noteLeft -= frameMs;
     this.note.hidden = this.noteLeft <= 0;
 
@@ -310,6 +327,11 @@ export class Hud {
       this.ammo.classList.toggle('low', mag <= WEAPONS[slot].magazine * 0.2);
       set(this.spare, `/ ${spare}`);
     }
+    if (isThrown(slot)) {
+      this.ammo.hidden = false;
+      this.ammo.classList.remove('low');
+      set(this.ammo, String(p.pouch[pouchOf(slot)]));
+    }
     const [first] = this.arms;
     first!.row.hidden = p.primary === null;
     if (p.primary !== null && p.primary !== this.shown) {
@@ -317,10 +339,14 @@ export class Hud {
       set(first!.name, WEAPONS[p.primary].name);
       first!.row.lastElementChild!.replaceWith(icon(WEAPON_ICONS[p.primary]));
     }
-    this.arms.forEach(({ row }, i) => {
-      const weapon: Slot = i === 0 ? (p.primary ?? RIFLE) : i === 1 ? PISTOL : KNIFE;
+    this.arms.forEach(({ row, count }, i) => {
+      const weapon: Slot = i === 0 ? (p.primary ?? RIFLE) : ([PISTOL, KNIFE, GRENADE, FLASHBANG] as const)[i - 1]!;
       row.classList.toggle('now', weapon === slot);
       row.classList.toggle('none', !canTake(p, weapon));
+      if (!isThrown(weapon)) return;
+      const n = p.pouch[pouchOf(weapon)];
+      row.hidden = n === 0 && weapon !== slot;
+      set(count, n > 1 ? String(n) : '');
     });
   }
 }

@@ -204,7 +204,7 @@ export class Effects {
   private readonly chips: Flying;
   private readonly sparks: Flying;
   private readonly lights: { light: THREE.PointLight; left: number; strength: number }[] = [];
-  private readonly blast: { sprite: THREE.Sprite; left: number };
+  private readonly blast: { sprite: THREE.Sprite; left: number; long: number; size: number };
   private readonly enemyFlash: THREE.Sprite;
   private enemyFlashLeft = 0;
   private readonly v = new THREE.Vector3();
@@ -259,7 +259,7 @@ export class Effects {
       map: flash, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, color: new THREE.Color(4, 3, 1.8),
     }));
     this.enemyFlash.visible = false;
-    this.blast = { left: 0, sprite: new THREE.Sprite(new THREE.SpriteMaterial({ map: flash, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, color: new THREE.Color(9, 5, 2) })) };
+    this.blast = { left: 0, long: FX.blastMs, size: 14, sprite: new THREE.Sprite(new THREE.SpriteMaterial({ map: flash, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, color: new THREE.Color(9, 5, 2) })) };
     this.blast.sprite.visible = false;
     this.group.add(this.blast.sprite, ...Object.values(this.decals).map((d) => d.mesh), this.enemyFlash, ...this.puffs.map((p) => p.sprite), ...this.tracers.map((t) => t.mesh),
       this.shells.mesh, this.chips.mesh, this.sparks.mesh, ...this.lights.map((l) => l.light));
@@ -298,7 +298,8 @@ export class Effects {
   explosion(at: Vec3): void {
     const middle = new THREE.Vector3(at[0], at[1] + 0.6, at[2]);
     this.blast.sprite.position.copy(middle);
-    this.blast.left = FX.blastMs;
+    this.blast.left = this.blast.long = FX.blastMs;
+    this.blast.size = 14;
     this.light(1, middle);
     this.lights[1]!.left = this.calm ? 0 : FX.blastMs * 0.6;
     this.lights[1]!.strength = FX.blastLight;
@@ -310,6 +311,30 @@ export class Effects {
     }
     for (let i = 0; i < 24; i++) this.sparks.throw(middle, this.v.set(Math.random() - 0.5, Math.random() * 0.9, Math.random() - 0.5).multiplyScalar(18), 0.4 + Math.random() * 0.7, 0.005, 2.5);
     for (let i = 0; i < 30; i++) this.chips.throw(middle, this.v.set(Math.random() - 0.5, Math.random(), Math.random() - 0.5).multiplyScalar(13), 1 + Math.random(), 0.005, 1.5 + Math.random() * 2, this.colour.set(0x5b554c));
+  }
+
+  /** A grenade: a short fire and a cloud of dust. A flashbang: only light and thin smoke. */
+  bang(at: Vec3, flash: boolean): void {
+    const middle = new THREE.Vector3(at[0], at[1] + 0.15, at[2]);
+    this.blast.sprite.position.copy(middle);
+    this.blast.left = this.blast.long = flash ? FX.grenadeMs * 0.5 : FX.grenadeMs;
+    this.blast.size = flash ? 4.5 : 6;
+    this.light(1, middle);
+    this.lights[1]!.left = this.calm ? 0 : this.blast.long * 0.45;
+    this.lights[1]!.strength = FX.grenadeLight * (flash ? 1.6 : 1);
+    if (flash) {
+      for (let i = 0; i < 4; i++) this.puff([at[0] + (Math.random() - 0.5) * 0.7, at[1] + 0.2 + Math.random() * 0.5, at[2] + (Math.random() - 0.5) * 0.7], 0xd6dadc, 1 + Math.random() * 0.6, 1.1 + Math.random() * 0.5, 0.4, 0.5);
+      for (let i = 0; i < 10; i++) this.sparks.throw(middle, this.v.set(Math.random() - 0.5, Math.random() * 0.8, Math.random() - 0.5).multiplyScalar(9), 0.2 + Math.random() * 0.3, 0.005, 1.4);
+      return;
+    }
+    for (let i = 0; i < 9; i++) {
+      const around = (i / 9) * Math.PI * 2;
+      const out = 0.2 + Math.random() * 1.1;
+      this.v.set(at[0] + Math.cos(around) * out, at[1] + 0.2 + Math.random() * 0.9, at[2] + Math.sin(around) * out);
+      this.puff(this.v.clone(), i % 3 === 0 ? 0x544a40 : 0x99938a, 1.7 + Math.random() * 1.1, 1.2 + Math.random() * 0.8, 0.7, 0.6);
+    }
+    for (let i = 0; i < 14; i++) this.sparks.throw(middle, this.v.set(Math.random() - 0.5, Math.random() * 0.8, Math.random() - 0.5).multiplyScalar(15), 0.25 + Math.random() * 0.4, 0.005, 1.9);
+    for (let i = 0; i < 16; i++) this.chips.throw(middle, this.v.set(Math.random() - 0.5, Math.random(), Math.random() - 0.5).multiplyScalar(9), 0.7 + Math.random() * 0.7, 0.005, 1 + Math.random() * 1.6, this.colour.set(0x4f4a42));
   }
 
   puff(at: Vec3 | THREE.Vector3, colour: number, size: number, life: number, opacity: number, rise = 0.25): void {
@@ -390,8 +415,8 @@ export class Effects {
     blast.left -= ms;
     blast.sprite.visible = blast.left > 0;
     if (blast.left > 0) {
-      const k = 1 - blast.left / FX.blastMs;
-      blast.sprite.scale.setScalar(3 + 11 * Math.sqrt(k));
+      const k = 1 - blast.left / blast.long;
+      blast.sprite.scale.setScalar(blast.size * (0.21 + 0.79 * Math.sqrt(k)));
       blast.sprite.material.opacity = (this.calm ? 0.3 : 1) * (1 - k) ** 2;
     }
     for (const p of this.puffs) {

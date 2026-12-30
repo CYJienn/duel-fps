@@ -16,7 +16,7 @@ import { Hud } from './ui/hud.ts';
 import { keysControl } from './ui/keysControl.ts';
 import * as screens from './ui/screens.ts';
 import { Shop } from './ui/shop.ts';
-import { TEAM, type Quality } from '../shared/config.ts';
+import { isThrown, TEAM, type Quality } from '../shared/config.ts';
 import { HOME, type MapId } from '../shared/map.ts';
 import type { Setup } from '../shared/protocol.ts';
 import { gunOf, GOODS } from '../shared/shop.ts';
@@ -59,10 +59,9 @@ let looking = false;
 let shopping = false;
 /** The shop has closed by itself, and the browser gives the mouse back only after a key or a click. */
 let handsOff = false;
-/** The table of players is held open, or shown for a moment after a round. */
+/** The table of players: only while the player wants to see it. */
 let tableHeld = false;
 let tableShown = false;
-let endedAt = 0;
 /** Set instead of game while practising. */
 let practice: Practice | null = null;
 /** Set while the character page is open. */
@@ -149,18 +148,14 @@ function showShop(): void {
   if (!keyboard.shopping) return;
   const has = (game ?? practice)?.prediction.state;
   if (!has || !shopOpen()) return closeShop();
-  const { primary, armour, helmet } = has;
-  shop.show({ money: game ? (game.money ?? 0) : null, has: { primary, armour, helmet }, close: touch ? 'Close' : `Close  ${keyName(keyboard.keys.shop)}`, touch: touch !== null });
+  const { primary, armour, helmet, pouch } = has;
+  shop.show({ money: game ? (game.money ?? 0) : null, has: { primary, armour, helmet, pouch }, close: touch ? 'Close' : `Close  ${keyName(keyboard.keys.shop)}`, touch: touch !== null });
 }
 
 // ---- The table of players
 
 function showTable(): void {
-  if (game?.phase !== 'roundEnd') endedAt = 0;
-  else if (endedAt === 0) endedAt = performance.now();
-  // The words about the result come first.
-  const after = endedAt > 0 && performance.now() - endedAt > 900;
-  const show = game !== null && game.playing && (tableHeld || after);
+  const show = game !== null && game.playing && tableHeld;
   if (show !== tableShown) screens.table(show ? game : null);
   tableShown = show;
   hud.classList.toggle('results', show);
@@ -464,6 +459,7 @@ function frame(now: number): void {
     showShop();
     showTable();
     if (touch) touch.update({
+      nade: me !== null && isThrown(me.slot), table: tableHeld,
       use: !game ? null : game.task !== 'none' ? 'bomb' : game.swap ? 'gun' : null,
       drop: game !== null && game.classic && game.bomb?.state === 'carried' && game.bomb.seat === game.seat && game.room!.setup.size > 1,
       toss: game !== null && alive && me.primary !== null, shop: shopOpen(), alive,
