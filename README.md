@@ -1,18 +1,20 @@
 # Duel FPS
 
-A 1v1 tactical shooter that runs in the browser. Send a link to a friend and duel online, or play alone against a bot with four levels: easy, medium, hard and expert. A practice mode with standing and moving bots helps you find your sensitivity. No account, no install.
+A tactical shooter that runs in the browser: plant the bomb or stop it, from one against one up to five against five. Send a link to your friends, and let bots with four levels fill the empty places. Three maps, spectators, your own character, and a practice mode that helps you find your sensitivity. On computers and phones. No account, no install.
 
 **Play it now: https://duel-fps.duel-fps.workers.dev**
 
-![Firing the rifle](docs/images/rifle-firing.jpg)
+![Harbour, with zone C on the quay](docs/images/harbour.jpg)
 
-| The opponent | The pistol |
+| Old Town | A round begins. The attackers start in zone C, so it is closed |
 |---|---|
-| ![The opponent](docs/images/opponent.jpg) | ![The pistol](docs/images/pistol.jpg) |
-| **Aiming with the rifle** | **The knife** |
-| ![Aiming through the red dot sight](docs/images/red-dot.jpg) | ![The knife](docs/images/knife.jpg) |
+| ![Old Town](docs/images/old-town.jpg) | ![The start of a round](docs/images/team-start.jpg) |
+| **The large map** | **Your own character** |
+| ![The large map](docs/images/large-map.jpg) | ![The character page](docs/images/character.jpg) |
+| **On a phone** | **Depot, the first map** |
+| ![Playing on a phone](docs/images/phone.jpg) | ![Firing the rifle](docs/images/rifle-firing.jpg) |
 
-CS:GO is only the reference for how movement and shooting *feel*. The map, spray pattern and rules values are our own. Models, textures and sounds are our own or licensed; see [CREDITS.md](CREDITS.md).
+CS:GO is only the reference for how movement and shooting *feel*. The maps, spray pattern and rules values are our own. Models, textures and sounds are our own or licensed; see [CREDITS.md](CREDITS.md).
 
 **Contents:** [How to play](#how-to-play) · [Set it up on your computer](#set-it-up-on-your-computer) · [Put your own copy online](#put-your-own-copy-online) · [Tech stack](#tech-stack) · [How it works](#how-it-works) · [Folders](#folders) · [Tests](#tests) · [Rebuild the art and sounds](#rebuild-the-art-and-sounds) · [Problems and fixes](#problems-and-fixes) · [What is not proven yet](#what-is-not-proven-yet) · [More documents](#more-documents)
 
@@ -20,35 +22,40 @@ CS:GO is only the reference for how movement and shooting *feel*. The map, spray
 
 ## How to play
 
-You need a computer with a keyboard and mouse, and a recent version of Chrome. Phones are not supported. Other browsers are untested.
+You need a computer with a keyboard and mouse and a recent version of Chrome, or a phone held sideways. Other browsers are untested.
 
-**New here?** Click **How to play** on the first page: a 24-second demo video, how to win and the keys.
+**New here?** Click **How to play** on the first page: a 29-second demo video, how to win and the keys.
 
-### Online, with a friend
+### Online, with friends
 
-1. Open https://duel-fps.duel-fps.workers.dev, type your name and click **Create battle**.
-2. Click **Copy link** and send it to one friend.
-3. Your friend opens the link and clicks **Join duel**.
-4. Both click **Ready**. The first time, each of you sees the demo video and the rules. When it has ended, or you click **Skip** at the bottom right, you are ready.
-5. When both are ready, click **Play**. The mouse is captured until you press **Esc**.
+1. Open https://duel-fps.duel-fps.workers.dev, type your name and choose **1v1** to **5v5**.
+2. Click **Battle with friends**, then **Copy link**, and send it to your friends. They click **Join battle**.
+3. Everybody chooses a place: **Join** a free one, **Take over** a bot, **Ask to swap** with a person, or **Watch** as one of four spectators.
+4. The host chooses the map (or **Random**), whether bots fill the empty places, and how good they are.
+5. The host clicks **Start**. Then everybody clicks **Play**. The mouse is captured until you press **Esc**.
 
-If somebody loses the connection, their seat is held for 30 seconds. Refreshing the page brings you back to the same seat. A room closes after an hour without use.
+If somebody loses the connection, their place is held for 30 seconds. A duel waits for them; in bigger battles a bot plays on until they are back. Refreshing the page brings you back to the same place. You can also join a battle that is running: you watch until the next round. A room closes after an hour without use.
 
-### Alone, against a bot
+### Alone, against bots
 
-1. Open the game, type your name and choose a **Bot level**.
-2. Click **Play against the bot**, then **Start**, then **Play**.
+Choose the size, click **Play against bots**, choose the map and the level, then **Start** and **Play**.
 
 | Level | What to expect |
 |---|---|
-| Easy | Slow to react and misses a lot. For learning the map and the guns |
+| Easy | Slow to react and misses a lot. For learning the maps and the guns |
 | Medium | Notices you quickly, but often shoots too early |
 | Hard | Stops before it shoots, listens for your steps and hides to reload |
 | Expert | Fast, goes for the head and hears every loud step |
 
-The rules are the same as against a friend. After a match you can choose another level and click **Play again**. **Esc** does not pause the round, so find a quiet moment.
+**Esc** does not pause the round, so find a quiet moment.
 
-The bot does not cheat. It presses the same keys as you, with the same guns, recoil and speed. It does not know where you are until it sees or hears you, or until both positions are shown after 45 seconds. Walking silently works against it too.
+The bots do not cheat. They press the same keys as you, with the same guns, recoil and speed. They do not know where you are until they or their team-mates see or hear you.
+
+### Your character
+
+Click **Your character** on the first page or in the lobby. Choose the gender and one of ten skin colours, and turn the soldier with the mouse. The colour of the clothes shows the team. Looks change nothing about how you are hit.
+
+> **Stand-in:** "Female" still shows the male soldier. The model for it (`Military_Female_02` from Microsoft Rocketbox) has not been downloaded yet.
 
 ### Practice
 
@@ -72,14 +79,14 @@ First follow [Set it up on your computer](#set-it-up-on-your-computer). Then:
 
 **Alone**
 
-Run `npm run preview`, open http://localhost:4173 and play against the bot.
+Run `npm run preview`, open http://localhost:4173 and play against bots.
 
 **Two windows on one computer** (to try things out)
 
 1. Run `npm run preview` and open http://localhost:4173.
-2. Click **Create battle** and copy the link.
+2. Click **Battle with friends** and copy the link.
 3. Open the link in a second window. Put the two windows side by side: a hidden window stops moving.
-4. Click **Ready** in both.
+4. Click **Join battle** there and **Start** in the first window.
 
 **Two computers on the same Wi-Fi**
 
@@ -98,24 +105,32 @@ These are the normal keys. You can change those marked with * in **Settings**, i
 | Mouse | Look |
 | Left click * | Fire (hold for the rifle), or slice with the knife |
 | R * | Reload |
-| Right click * | Aim. A short click keeps the gun at your eye until the next click. Held down, it aims for as long as you hold it. With the knife it slices |
+| Right click * | Hold to aim. The gun goes down again when you let go. With the knife it slices |
 | 1 / 2 / 3 * | Rifle / pistol / knife |
 | Shift * | Hold to walk silently: slower than running, a little faster than crouching |
 | C * | Crouch |
 | Space * | Jump |
-| Esc | Free the mouse and open the settings |
+| E * | Hold to plant or defuse the bomb |
+| G * | Drop the bomb for a team-mate |
+| M * | Large map, and small again |
+| Tab | Hold for the table of players |
+| Esc | Free the mouse, open the settings and change your place |
 | F3 | Ping, frame rate, network details and bullet cone |
 | F4 | Next graphics level |
 
+**On a phone:** the left thumb moves (push a little to walk silently), the right thumb turns. Fire, aim, jump, crouch and reload are buttons at the right. Hold the bomb button to plant or defuse. Tap a weapon at the bottom to take it, and the small map to make it large.
+
 ### Rules
 
-- **First to 7 rounds wins.** Each round lasts 60 seconds, after a 3-second countdown.
-- The players swap sides every round.
+- One team attacks and has the bomb. It wins a round by planting it in zone **A, B or C** and letting it go off after 40 seconds. Depot has only A and B.
+- The other team defends. It wins by stopping that until the time is up (75 to 100 seconds), or by defusing the bomb.
+- A team also wins when nobody of the other one is left. A bomb that ticks must still be defused.
+- Planting takes 3.2 seconds, defusing 7. Letting go starts it again.
+- **Where the teams start changes** from round to round. The zone in which the attackers start is closed for that round and painted red.
+- **The sides change after 6 rounds. The first to win 7 rounds wins. At 6 to 6 it goes on until a team has 8.**
 - **Rounds 1 and 7 have only pistol and knife, and no helmets.** All others have every weapon and a helmet. Everyone always has body armour.
-- After 45 seconds both players see where the other one is.
-- When time runs out, the player with more health wins the round. With equal health, or if both die at the same moment, the round is played again.
-- Health, armour and ammunition are full again every round.
-- After the match, both can click **Rematch**. Against a bot, click **Play again**.
+- Health, armour and ammunition are full again every round. Bullets do not hurt your own team, but the bomb hurts everybody.
+- When you die, you watch your team until the round ends.
 
 ### Weapons
 
@@ -123,7 +138,7 @@ These are the normal keys. You can change those marked with * in **Settings**, i
 |---|---|---|---|
 | Fire | Automatic, 620 rounds a minute | One shot per click, up to 380 a minute | Two slices a second |
 | Magazine / spare | 30 / 90 | 13 / 39 | |
-| Base damage | 35 | 32 | Every slice that reaches kills |
+| Base damage | 35 | 32 | 50, always. Two slices kill |
 | Reload | 2.5 s | 2.1 s | |
 | Running speed | 5.46 m/s | 6.1 m/s | 6.35 m/s |
 | Silent walk (Shift) | 2.3 m/s | 2.57 m/s | 2.67 m/s |
@@ -137,8 +152,10 @@ Damage is multiplied by 4 for the head, 1.25 for the stomach and 0.75 for the le
 
 ### On the screen
 
+- **Top right:** the small map with you, your team, the zones, and enemies that somebody in your team sees. Below it are the name of the place and your ping, then every kill for 5 seconds.
+- **Top middle:** the score, the time, and who is still alive.
 - **Bottom right:** your three weapons with their keys. The one in your hand glows. A rifle you cannot have in this round is faded. Your ammunition is below.
-- **Top right, under the ping:** every kill for 5 seconds, as killer, weapon, victim. A bullseye next to the weapon means a headshot.
+- Team-mates have their name above them, also behind walls.
 
 ### Tips
 
@@ -249,8 +266,8 @@ All versions are pinned on purpose. In particular, version 2 of `@cloudflare/vit
 
 ```mermaid
 flowchart LR
-  A["Player A<br/>Chrome"] <-->|WebSocket| R
-  B["Player B<br/>Chrome"] <-->|WebSocket| R
+  A["Players<br/>up to 10"] <-->|WebSocket| R
+  B["Spectators<br/>up to 4"] <-->|WebSocket| R
   subgraph Cloudflare
     W["Worker<br/>serves the site, creates rooms"] --> R["Durable Object<br/>one per match, decides everything"]
   end
@@ -260,7 +277,8 @@ flowchart LR
 
 - **The server decides** positions, hits, damage, ammunition and score. A browser only sends which keys are pressed and where the player looks. It never reports "I hit".
 - **Your own movement and shots are instant.** The browser runs the same movement code as the server (`src/shared/`) and corrects itself if the server disagrees.
-- **Your opponent is drawn about 66 to 100 ms in the past**, so the movement is smooth. When you shoot, the server moves the opponent back to where you saw them, up to 400 ms.
+- **Nobody is told what they cannot see.** The server leaves out enemies behind walls, so a changed browser cannot show them.
+- **Other players are drawn about 66 to 100 ms in the past**, so the movement is smooth. When you shoot, the server moves them back to where you saw them, up to 400 ms.
 - **Timing:** the game runs 60 steps a second. Each browser sends 30 packets a second and gets 30 back.
 - **Recoil and inaccuracy are separate.** Recoil is a fixed pattern you can learn. Inaccuracy is a random cone that grows when you move, jump or keep firing.
 - **A bot is a player without a browser.** It runs on the server ([src/server/bot/](src/server/bot/)), gets only what a player could see and hear, and its key presses go through the same code as yours. Its four levels differ in reaction time, aim, recoil control and habits.
@@ -275,9 +293,9 @@ All values for movement, weapons, rounds, bots, sound and light are in [src/shar
 
 ```
 src/client/       graphics, input, sound and menus
-src/server/       Worker, the MatchRoom Durable Object and the bot
+src/server/       Worker, the MatchRoom Durable Object and the bots
 src/shared/       movement, collision, weapons, rules and messages, used by both sides
-public/assets/    the finished files the game loads (25 MB, and 2.9 MB for the demo video)
+public/assets/    the finished files the game loads. A player downloads 11 MB once, and 12 to 14 MB for each map
 assets-src/       original downloads. Keep this repo private because of them
 tests/            unit, room and two-browser tests
 tools/            art and sound pipeline, scripted players, delay simulator, picture tool
@@ -295,11 +313,11 @@ CREDITS.md        source, author and licence of every asset
 
 | Kind | Command | What it covers |
 |---|---|---|
-| Unit | `npm run test:unit` | Movement, collision, weapons, aiming, knife, damage, rules, map, bots, practice, keys, sounds, file sizes, credits |
-| Room | `npm run test:room` | The real server code: seats, reconnecting, invite links, rounds, bots |
-| Browser | `npm run test:e2e` | Shooting, moving, whole matches and rematch, with 0 and 150 ms of added delay. Playing alone against a bot. Practice, own keys and the guide before a duel. Zoom, knife, weapon list and kill messages |
+| Unit | `npm run test:unit` | Movement, collision, weapons, aiming, knife, damage, rounds and the bomb, all three maps, who is told what, bots, practice, keys, looks, sounds, file sizes, licences |
+| Room | `npm run test:room` | The real server code: places and swapping, spectators, reconnecting, invite links, rounds, the bomb, bots |
+| Browser | `npm run test:e2e` | Shooting, moving, whole matches with a change of sides and a rematch, with 0 and 150 ms of added delay. Planting, defusing and the explosion. Three friends with bots who swap and watch. A phone screen with two thumbs. The character page. Practice, own keys and the guide. Zoom, knife, weapon list and kill messages |
 
-The browser tests use the Chrome on your computer. Close other heavy programs first.
+The browser tests use the Chrome on your computer. Close other heavy programs first, plug in the charger, and wait a few minutes after a restart.
 
 To run some of them against a site that is online:
 
@@ -311,9 +329,10 @@ Useful tools:
 
 | Command | What it does |
 |---|---|
-| `node tools/bots.ts --url <site> --seconds 40` | Two scripted players measure ping and stability |
+| `node tools/bots.ts --url <site> --seconds 40` | Two scripted players measure ping and stability. Add `--size 5 --map harbour --people 10` for a full team match |
 | `node tools/arena.ts` | Bots of all levels play each other. Add `range` to measure how fast each level shoots and hits |
 | `node tools/look/run.mjs <shots.json> <folder>` | Takes pictures of the graphics without a match |
+| The same with `LOOK_MAP=harbour` before it and `--gaps` after it | Finds walls that are drawn but not solid, or solid but not drawn |
 | `node tools/look/heads.mjs` | Measures how much of the drawn head counts as a headshot, in 19 poses |
 | `node tools/demo/record.mjs <folder>` | Films the demo video again, for example after a change of the map or the guns. Blender then turns the pictures into `public/assets/demo.mp4`. The commands are at the top of the file |
 
@@ -329,7 +348,8 @@ Run these in Git Bash, from the project folder. `<work>` is the full path of an 
 
 | What | Command |
 |---|---|
-| Map and its light | `sh tools/bake/bake.sh <work>` |
+| A new map from its plan | `node tools/maps/plan.ts <harbour or oldtown>`, then `node tools/maps/check.ts <the same>` |
+| Map and its light | `sh tools/bake/bake.sh <depot, harbour or oldtown> <work>` |
 | Guns | `node tools/import-guns.mjs <work>`, then `node tools/optimise-assets.mjs model <work>/rifle.glb rifle` and the same for `pistol` |
 | Knife and red dot sight | `blender -b --factory-startup -P tools/bake/build_gear.py -- <work>`, then `node tools/optimise-assets.mjs model <work>/gear.glb gear` |
 | Soldier and arms | `blender -b --factory-startup -P tools/bake/build_soldier.py -- <copy of assets-src/opponent> <work>/soldier.glb`, then `node tools/optimise-assets.mjs model <work>/soldier.glb soldier` |
@@ -348,7 +368,7 @@ Run these in Git Bash, from the project folder. `<work>` is the full path of an 
 | Still slow | Press **F4** until it says Low |
 | "Port 5173 is already in use" | The game is already running in another terminal. Close that one |
 | The invite link does not open for your friend | Links with `localhost` only work on your own computer. Use the online site or the Network address |
-| "Room full" | Two players are already in. Create a new battle |
+| "Room full" | All 14 places are taken. Create a new battle |
 | "The game was updated" | Reload the page |
 | No sound | Click into the game once. Browsers only allow sound after a click |
 | The mouse is not captured right after Esc | Wait a second and click **Play** or **Continue** again. Chrome blocks it briefly |
@@ -361,10 +381,11 @@ Run these in Git Bash, from the project folder. `<work>` is the full path of an 
 - How it feels with a real mouse, also when aiming and in practice, and how the sounds feel to a person.
 - Changed keys on a real keyboard and mouse with side buttons. The tests press them by program.
 - The frame rate in a normal game window. Measured without a window on an RTX 4050, a frame takes 3 to 8 ms. On Intel UHD graphics it takes about 13 ms on Low, and too long for 60 FPS on Medium and High.
+- A battle with ten real people, and playing on a real phone. The tests use a phone screen and fingers simulated by the browser.
 - How hard the four bot levels feel to a person. They were set by measuring, not by people playing against them.
 - Two players on different internet connections.
 - Browsers other than Chrome.
-- **Cloudflare's free daily limit.** It is enough for about 9 hours of matches a day, or only about 28 minutes, depending on how Cloudflare counts messages. Their documentation does not say. Playing against a bot sends half as many messages, so it lasts about twice as long. The limit resets at 08:00 Malaysia time.
+- **Cloudflare's free daily limit.** For a duel it is enough for about 9 hours of matches a day, or only about 28 minutes, depending on how Cloudflare counts messages. Their documentation does not say. With ten people it is about 1.9 hours or about 6 minutes. Bots send nothing, so one person with nine bots costs less than a duel. The limit resets at 08:00 Malaysia time.
 
 Details and measurements are in [PLAN.md](PLAN.md).
 

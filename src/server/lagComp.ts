@@ -16,7 +16,7 @@ export class History {
   private readonly ring: Record[] = [];
 
   push(tick: number, p: PlayerState, yaw16: number, pitch16: number): void {
-    this.ring.push({ tick, x: p.x, y: p.y, z: p.z, yaw: unpackYaw(yaw16), pitch: unpackPitch(pitch16), crouch: p.crouch, alive: p.hp > 0, life: p.life });
+    this.ring.push({ tick, x: p.x, y: p.y, z: p.z, yaw: unpackYaw(yaw16), pitch: unpackPitch(pitch16), crouch: p.crouch, helmet: p.helmet, alive: p.hp > 0, life: p.life });
     if (this.ring.length > NET.historyTicks) this.ring.shift();
   }
 
@@ -34,7 +34,7 @@ export class History {
     const f = b.tick === a.tick ? 1 : clamp((t - a.tick) / (b.tick - a.tick), 0, 1);
     return {
       x: lerp(a.x, b.x, f), y: lerp(a.y, b.y, f), z: lerp(a.z, b.z, f),
-      yaw: lerpAngle(a.yaw, b.yaw, f), pitch: lerp(a.pitch, b.pitch, f), crouch: lerp(a.crouch, b.crouch, f),
+      yaw: lerpAngle(a.yaw, b.yaw, f), pitch: lerp(a.pitch, b.pitch, f), crouch: lerp(a.crouch, b.crouch, f), helmet: b.helmet,
     };
   }
 }

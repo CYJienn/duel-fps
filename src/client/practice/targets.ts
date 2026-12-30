@@ -1,13 +1,13 @@
 import { BODY, PRACTICE, TICK_RATE, WEAPONS } from '../../shared/config.ts';
 import { damageFor, type Damage } from '../../shared/damage.ts';
 import type { Part } from '../../shared/hitboxes.ts';
-import { MAP, type Vec3 } from '../../shared/map.ts';
+import { HOME, type Vec3 } from '../../shared/map.ts';
 import { lerp, packYaw } from '../../shared/math.ts';
 import { BTN, eyeHeight, stepMovement } from '../../shared/movement.ts';
-import { clearView, groundAt, reachable } from '../../shared/nav.ts';
+import { navOf } from '../../shared/nav.ts';
 import { freshPlayer, type PlayerState } from '../../shared/player.ts';
 import type { Slot } from '../../shared/config.ts';
-import type { OpponentView } from '../net/interpolation.ts';
+import type { BodyView } from '../net/interpolation.ts';
 
 export const KINDS = ['still', 'moving', 'both'] as const;
 export type Kind = (typeof KINDS)[number];
@@ -68,7 +68,7 @@ export class Target {
       }
       buttons = t.way > 0 ? BTN.right : BTN.left;
     }
-    stepMovement(MAP, s, buttons, packYaw(t?.yaw ?? 0), WEAPONS[0].runSpeed);
+    stepMovement(HOME, s, buttons, packYaw(t?.yaw ?? 0), WEAPONS[0].runSpeed);
   }
 
   /** What one bullet does to it. */
@@ -85,17 +85,18 @@ export class Target {
   }
 
   /** Where it is drawn, between two steps. It always faces the player. */
-  view(alpha: number, eye: Vec3): OpponentView {
+  view(alpha: number, eye: Vec3, seat: number): BodyView {
     const { state: s, before: b } = this;
     const at: Vec3 = [lerp(b.x, s.x, alpha), lerp(b.y, s.y, alpha), lerp(b.z, s.z, alpha)];
-    return { x: at[0], y: at[1], z: at[2], yaw: yawTo(at, eye), pitch: 0, crouch: s.crouch, alive: this.alive, slot: 0, tick: 0 };
+    return { seat, busy: false, hp: s.hp, x: at[0], y: at[1], z: at[2], yaw: yawTo(at, eye), pitch: 0, crouch: s.crouch, alive: this.alive, helmet: s.helmet, slot: 0, tick: 0 };
   }
 }
 
 /** All bots of a practice round, and the rules for where they stand. */
 export class Targets {
   readonly list = Array.from({ length: PRACTICE.targets }, () => new Target());
-  private readonly places = reachable();
+  private readonly nav = navOf(HOME);
+  private readonly places = this.nav.reachable();
   private readonly random: () => number;
   private kind: Kind = 'both';
   private tick = 0;
@@ -123,7 +124,7 @@ export class Targets {
       // Looking for each one in turn is enough.
       if ((this.tick + i * 3) % 12 !== 0) return;
       const { x, y, z } = t.state;
-      t.lost = clearView(eye, [x, y + SEEN[1], z]) || clearView(eye, [x, y + SEEN[2], z]) ? 0 : t.lost + 12;
+      t.lost = this.nav.clearView(eye, [x, y + SEEN[1], z]) || this.nav.clearView(eye, [x, y + SEEN[2], z]) ? 0 : t.lost + 12;
       if (t.lost > ticks(PRACTICE.lostMs)) this.place(t, i, me, yaw);
     });
   }
@@ -154,7 +155,7 @@ export class Targets {
   }
 
   private inView(eye: Vec3, at: Vec3): boolean {
-    return SEEN.every((up) => clearView(eye, [at[0], at[1] + up, at[2]]));
+    return SEEN.every((up) => this.nav.clearView(eye, [at[0], at[1] + up, at[2]]));
   }
 
   /** Level floor to both sides, all of it in view. */
@@ -164,7 +165,7 @@ export class Targets {
       let far = 0;
       for (let d = 0.25; d <= PRACTICE.track.max / 2; d += 0.25) {
         const [x, z] = [middle[0] + Math.cos(yaw) * d * way, middle[2] - Math.sin(yaw) * d * way];
-        const y = groundAt(x, z);
+        const y = this.nav.groundAt(x, z);
         if (y === null || Math.abs(y - middle[1]) > 0.05 || !this.inView(eye, [x, y, z])) break;
         far = d;
       }

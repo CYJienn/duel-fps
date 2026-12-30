@@ -1,16 +1,29 @@
-import { TICK_RATE } from '../../shared/config.ts';
-import { isPistolRound, matchWinner, ROUND_TICKS } from '../../shared/match.ts';
+import type { Bomb } from '../../shared/bomb.ts';
+import { MATCH, TEAM, TICK_RATE, type Team, type TeamSize } from '../../shared/config.ts';
+import type { ZoneName } from '../../shared/map.ts';
+import { attackersIn, isPistolRound, matchWinner, roundTicks, sidesChanged } from '../../shared/match.ts';
 import type { Phase, RoundInfo } from '../../shared/protocol.ts';
 
 export interface RoundView {
   phase: Phase;
   round: RoundInfo;
-  /** By seat. */
+  /** By team. */
   score: [number, number];
-  seat: number;
-  opponent: string;
+  /** Of the player at the camera. */
+  team: Team | null;
+  size: TeamSize;
+  /** What stands for each side: two names in a duel, two teams otherwise. */
+  names: readonly [string, string];
   /** Ticks until the current part of the round ends. */
   ticksLeft: number;
+  /** Null when we may not know where it is. */
+  bomb: Bomb | null;
+  /** The zones of this map. */
+  zones: readonly ZoneName[];
+  /** Where nobody can plant in this round. */
+  closed: ZoneName | null;
+  /** We have the bomb ourselves. */
+  carrier: boolean;
 }
 
 const seconds = (ticks: number): number => Math.max(0, Math.ceil(ticks / TICK_RATE));
@@ -20,38 +33,54 @@ export const minutes = (ticks: number): string => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
 
-/** The round clock. It stands still before the start and after the end. */
+/** The round clock. It stands still before the start and after the end. While the bomb ticks nobody is told how long. */
 export function clockText(v: RoundView, frozenTicks: number): string {
-  const reason = v.round.result?.reason;
-  const stopped = reason === 'time' || reason === 'equal' ? 0 : frozenTicks;
-  return minutes(v.phase === 'freeze' ? v.round.liveTicks : v.phase === 'live' ? v.ticksLeft : stopped);
+  if (v.bomb && ['planted', 'defused', 'exploded'].includes(v.bomb.state)) return 'Bomb';
+  return minutes(v.phase === 'freeze' ? v.round.liveTicks : v.phase === 'live' ? v.ticksLeft : v.round.result?.reason === 'time' ? 0 : frozenTicks);
 }
 
-function resultDetail({ round, seat, opponent }: RoundView): string {
-  const { winner, reason, hp } = round.result!;
-  const them = 1 - seat;
+const either = (names: readonly string[], word: string): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} ${word} ${names.at(-1)}`);
+
+/** What this side has to do, before the start. */
+function orders({ round, team, zones, closed, carrier }: RoundView): string {
+  const open = zones.filter((z) => z !== closed);
+  const attack = attackersIn(round.number);
+  if (team === null) return `${TEAM.names[attack]} attacks ${either(open, 'or')}`;
+  if (team === attack) return `${carrier ? 'You carry the bomb. ' : ''}Plant it at ${either(open, 'or')}`;
+  return `Defend ${either(open, 'and')}`;
+}
+
+function resultDetail({ round, team, size, names }: RoundView): string {
+  const { winner, reason } = round.result!;
+  const loser = (1 - winner) as Team;
   switch (reason) {
-    case 'kill': return winner === seat ? `You killed ${opponent}` : `${opponent} killed you`;
-    case 'time': return `Time is up. Health ${hp[seat as 0 | 1]} against ${hp[them as 0 | 1]}`;
-    case 'trade': return 'You killed each other. The round is played again';
-    case 'equal': return 'Time is up with equal health. The round is played again';
+    case 'time': return 'The bomb was not planted in time';
+    case 'exploded': return 'The bomb has gone off';
+    case 'defused': return 'The bomb was defused';
+    case 'kill':
+      if (size > 1) return team === loser ? 'Your team is down' : `${names[loser]} is down`;
+      return team === winner ? `You killed ${names[loser]}` : team === loser ? `${names[winner]} killed you` : `${names[winner]} killed ${names[loser]}`;
   }
 }
 
 /** The large line and the small line in the middle of the screen. */
 export function roundText(v: RoundView): { title: string; detail: string } {
-  const { phase, round, score, seat } = v;
+  const { phase, round, score, team, size, names } = v;
   if (phase === 'freeze') {
-    const start = `Starting in ${Math.max(1, seconds(v.ticksLeft))}`;
-    const continued = round.liveTicks < ROUND_TICKS;
+    const continued = round.liveTicks < roundTicks(size);
+    const news = [
+      sidesChanged(round.number) && 'Sides changed.',
+      round.number === 2 * MATCH.halfRounds + 1 && `First to ${MATCH.longRoundsToWin} wins now.`,
+      isPistolRound(round.number) && 'Pistols only, no helmets.',
+    ].filter(Boolean);
     return {
       title: `Round ${round.number}${continued ? ' continues' : ''}`,
-      detail: isPistolRound(round.number) ? `Pistols only, no helmets. ${start}` : start,
+      detail: [...news, `${orders(v)}. Starting in ${Math.max(1, seconds(v.ticksLeft))}`].join(' '),
     };
   }
   if (phase !== 'roundEnd' || !round.result) return { title: '', detail: '' };
   const { winner } = round.result;
-  const match = matchWinner({ score }) !== null;
-  const title = winner === null ? 'Draw' : `${winner === seat ? 'You win' : 'You lose'} the ${match ? 'match' : 'round'}`;
+  const what = matchWinner({ score }) !== null ? 'match' : 'round';
+  const title = team === null ? `${names[winner]} wins the ${what}` : `You ${winner === team ? 'win' : 'lose'} the ${what}`;
   return { title, detail: resultDetail(v) };
 }

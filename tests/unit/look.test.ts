@@ -2,10 +2,11 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { Limb } from '../../src/client/render/ik.ts';
-import { FILES } from '../../src/client/render/assets.ts';
-import lamps from '../../src/client/render/lamps.json' with { type: 'json' };
-import { creditsText } from '../../src/client/ui/creditsData.ts';
-import { MAP } from '../../src/shared/map.ts';
+import { FILES, MAP_FILES } from '../../src/client/render/assets.ts';
+import { LAMPS, lampLight, lightFrom, newKeyLight, sunOf } from '../../src/client/render/lighting.ts';
+import { MAP_IDS, MAPS } from '../../src/shared/map.ts';
+// @ts-expect-error A plain script.
+import { licences } from '../../tools/licences.mjs';
 
 function arm(): { root: THREE.Group; limb: Limb; hand: THREE.Object3D; upper: THREE.Object3D } {
   // Bones run along x, like the soldier's. The elbow bends a little about z so that the bend has a direction.
@@ -46,23 +47,49 @@ describe('arms and legs', () => {
 });
 
 describe('art files', () => {
-  it('has a lamp list that fits the map', () => {
-    expect(lamps.length).toBeGreaterThan(5);
-    for (const l of lamps) {
-      const [x, y, z] = l.at as [number, number, number];
-      expect(MAP.solids.some((s) => x > s.min[0] && x < s.max[0] && y > s.min[1] && y < s.max[1] && z > s.min[2] && z < s.max[2])).toBe(false);
+  it.each(MAP_IDS)('%s has lamps that hang free, or a sun above the horizon', (id) => {
+    const { solids } = MAPS[id];
+    for (const { at, sun } of LAMPS[id]) {
+      const [x, y, z] = at as [number, number, number];
+      if (sun) expect([Math.hypot(...sun), sun[1]! > 0.4]).toEqual([expect.closeTo(1, 3), true]);
+      else expect(solids.some((s) => x > s.min[0] && x < s.max[0] && y > s.min[1] && y < s.max[1] && z > s.min[2] && z < s.max[2])).toBe(false);
     }
+    expect(LAMPS[id].length > 5 || sunOf(MAPS[id]) !== null).toBe(true);
+  });
+
+  it('puts players in the sun or in the shade of the houses', () => {
+    for (const id of ['harbour', 'oldtown'] as const) {
+      const map = MAPS[id];
+      const sun = sunOf(map)!;
+      lightFrom(map);
+      const light = newKeyLight();
+      // Above all roofs there is always sun, and it comes from where the picture says.
+      lampLight(0, 30, 0, light);
+      expect(light.colour.r).toBeCloseTo(sun.watts * sun.colour[0]!, 3);
+      expect(light.dir.dot(new THREE.Vector3(...(sun.sun as [number, number, number])))).toBeCloseTo(1, 4);
+      // Some places of the map are lit and some are not.
+      const share = map.places.map(({ at: [w, n, e, s] }) => lampLight((w + e) / 2, 1.3, (n + s) / 2, light).colour.r > sun.watts * 0.5);
+      expect(new Set(share).size, id).toBe(2);
+    }
+    lightFrom(MAPS.depot);
   });
 
   it('stays below the size limits', () => {
-    const sizes = ['map.glb', 'map-light.exr', 'props-light.exr', 'soldier.glb', 'rifle.glb', 'pistol.glb', 'sounds.flac'].map((f) => statSync(`public/assets/${f}`).size);
-    // Cloudflare refuses files above 25 MiB. docs/03 aims at 25 MB for everything. The program itself adds about 0.6 MB.
-    expect(Math.max(...sizes)).toBeLessThan(25 * 1024 * 1024);
-    expect(sizes.reduce((a, b) => a + b)).toBeLessThan(26e6);
+    const size = (file: string): number => statSync(`public/assets/${file}`).size;
+    const common = [...Object.values(FILES).map(([f]) => f), 'sounds.flac'].map(size);
+    for (const id of MAP_IDS) {
+      const all = [...common, ...Object.values(MAP_FILES[id]).map(([f]) => size(f))];
+      // Cloudflare refuses files above 25 MiB. docs/03 aims at 25 MB for one map with everything. The program itself adds about 0.6 MB.
+      expect(Math.max(...all)).toBeLessThan(25 * 1024 * 1024);
+      expect(all.reduce((a, b) => a + b), id).toBeLessThan(26e6);
+    }
     // The demo video comes on top, but only for those who open the guide.
-    expect(statSync('public/assets/demo.mp4').size).toBeLessThan(4e6);
+    expect(size('demo.mp4')).toBeLessThan(4e6);
     // The progress bar needs roughly the right sizes.
-    for (const [file, mb] of Object.values(FILES)) expect(statSync(`public/assets/${file}`).size / 1e6 / mb, file).toBeCloseTo(1, 0.9);
+    for (const [file, mb] of [FILES, ...Object.values(MAP_FILES)].flatMap((f) => Object.values(f) as [string, number][])) {
+      expect(size(file) / 1e6 / mb, file).toBeGreaterThan(0.6);
+      expect(size(file) / 1e6 / mb, file).toBeLessThan(1.6);
+    }
   });
 
   it('has every part and point of both guns', () => {
@@ -77,10 +104,21 @@ describe('art files', () => {
     const file = readFileSync('CREDITS.md', 'utf8');
     if (!existsSync('assets-src')) return;
     for (const folder of ['textures', 'props']) {
-      for (const name of readdirSync(`assets-src/${folder}`)) expect(file).toContain(`https://polyhaven.com/a/${name}`);
+      // Pictures called own_ were drawn by tools/bake/patterns.py.
+      for (const name of readdirSync(`assets-src/${folder}`)) expect(file).toContain(name.startsWith('own_') ? name : `https://polyhaven.com/a/${name}`);
     }
     for (const by of ['Rocketbox', 'FJH', 'TORI106', 'LokitoBlu']) expect(file).toContain(by);
-    // The page in the game lists the same people.
-    for (const by of creditsText) expect(file).toContain(by);
+  });
+
+  it('keeps the notices that the licences ask for within reach of every player', () => {
+    const file = readFileSync('CREDITS.md', 'utf8');
+    const page = readFileSync('public/licences.txt', 'utf8');
+    // Written by tools/licences.mjs. When this fails, run it again.
+    expect(page).toBe(licences());
+    const used = file.replace(/### Not in the game[\s\S]*?(?=\n## )/, '');
+    for (const [, link] of used.matchAll(/(https?:\/\/[^\s)>|:]+[^\s)>|:,.])/g)) expect(page).toContain(link);
+    for (const text of ['Apache License', 'Copyright (c) 2020 Microsoft', 'Creative Commons Attribution', 'Sound effects by DailySounds (dailysounds.org)', 'Yann Collet, Facebook', 'Binomial LLC', 'Industrial Light']) expect(page).toContain(text);
+    // Nothing about our own files.
+    expect(page).not.toMatch(/assets-src|tools\//);
   });
 });

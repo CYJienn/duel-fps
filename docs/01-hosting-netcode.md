@@ -50,11 +50,16 @@ Untested starting config, assembled from the docs:
 
 [Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) [read]: 100,000 requests/day and 13,000 GB-s/day. Incoming WebSocket messages count 20 to 1; outgoing messages are free. Limits reset at 08:00 Malaysia time.
 
-Estimate: 30 messages/s per player gives about **9 match-hours a day**, and 60 messages/s about 4.6. This assumes the 20:1 ratio also applies to the free daily cap, which Cloudflare does not say. Without it, the cap is about 28 minutes a day. The dashboard shows raw messages, so only a test above 100,000 messages in one UTC day can settle it. Do not write to SQLite every tick.
+Estimate for a duel: 30 messages/s per player gives about **9 match-hours a day**. This assumes the 20:1 ratio also applies to the free daily cap, which Cloudflare does not say. Without it, the cap is about 28 minutes a day.
+
+**With ten people it is about 1.9 match-hours a day, or about 6 minutes.** Bots send nothing, so one person with nine bots costs less than a duel. The dashboard shows raw messages, so only a test above 100,000 messages in one UTC day can settle which number is right. The paid plan costs at least 5 US dollars a month: ask the user first.
+
+Do not write to SQLite every tick.
 
 ## Tick loop
 
 - Simulate at a fixed 1/60 s. Broadcast a snapshot every second step.
+- With ten bots on the largest map a step takes at most 11 ms on the laptop. Bots take turns with looking for ways and with looking around, so that no single step does everything.
 - Use an accumulator: wake about every 8 ms, run the steps that are owed, cap catch-up at 10 steps, drop the rest. **Never treat one timer callback as one tick**; intervals are uneven, especially in local development.
 - Why not broadcast at 60 Hz: one project's 16 ms loop delivered a median gap of 21.5 ms ([Tikron measurements](https://raw.githubusercontent.com/ONOFFERDEV/tikron-platform/HEAD/docs/PERF.md) [read]).
 
@@ -87,24 +92,34 @@ Learn from:
 
 Tagging and movement inaccuracy also reduce peeker's advantage, so they matter for fairness as well as feel.
 
+### Who is told what
+
+The server leaves out everything that a player cannot see (`src/server/vision.ts`), so a changed browser cannot look through walls.
+- Enemies are sent only while there is a free line to some part of their body, also from where both will be 0.2 s later. After that they stay in for 0.5 s.
+- Team-mates and what they see are sent as marks for the small map.
+- The dead get what their team sees. Spectators see everybody.
+- Defenders learn where the bomb lies only when it is planted, or when one of them sees it.
+
 ### Transport
 
 Start with WebSocket behind a small `Transport` interface. Its weakness is that a lost packet delays everything after it: [UDP vs TCP](https://gafferongames.com/post/udp_vs_tcp/) [read]. Consider WebRTC only if measured stalls spoil real matches.
 
-## Invite room [start]
+## Rooms [start]
 
-1. `POST /api/rooms`: create a 128-bit random ID (`crypto.getRandomValues`, base64url), create the object with the location hint, return `/r/<id>`.
-2. `/r/<id>` shows a **Join duel** button. Loading the page must not take a seat, because chat apps open links to make previews. The click also unlocks audio and mouse capture.
-3. `GET /api/rooms/:id/ws` upgrades. The first message is `join {protocolVersion, name, reconnectToken?}`. Refuse rooms that were never created.
+1. `POST /api/rooms?size=1..5&map=depot|harbour|oldtown|random&bots=0|1&level=…`: create a 128-bit random ID (`crypto.getRandomValues`, base64url), create the object with the location hint, return `/r/<id>`.
+2. `/r/<id>` shows a **Join battle** button. Loading the page must not take a seat, because chat apps open links to make previews. The click also unlocks audio and mouse capture.
+3. `GET /api/rooms/:id/ws` upgrades. The first message is `join`. Refuse rooms that were never created.
 4. The server assigns a seat and returns a random reconnect token. Keep it in `sessionStorage`, never in the URL.
-5. Both ready: countdown, then start the loop.
-6. On disconnect, pause and hold the seat for 30 s, then forfeit. Unused rooms expire after 1 hour through an alarm.
+5. **14 seats:** 0 to 4 are one team, 5 to 9 the other, 10 to 13 watch. Everybody can take a free seat, take over a bot, or ask somebody to swap. During a match a change waits for the next round.
+6. The owner chooses size, map, bots and level, and starts when both sides have somebody. When the owner leaves, the next person becomes the owner.
+7. On disconnect the seat is held for 30 s. A duel pauses. In a bigger match a bot takes over until the person is back.
+8. Unused rooms expire after 1 hour through an alarm.
 
 **Validate every message:** `Origin` on upgrade, size (max 256 bytes), type and length; reject NaN and Infinity; clamp pitch and move axes; require increasing command numbers; limit to about 40 messages/s with a burst of 90, dropping the excess and never disconnecting (a 1 s stall releases about 30 messages at once). Escape player names when displaying them. Rate-limit room creation with the top-level `ratelimits` array in `wrangler.jsonc` (period 10 or 60).
 
 ## Done when
 
-- [x] A third browser sees "room full"
+- [x] The 15th person sees "room full"
 - [x] Refreshing mid-match returns the same seat and score
 - [x] Closing both tabs stops the loop
 - [x] With 150 ms added round-trip delay, aimed shots at a strafing target hit, and shots aimed 2 m ahead miss

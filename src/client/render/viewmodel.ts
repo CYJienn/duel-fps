@@ -65,7 +65,10 @@ export class ViewModel {
   private reload = 0;
   private pose = reloadPose(0, 0);
   private wasEmpty = false;
+  /** How far the gun has gone down for the bomb, 0 to 1. */
+  private away = 0;
   private forced = false;
+  private probes: LightProbeGridWebGL | null = null;
 
   private readonly handAt = new THREE.Vector3();
   private readonly handTurn = new THREE.Quaternion();
@@ -86,9 +89,15 @@ export class ViewModel {
     this.scene.visible = false;
   }
 
-  setModels(soldier: GLTF, files: GunFiles, reflections: THREE.Texture | null, probes: LightProbeGridWebGL): void {
+  /** The light and the reflections of the map around us. */
+  setPlace(reflections: THREE.Texture | null, probes: LightProbeGridWebGL): void {
     this.scene.environment = reflections;
+    this.probes?.removeFromParent();
+    this.probes = probes;
     this.scene.add(probes);
+  }
+
+  setModels(soldier: GLTF, files: GunFiles): void {
     this.guns = makeGuns(files, true);
     this.holder.add(...this.guns.map((g) => g.root));
 
@@ -117,6 +126,10 @@ export class ViewModel {
     this.scene.visible = on;
     this.flash.visible = on;
     for (const g of this.guns ?? []) g.root.visible = on;
+  }
+
+  hide(): void {
+    this.scene.visible = false;
   }
 
   fired(slot: Slot): void {
@@ -171,6 +184,8 @@ export class ViewModel {
 
     // Drawing a gun: it comes up from below.
     const draw = p.action === ACTION.deploy ? (p.actionTicks / deployTicks(slot)) ** 2 : 0;
+    // Both hands are at the bomb: the gun goes down and stays there.
+    this.away += ((p.use > 0 ? 1 : 0) - this.away) * (1 - Math.exp(-frameMs / 70));
     if (p.action === ACTION.reload && isGun(slot)) {
       const real = 1 - p.actionTicks / reloadTicks(slot);
       if (real < this.reload - 0.2 || this.reload === 0) {
@@ -192,7 +207,7 @@ export class ViewModel {
     const [atRest, turned] = [rest.at.map((v, i) => lerp(v, slice.at[i]!, out)), rest.turn.map((v, i) => lerp(v, slice.turn[i]!, out) * (1 - up))] as [number[], number[]];
     holder.position.set(
       atRest[0]! + Math.sin(this.bobPhase) * bob - tilt * (p.slot === 0 ? 0.03 : 0.015),
-      atRest[1]! - Math.abs(Math.cos(this.bobPhase)) * bob - draw * 0.30 - low * 0.12 + tilt * (p.slot === 0 ? 0.030 : 0.035) + bump * 0.008,
+      atRest[1]! - Math.abs(Math.cos(this.bobPhase)) * bob - (draw + this.away) * 0.30 - low * 0.12 + tilt * (p.slot === 0 ? 0.030 : 0.035) + bump * 0.008,
       atRest[2]! + kick * FX.kickBackM * strength + draw * 0.05,
     );
     if (up > 0) {
@@ -202,7 +217,7 @@ export class ViewModel {
       holder.position.lerp(this.offset, up);
     }
     holder.rotation.set(
-      turned[0]! * RAD + this.sway.y * steady + kick * FX.kickUpDeg * RAD * strength - draw * 0.9 + tilt * (p.slot === 0 ? 0.20 : 0.26) + bump * 0.02,
+      turned[0]! * RAD + this.sway.y * steady + kick * FX.kickUpDeg * RAD * strength - (draw + this.away) * 0.9 + tilt * (p.slot === 0 ? 0.20 : 0.26) + bump * 0.02,
       turned[1]! * RAD + this.sway.x * steady + tilt * (p.slot === 0 ? -0.10 : 0.12),
       turned[2]! * RAD + tilt * (p.slot === 0 ? -0.42 : -0.30) + (p.slot === 0 ? toBolt * 0.70 : 0) + Math.sin(this.bobPhase) * bob * 1.4,
     );

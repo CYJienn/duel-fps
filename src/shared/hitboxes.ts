@@ -16,6 +16,7 @@ export interface Pose {
   pitch: number;
   /** Ticks into the crouch, fractions allowed. */
   crouch: number;
+  helmet: boolean;
 }
 
 /** A line with a radius. */
@@ -33,9 +34,10 @@ const mirrored = (b: Bone): Bone[] => {
   return [b, [b[0], b[1], flip(b[2]), flip(b[3]), flip(b[4]), flip(b[5])]];
 };
 
+/** Fitted to what is drawn. tools/look/heads.mjs measures how well they agree. */
+const HEAD: Bone = ['head', 0.12, [0.02, 1.675, 0.075], [0.02, 1.706, 0.067], [0.042, 1.185, 0.149], [0.042, 1.234, 0.138]];
+const BARE_HEAD: Bone = ['head', 0.094, [0.02, 1.625, 0.085], [0.02, 1.697, 0.065], [0.042, 1.14, 0.143], [0.042, 1.215, 0.133]];
 const BONES: readonly Bone[] = [
-  // Fitted to the helmet and face that are drawn. tools/look/heads.mjs measures how well they agree.
-  ['head', 0.12, [0.02, 1.675, 0.075], [0.02, 1.706, 0.067], [0.042, 1.185, 0.149], [0.042, 1.234, 0.138]],
   ['chest', 0.06, [0, 1.48, 0], [0, 1.56, 0.02], [0, 1.03, 0.05], [0, 1.1, 0.08]],
   ['chest', 0.16, [-0.09, 1.35, 0], [0.09, 1.35, 0], [-0.09, 0.91, 0.02], [0.09, 0.91, 0.02]],
   ['stomach', 0.15, [-0.06, 1.08, 0], [0.06, 1.08, 0], [-0.06, 0.65, -0.06], [0.06, 0.65, -0.06]],
@@ -49,7 +51,7 @@ const BONES: readonly Bone[] = [
 ];
 
 /** Capsules in local space (right, up, forward) for one stance and view. */
-export function localHitboxes(crouch: number, pitch = 0): Capsule[] {
+export function localHitboxes(crouch: number, pitch = 0, helmet = true): Capsule[] {
   const t = crouch / BODY.crouchTicks;
   const mix = (s: Vec3, c: Vec3): Vec3 => [lerp(s[0], c[0], t), lerp(s[1], c[1], t), lerp(s[2], c[2], t)];
   const { up, down, pivot } = BODY.headTilt;
@@ -57,7 +59,7 @@ export function localHitboxes(crouch: number, pitch = 0): Capsule[] {
   const [sin, cos, neck] = [Math.sin(tilt), Math.cos(tilt), lerp(pivot[0], pivot[1], t)];
   // Looking down brings the head forward, looking up takes it back.
   const nod = ([x, y, z]: Vec3): Vec3 => [x, neck + (y - neck) * cos + z * sin, z * cos - (y - neck) * sin];
-  return BONES.map(([part, r, sa, sb, ca, cb]) => {
+  return [helmet ? HEAD : BARE_HEAD, ...BONES].map(([part, r, sa, sb, ca, cb]) => {
     const [a, b] = [mix(sa, ca), mix(sb, cb)];
     return part === 'head' ? { part, r, a: nod(a), b: nod(b) } : { part, r, a, b };
   });
@@ -67,7 +69,7 @@ export function hitboxes(p: Pose): Capsule[] {
   const sin = Math.sin(p.yaw);
   const cos = Math.cos(p.yaw);
   const place = ([right, up, fwd]: Vec3): Vec3 => [p.x + cos * right - sin * fwd, p.y + up, p.z - sin * right - cos * fwd];
-  return localHitboxes(p.crouch, p.pitch).map((c) => ({ ...c, a: place(c.a), b: place(c.b) }));
+  return localHitboxes(p.crouch, p.pitch, p.helmet).map((c) => ({ ...c, a: place(c.a), b: place(c.b) }));
 }
 
 /** The middle of a body part, for what is shown where somebody was hit. */

@@ -1,139 +1,144 @@
-import { MATCH, type BotLevel } from '../../shared/config.ts';
+import { MATCH, placeOf, TEAM, type Team } from '../../shared/config.ts';
+import { MAPS } from '../../shared/map.ts';
+import type { PlayerInfo, Setup } from '../../shared/protocol.ts';
 import type { Game, Link } from '../game.ts';
 import type { Keys } from '../input/keys.ts';
 import { accuracy, type Practice } from '../practice/practice.ts';
-import { creditsList } from './credits.ts';
 import { keysLine } from './keysControl.ts';
 import { byId, h } from './dom.ts';
 import { guideParts } from './guide.ts';
-import { botControl, loadBotLevel, loadName, practiceControls, saveName, type PracticeChoice } from './settings.ts';
+import {
+  BOT_TEXT, loadName, loadSetup, lookControls, practiceControls, saveName, saveSetup, setupControls, sizeControl, sizeText, type PracticeChoice,
+} from './settings.ts';
 
 const screen = byId<HTMLElement>('screen');
 
-/** solid hides the game completely; dim keeps it visible behind the panel. */
-function show(look: 'solid' | 'dim', ...children: Parameters<typeof h>[2][]): void {
+/** solid hides the game completely, dim keeps it visible behind the panel, and aside puts the panel to the left of it. */
+function show(look: 'solid' | 'dim' | 'aside', cls: string, ...children: Parameters<typeof h>[2][]): HTMLElement {
+  const same = screen.className === look;
+  const [outer, inner] = [screen.scrollTop, screen.firstElementChild?.scrollTop ?? 0];
   screen.className = look;
   screen.onclick = null;
-  screen.replaceChildren(h('section', { cls: 'panel' }, ...children));
+  const panel = h('section', { cls: `panel ${cls}` }, ...children);
+  screen.replaceChildren(panel);
+  if (same) [screen.scrollTop, panel.scrollTop] = [outer, inner];
+  return panel;
 }
 
 export const hide = (): void => screen.replaceChildren();
 
-function nameField(): { row: HTMLElement; read: () => string } {
-  const input = h('input', { id: 'name', type: 'text', maxLength: 16, value: loadName(), placeholder: 'Player', autocomplete: 'off' });
-  return {
-    row: h('div', {}, h('label', { htmlFor: 'name' }, 'Your name'), input),
-    read: () => {
-      saveName(input.value.trim());
-      return input.value.trim() || 'Player';
-    },
-  };
+/** The server's answers draw a page again. Somebody choosing with the keyboard must not lose their place. */
+function keepFocus(draw: () => void): void {
+  const now = document.activeElement;
+  const mark = !(now instanceof HTMLElement) || !screen.contains(now) ? null
+    : now instanceof HTMLInputElement && now.type === 'radio' ? `input[name="${now.name}"]:checked` : now.id ? `#${now.id}` : null;
+  draw();
+  if (mark) screen.querySelector<HTMLElement>(mark)?.focus({ preventScroll: true });
 }
 
-/** Without a level the battle is for a friend. */
-export type Create = (name: string, bot: BotLevel | null) => Promise<string | null>;
+function nameField(): { row: HTMLElement; read: () => string } {
+  const input = h('input', { id: 'name', type: 'text', maxLength: 16, value: loadName(), placeholder: 'Player', autocomplete: 'off' });
+  const read = (): string => {
+    saveName(input.value.trim());
+    return input.value.trim() || 'Player';
+  };
+  input.onchange = read;
+  return { row: h('div', {}, h('label', { htmlFor: 'name' }, 'Your name'), input), read };
+}
+
+export type Create = (name: string, setup: Setup) => Promise<string | null>;
 
 /** The other pages that the start page leads to. */
 export interface Ways {
   practice: () => void;
   guide: () => void;
   settings: () => void;
+  character: () => void;
 }
 
 export function home(create: Create, ways: Ways): void {
   const name = nameField();
   const error = h('p', { cls: 'bad' });
-  let level = loadBotLevel();
+  const setup = loadSetup();
   const buttons: HTMLButtonElement[] = [];
-  const start = (text: string, cls: string, bot: () => BotLevel | null): HTMLButtonElement => {
+  const start = (text: string, cls: string, bots: () => boolean): HTMLButtonElement => {
     const go = h('button', { cls }, text);
     go.onclick = async () => {
       for (const b of buttons) b.disabled = true;
       go.textContent = 'Creating…';
-      error.textContent = (await create(name.read(), bot())) ?? '';
+      error.textContent = (await create(name.read(), { ...setup, bots: bots() })) ?? '';
       go.textContent = text;
       for (const b of buttons) b.disabled = false;
     };
     buttons.push(go);
     return go;
   };
-  show('solid', h('h1', {}, 'Duel'), h('p', {}, 'One against one. Send a link to a friend, or play alone against a bot.'),
+  show('solid', 'home', h('h1', {}, 'Duel'), h('p', {}, 'Plant the bomb or stop it. One against one, up to five against five.'),
     name.row,
-    h('div', { cls: 'row' }, start('Create battle', 'primary grow', () => null)),
-    h('div', { cls: 'alone' }, botControl(level, (l) => (level = l)),
-      h('div', { cls: 'row' }, start('Play against the bot', 'grow', () => level))),
+    h('div', { cls: 'row tight' }, h('button', { cls: 'grow', id: 'character', onclick: () => (name.read(), ways.character()) }, 'Your character')),
+    sizeControl(setup.size, (size) => {
+      setup.size = size;
+      saveSetup(setup);
+    }),
+    // In a duel nobody wants a bot to start before the friend is there. The owner can still call one in.
+    h('div', { cls: 'row' }, start('Battle with friends', 'primary grow', () => setup.size > 1), start('Play against bots', 'grow', () => true)),
     error,
     h('div', { cls: 'row alone' }, h('button', { cls: 'grow', onclick: ways.practice }, 'Practice'),
       h('button', { cls: 'grow', onclick: ways.guide }, 'How to play')),
-    h('p', { cls: 'keys links' }, h('button', { cls: 'link', onclick: ways.settings }, 'Settings'),
-      h('button', { cls: 'link', onclick: () => credits(() => home(create, ways)) }, 'Credits')));
+    h('p', { cls: 'keys links' }, h('button', { cls: 'link', onclick: ways.settings }, 'Settings')));
 }
 
+/** The soldier stands beside this page and changes at once. */
+export const character = (change: () => void, back: () => void): void => void show('aside', '',
+  h('h2', {}, 'Your character'), h('p', {}, 'Looks only: everybody is hit in the same places. The colour of the clothes shows the team.'),
+  ...lookControls(change), h('p', { cls: 'keys' }, 'Drag the soldier to turn them round.'),
+  h('div', { cls: 'row' }, h('button', { cls: 'primary grow', onclick: back }, 'Done')));
+
 function showGuide(keys: Keys, onEnd: (() => void) | null, ...foot: HTMLElement[]): void {
-  show('solid', h('h2', {}, 'How to play'), ...guideParts(keys, onEnd), h('div', { cls: 'row foot' }, ...foot));
-  screen.firstElementChild!.classList.add('guide');
+  show('solid', 'guide', h('h2', {}, 'How to play'), ...guideParts(keys, onEnd), h('div', { cls: 'row foot' }, ...foot));
 }
 
 /** On the start page. */
 export const guide = (keys: Keys, back: () => void, practice: () => void): void =>
   showGuide(keys, null, h('button', { onclick: practice }, 'Try it in practice'), h('button', { cls: 'primary', onclick: back }, 'Back'));
 
-/** The same before a duel. done is called when the video has ended or the player skips it. */
-export const briefing = (keys: Keys, done: () => void): void =>
-  showGuide(keys, done, h('p', { id: 'briefing' }), h('button', { cls: 'primary', onclick: done }, 'Skip'));
-
-/** Says what the opponent is doing meanwhile. */
-export function briefingNews(game: Game): void {
-  const line = document.getElementById('briefing');
-  const them = game.room?.players[1 - game.seat];
-  if (line) line.textContent = `${!them ? 'Your opponent left.' : them.ready ? `${them.name} is ready.` : ''} After this you are ready as well.`.trim();
-}
-
-const credits = (back: () => void): void =>
-  show('solid', h('h2', {}, 'Credits'), creditsList(), h('div', { cls: 'row' }, h('button', { cls: 'primary', onclick: back }, 'Back')));
+/** The same before the first battle. done is called when the video has ended or the player skips it. */
+export const briefing = (keys: Keys, text: string, done: () => void): void =>
+  showGuide(keys, done, h('p', { id: 'briefing' }, text), h('button', { cls: 'primary', onclick: done }, 'Skip'));
 
 export const settings = (controls: HTMLElement[], back: () => void): void =>
-  show('solid', h('h2', {}, 'Settings'), h('div', { cls: 'settings' }, ...controls), h('div', { cls: 'row' }, h('button', { cls: 'primary', onclick: back }, 'Back')));
+  void show('solid', '', h('h2', {}, 'Settings'), h('div', { cls: 'settings' }, ...controls),
+    h('p', { cls: 'keys links' }, h('a', { href: '/licences.txt', target: '_blank', rel: 'noopener' }, 'Licences')),
+    h('div', { cls: 'row' }, h('button', { cls: 'primary', onclick: back }, 'Back')));
 
-export function invite(join: (name: string) => void): void {
+export function invite(join: (name: string) => void, ways: Pick<Ways, 'character'>): void {
   const name = nameField();
-  const go = h('button', { cls: 'primary grow', onclick: () => join(name.read()) }, 'Join duel');
-  show('solid', h('h1', {}, 'Duel'), h('p', {}, 'You have been invited to a 1v1.'), name.row, h('div', { cls: 'row' }, go));
+  const go = h('button', { cls: 'primary grow', onclick: () => join(name.read()) }, 'Join battle');
+  show('solid', '', h('h1', {}, 'Duel'), h('p', {}, 'You have been invited to a battle.'), name.row,
+    h('div', { cls: 'row' }, go, h('button', { onclick: () => (name.read(), ways.character()) }, 'Your character')));
 }
 
 const NOTICES: Partial<Record<Link | 'offline' | 'files', [string, string]>> = {
   files: ['The map could not be loaded', 'Check your connection and reload the page.'],
-  full: ['Room full', 'Two players are already in this duel. Ask your friend for a new link, or create your own battle.'],
+  full: ['Room full', 'Every place in this battle is taken, also for watching. Ask your friend for a new link, or create your own battle.'],
   expired: ['This battle is over', 'The link is not valid any more. Rooms close after an hour without use.'],
   version: ['The game was updated', 'Reload the page to get the new version.'],
   map: ['The game was updated', 'Reload the page to get the new version.'],
-  replaced: ['Opened in another tab', 'This duel is now running in a different tab. You can close this one.'],
-  left: ['You left the duel', 'Your seat is free again.'],
-  lost: ['Connection lost', 'Your seat was held for 30 seconds, but the server could not be reached.'],
+  replaced: ['Opened in another tab', 'This battle is now running in a different tab. You can close this one.'],
+  left: ['You left the battle', 'Your place is free again.'],
+  lost: ['Connection lost', 'Your place was held for 30 seconds, but the server could not be reached.'],
   offline: ['Cannot reach the server', 'Check your connection and reload the page.'],
 };
 
 export function notice(kind: Link | 'offline' | 'files'): void {
   const [title, text] = NOTICES[kind]!;
   const reload = kind === 'version' || kind === 'map' || kind === 'lost' || kind === 'offline' || kind === 'files';
-  show('solid', h('h2', {}, title), h('p', {}, text), h('div', { cls: 'row' },
+  show('solid', '', h('h2', {}, title), h('p', {}, text), h('div', { cls: 'row' },
     reload && h('button', { cls: 'primary', onclick: () => location.reload() }, 'Reload'),
     h('button', { onclick: () => location.assign('/') }, 'Main menu')));
 }
 
-export const connecting = (text: string): void => show('solid', h('h2', {}, text));
-
-function playerRow(game: Game, i: number): HTMLElement {
-  const p = game.room!.players[i];
-  if (!p) return h('li', {}, h('span', { cls: 'wait' }, 'Empty seat'), h('span', { cls: 'wait' }, 'waiting'));
-  const ended = game.room!.phase === 'ended';
-  const [cls, text] = !p.connected ? ['bad', 'reconnecting']
-    : p.ready ? ['ready', ended ? 'wants a rematch' : 'ready'] : ['wait', ended ? 'deciding' : 'not ready'];
-  return h('li', {}, h('span', {}, p.name + (i === game.seat ? ' (you)' : '')), h('span', { cls: cls! }, text!));
-}
-
-const readyLabel = (rematch: boolean, ready: boolean): string =>
-  rematch ? (ready ? 'Cancel rematch' : 'Rematch') : ready ? 'Not ready' : 'Ready';
+export const connecting = (text: string): void => void show('solid', '', h('h2', {}, text));
 
 let share = 0;
 const percent = (): string => (share <= 0 ? 'Loading the map' : share < 1 ? `Loading the map ${Math.floor(share * 100)}%` : 'Preparing the map');
@@ -142,16 +147,92 @@ export function showLoading(now: number): void {
   share = now;
   for (const e of document.querySelectorAll('.loading')) e.textContent = percent();
 }
-export const loading = (): void => show('solid', h('h2', { cls: 'loading' }, percent()));
+export const loading = (): void => void show('solid', '', h('h2', { cls: 'loading' }, percent()));
 
-export function lobby(game: Game, ready: () => void, leave: () => void, settings: () => void, mapReady: boolean): void {
+// ---- Both teams and the spectators
+
+/** What stands beside a name. */
+function stateOf(game: Game, p: PlayerInfo): [cls: string, text: string] {
+  if (p.bot) return ['wait', `Bot, ${BOT_TEXT[p.bot][0].toLowerCase()}`];
+  if (!p.connected) return ['bad', 'reconnecting'];
+  if (p.loading) return ['wait', 'loading the map'];
+  return game.room!.phase === 'lobby' || game.room!.phase === 'ended' ? ['ready', 'ready'] : ['wait', ''];
+}
+
+/** One place: who has it, and a button to take it, to ask for it or to give ours for it. */
+function seatRow(game: Game, seat: number, empty: string): HTMLElement {
   const room = game.room!;
-  const me = room.players[game.seat]!;
-  const alone = room.players.some((p) => p === null);
-  const { bot } = game;
-  const link = location.origin + location.pathname;
+  const p = room.seats[seat];
+  const { me } = game;
+  const mine = seat === game.seat;
+  const between = room.phase === 'lobby' || room.phase === 'ended';
+  const watching = seat >= TEAM.players;
+  const ask = (text: string, cls = 'small'): HTMLElement => h('button', { cls, type: 'button', id: `sit-${seat}`, onclick: () => game.sit(seat) }, text);
+  let button: HTMLElement | null = null;
+  if (mine) button = me?.wants != null ? h('button', { cls: 'small', id: 'stay', onclick: () => game.sit(seat) }, 'Cancel request') : null;
+  else if (me?.wants === seat) button = h('span', { cls: 'wait' }, between ? 'asked' : 'from the next round');
+  else if (!p) button = between || watching ? ask(watching ? 'Watch' : 'Join') : null;
+  else if (p.bot) button = between || room.setup.size > 1 || game.team === null ? ask('Take over') : null;
+  else if (between) button = p.wants === game.seat ? ask('Swap', 'small primary') : ask('Ask to swap');
+  const [cls, text] = p ? stateOf(game, p) : ['wait', ''];
+  return h('li', { cls: mine ? 'mine' : '' },
+    h('span', { cls: p ? 'who' : 'who wait' }, p ? p.name + (mine ? ' (you)' : '') : empty, room.owner === seat && h('small', {}, 'host')),
+    p && p.wants === game.seat ? h('span', { cls: 'asks' }, 'wants your place') : h('span', { cls }, text), button);
+}
 
-  const copy = h('button', {}, 'Copy link');
+function seatLists(game: Game): HTMLElement {
+  const { setup } = game.room!;
+  const list = (title: string, cls: string, seats: number[], empty: string): HTMLElement =>
+    h('div', { cls: `side ${cls}` }, h('h3', {}, title), h('ul', { cls: 'players' }, ...seats.map((s) => seatRow(game, s, empty))));
+  const team = (t: Team): HTMLElement => list(TEAM.names[t], `team${t}`, Array.from({ length: setup.size }, (_, i) => t * TEAM.size + i), setup.bots ? 'A bot takes this place' : 'Empty');
+  return h('div', { cls: 'sides' }, team(0), team(1),
+    list('Spectators', 'watchers', Array.from({ length: TEAM.spectators }, (_, i) => TEAM.players + i), 'Empty'));
+}
+
+/** Kills, deaths and assists of everybody who plays. */
+export function scoreTable(game: Game): HTMLElement {
+  const { seats, score } = game.room!;
+  const rows = (t: Team): HTMLElement[] => seats.map((p, s) => ({ p, s })).filter(({ p, s }) => p && s < TEAM.players && Math.floor(s / TEAM.size) === t)
+    .sort((a, b) => b.p!.kills - a.p!.kills || a.p!.deaths - b.p!.deaths || placeOf(a.s) - placeOf(b.s))
+    .map(({ p, s }) => h('tr', { cls: `${s === game.seat ? 'mine' : ''}${game.playing && !game.isAlive(s) ? ' down' : ''}` },
+      h('td', {}, p!.name + (p!.bot ? ' (bot)' : '')), ...[p!.kills, p!.deaths, p!.assists].map((n) => h('td', {}, String(n)))));
+  const one = (t: Team): HTMLElement => h('table', { cls: `team${t}` },
+    h('thead', {}, h('tr', {}, h('th', {}, `${TEAM.names[t]}  ${score[t]}`), ...['Kills', 'Deaths', 'Assists'].map((n) => h('th', {}, n)))),
+    h('tbody', {}, ...rows(t)));
+  return h('div', { cls: 'tables' }, one(0), one(1));
+}
+
+const mapName = (map: Setup['map']): string => (map === 'random' ? 'Random map' : MAPS[map].name);
+
+/** How the last match ended. */
+function ending(game: Game): { title: string; text: string } {
+  const { end, score } = game.room!;
+  const { winner, reason } = end!;
+  const { team } = game;
+  const [ours, theirs] = team === 1 ? [score[1], score[0]] : score;
+  const title = winner === null ? 'The match has ended' : team === null ? `${TEAM.names[winner]} wins` : winner === team ? 'You win' : 'You lose';
+  const text = reason === 'score' ? 'Play again, or change the teams and the map first.'
+    : reason === 'idle' ? `Nobody touched anything for ${MATCH.idleRounds} rounds.`
+      : reason === 'left' ? 'The other side has left.' : 'The other side did not come back in time.';
+  return { title: `${title}  ${ours} : ${theirs}`, text };
+}
+
+export interface LobbyWays {
+  start: () => void;
+  leave: () => void;
+  settings: () => void;
+  character: () => void;
+  guide: () => void;
+  mapReady: boolean;
+}
+
+export function lobby(game: Game, ways: LobbyWays): void {
+  const room = game.room!;
+  const { setup } = room;
+  const ended = room.phase === 'ended' && room.end !== null;
+  const link = location.origin + location.pathname;
+  const field = h('input', { id: 'link', type: 'text', readOnly: true, value: link });
+  const copy = h('button', { id: 'copy' }, 'Copy link');
   copy.onclick = async () => {
     try {
       await navigator.clipboard.writeText(link);
@@ -160,33 +241,39 @@ export function lobby(game: Game, ready: () => void, leave: () => void, settings
       field.select();
     }
   };
-  const field = h('input', { id: 'link', type: 'text', readOnly: true, value: link });
+  const players = room.seats.slice(0, TEAM.players);
+  const both = [0, 1].every((t) => players.some((p, s) => p && p.connected && !p.bot && Math.floor(s / TEAM.size) === t));
+  const anybody = players.some((p) => p && !p.bot && p.connected);
+  const ready = anybody && (setup.bots || both);
+  const slow = room.seats.filter((p) => p && p.loading && p.connected && p !== game.me).map((p) => p!.name);
+  const { title, text } = ended ? ending(game) : { title: both || setup.bots ? sizeText(setup.size) : 'Waiting for your friends', text: 'Send this link to your friends. Everybody can choose a place in either team.' };
+  const hint = !anybody ? 'Nobody plays yet: take a place in a team.' : !ready ? 'The other team is still empty. Wait for a friend, or let bots fill the empty places.'
+    : slow.length > 0 ? `${slow.join(' and ')} ${slow.length > 1 ? 'are' : 'is'} still loading the map.` : '';
+  const owner = room.owner === null ? null : room.seats[room.owner];
 
-  let title = alone ? 'Waiting for your opponent' : bot ? `You against ${room.players[1 - game.seat]!.name}` : 'Ready up';
-  let text = alone ? 'Send this link to one friend.' : `First to ${MATCH.roundsToWin} rounds. The duel starts when both players are ready. Before your first one you see a short guide.`;
-  if (bot) text = `First to ${MATCH.roundsToWin} rounds. You can change the level between matches.`;
-  if (room.phase === 'ended' && room.end) {
-    const { winner, reason } = room.end;
-    const [ours, theirs] = game.seat === 0 ? room.score : [room.score[1], room.score[0]];
-    title = `${winner === null ? 'Duel ended' : winner === game.seat ? 'You win' : 'You lose'} ${ours} : ${theirs}`;
-    text = reason === 'score' ? (bot ? 'Play again, or choose another level first.' : 'The rematch starts when both players want it.')
-      : reason === 'idle' ? 'Nobody touched anything for four rounds.'
-        : reason === 'left' ? 'Your opponent left.' : 'Your opponent did not come back in time.';
-    if (alone) text = `${reason === 'score' ? 'Your opponent left.' : text} Send the link again for another duel.`;
-  }
-  // The server's answer draws this screen again. Somebody choosing with the arrow keys must not lose their place.
-  const choosing = document.activeElement instanceof HTMLInputElement && document.activeElement.name === 'bot';
-  show('solid', h('h2', {}, title), h('p', {}, text),
-    alone && h('label', { htmlFor: 'link' }, 'Invite link'), alone && field,
-    !bot && h('ul', { cls: 'players' }, playerRow(game, 0), playerRow(game, 1)),
-    bot && botControl(bot, (l) => game.setBot(l)),
-    h('div', { cls: 'row' },
-      h('button', { cls: mapReady ? 'primary grow' : 'primary grow loading', id: 'ready', disabled: !mapReady, onclick: ready },
-        !mapReady ? percent() : bot ? (room.phase === 'ended' ? 'Play again' : 'Start') : readyLabel(room.phase === 'ended' && !alone, me.ready)),
-      alone && copy,
-      h('button', { onclick: leave }, 'Leave')),
-    h('p', { cls: 'keys links' }, h('button', { cls: 'link', onclick: settings }, 'Settings')));
-  if (choosing) screen.querySelector<HTMLInputElement>('input[name=bot]:checked')?.focus();
+  keepFocus(() => {
+    show('solid', 'lobby', h('h2', {}, title), h('p', {}, text),
+      h('label', { htmlFor: 'link' }, 'Invite link'), h('div', { cls: 'pair' }, field, copy),
+      ended && scoreTable(game),
+      seatLists(game),
+      game.isOwner
+        ? h('div', { cls: 'setup' }, ...setupControls(setup, (s) => {
+          saveSetup(s);
+          game.setup(s);
+        }))
+        : h('p', { cls: 'keys' }, `${sizeText(setup.size)} · ${mapName(setup.map)} · ${setup.bots ? `Bots fill empty places (${BOT_TEXT[setup.level][0]})` : 'No bots'}. ${owner?.name ?? 'The host'} can change this.`),
+      h('div', { cls: 'foot' },
+        hint !== '' && h('p', { cls: 'hint' }, hint),
+        h('div', { cls: 'row' },
+          game.isOwner || !ways.mapReady
+            ? h('button', { cls: ways.mapReady ? 'primary grow' : 'primary grow loading', id: 'start', disabled: !ways.mapReady || !ready, onclick: ways.start },
+              ways.mapReady ? (ended ? 'Play again' : 'Start') : percent())
+            : h('p', { cls: 'grow' }, `${owner?.name ?? 'The host'} starts the battle.`),
+          h('button', { onclick: ways.character }, 'Your character'),
+          h('button', { onclick: ways.settings }, 'Settings'),
+          h('button', { onclick: ways.guide }, 'How to play'),
+          h('button', { onclick: ways.leave }, 'Leave'))));
+  });
 }
 
 const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -204,6 +291,7 @@ export interface PracticeView {
   settings: HTMLElement[];
   hints: (string | null)[];
   keys: Keys;
+  touch: boolean;
 }
 
 /** Before, between and during rounds: what to shoot at, the result, and every setting. */
@@ -215,8 +303,8 @@ export function practice({ phase, score, left }: Practice, v: PracticeView): voi
   const title = paused ? 'Practice paused' : phase === 'over' ? `${points} points` : 'Practice';
   const about = paused ? `${result}${left === null ? '' : ' The clock has stopped.'}`
     : phase === 'over' ? `${result} ${v.isBest ? 'This is your best score with these bots.' : `Your best with these bots is ${v.best}.`}`
-      : 'Bots that never shoot back. Change the sensitivity and the keys here until they feel right: every duel uses them too.';
-  show('dim', h('h2', {}, title), h('p', {}, about),
+      : 'Bots that never shoot back. Change the sensitivity and the keys here until they feel right: every battle uses them too.';
+  show('dim', '', h('h2', {}, title), h('p', {}, about),
     ...(paused ? [] : practiceControls(v.choice)),
     paused
       ? h('div', { cls: 'row' }, button('Continue', v.resume, 'primary grow'), button('New round', v.again), button('Leave practice', v.leave))
@@ -224,35 +312,54 @@ export function practice({ phase, score, left }: Practice, v: PracticeView): voi
         !v.mapReady ? percent() : phase === 'over' ? 'Practise again' : 'Start'), button('Main menu', v.leave)),
     h('div', { cls: 'settings' }, ...v.settings),
     ...v.hints.map((t) => t !== null && h('p', { cls: 'keys bad' }, t)),
-    keysLine(v.keys),
-    h('p', { cls: 'keys' }, 'Esc stops the clock and opens this page again.'));
+    !v.touch && keysLine(v.keys),
+    h('p', { cls: 'keys' }, v.touch ? 'The pause button stops the clock and opens this page again.' : 'Esc stops the clock and opens this page again.'));
   screen.onclick = (e) => {
     if (e.target === screen && paused) v.resume();
   };
 }
 
-export function clickToPlay(play: () => void, leave: () => void, settings: HTMLElement[], hints: (string | null)[], keys: Keys): void {
-  show('dim', h('h2', {}, 'Click to play'),
-    h('p', {}, 'The mouse is captured until you press Esc.'),
-    h('div', { cls: 'row' }, h('button', { cls: 'primary grow', id: 'play', onclick: play }, 'Play'),
-      h('button', { onclick: leave }, 'Leave duel')),
-    h('div', { cls: 'settings' }, ...settings),
-    ...hints.map((t) => t !== null && h('p', { cls: 'keys bad' }, t)),
-    keysLine(keys),
-    h('p', { cls: 'keys' }, 'F3 network details and bullet cone · F4 graphics level'));
+export interface PauseView {
+  play: () => void;
+  leave: () => void;
+  settings: HTMLElement[];
+  hints: (string | null)[];
+  keys: Keys;
+  touch: boolean;
+}
+
+/** During a match while the mouse is free. */
+export function clickToPlay(game: Game, v: PauseView): void {
+  const places = game.room!.setup.size > 1 || game.team === null;
+  keepFocus(() => show('dim', '', h('h2', {}, v.touch ? 'Tap to play' : 'Click to play'),
+    h('p', {}, v.touch ? 'Hold the phone sideways. The match goes on while this page is open.' : 'The mouse is captured until you press Esc. The match goes on while this page is open.'),
+    h('div', { cls: 'row' }, h('button', { cls: 'primary grow', id: 'play', onclick: v.play }, game.team === null ? 'Watch' : 'Play'),
+      h('button', { onclick: v.leave }, 'Leave battle')),
+    places && h('details', { cls: 'keyset', open: game.team === null }, h('summary', {}, 'Change place'), seatLists(game)),
+    h('div', { cls: 'settings' }, ...v.settings),
+    ...v.hints.map((t) => t !== null && h('p', { cls: 'keys bad' }, t)),
+    !v.touch && keysLine(v.keys),
+    !v.touch && h('p', { cls: 'keys' }, 'Hold Tab for the table of players · F3 network details and bullet cone · F4 graphics level')));
   // A click beside the panel, on the game itself, plays as well.
   screen.onclick = (e) => {
-    if (e.target === screen) play();
+    if (e.target === screen) v.play();
   };
 }
 
 export function paused(name: string, secondsLeft: () => number, leave: () => void): () => void {
   const left = h('p', {});
   const tick = (): void => {
-    left.textContent = `The duel is paused. ${name} has ${secondsLeft()} s to come back.`;
+    left.textContent = `The match is paused. ${name} has ${secondsLeft()} s to come back.`;
   };
   tick();
-  show('dim', h('h2', {}, `${name} disconnected`), left, h('div', { cls: 'row' }, h('button', { onclick: leave }, 'Leave duel')));
+  show('dim', '', h('h2', {}, `${name} disconnected`), left, h('div', { cls: 'row' }, h('button', { onclick: leave }, 'Leave battle')));
   const timer = setInterval(tick, 250);
   return () => clearInterval(timer);
+}
+
+/** Held down during play: everybody's kills and deaths. */
+export function table(game: Game | null): void {
+  const box = byId<HTMLElement>('table');
+  box.hidden = !game?.room?.round;
+  if (!box.hidden) box.replaceChildren(scoreTable(game!));
 }

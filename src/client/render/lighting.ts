@@ -2,8 +2,29 @@ import * as THREE from 'three';
 import { LightProbeGridWebGL } from 'three/addons/lighting/LightProbeGridWebGL.js';
 import { trace } from '../../shared/collision.ts';
 import { LIGHT } from '../../shared/config.ts';
-import { MAP } from '../../shared/map.ts';
-import lamps from './lamps.json' with { type: 'json' };
+import { HOME, type GameMap, type MapId, type Vec3 } from '../../shared/map.ts';
+import depot from './lamps/depot.json' with { type: 'json' };
+import harbour from './lamps/harbour.json' with { type: 'json' };
+import oldtown from './lamps/oldtown.json' with { type: 'json' };
+
+/** One lamp as it lit the bake. */
+export interface Lamp {
+  at: number[];
+  size: number[];
+  watts: number;
+  colour: number[];
+  /** Only the sun has this: the direction it stands in. Its light is the same everywhere, and watts is what arrives on a square metre. */
+  sun?: number[];
+  /** How bright the brightest place in the picture of the sky is. */
+  sky?: number;
+}
+export const LAMPS: Readonly<Record<MapId, readonly Lamp[]>> = { depot, harbour, oldtown };
+/** The sun of a map, if it is outdoors. */
+export const sunOf = (map: GameMap): Lamp | null => LAMPS[map.id].find((l) => l.sun) ?? null;
+
+/** The map whose lamps shine at the moment. */
+let here: GameMap = HOME;
+export const lightFrom = (map: GameMap): void => void (here = map);
 
 /**
  * three.js adds environment and probe light on top of a lightmap, which would light baked walls twice,
@@ -36,7 +57,17 @@ export function patchShaders(): void {
 	#endif
 #endif
 #if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct ) && ! defined( USE_LIGHTMAP )`);
-  swap('lights_fragment_maps', 'irradiance += lightMapIrradiance;', 'irradiance += lightMapIrradiance * playerShadow;');
+  // Outdoors a player only takes the sun away, and never makes the shade of a house darker than it is.
+  swap('lights_fragment_maps', 'irradiance += lightMapIrradiance;', `
+#if defined( SUN_SHADE ) && NUM_DIR_LIGHTS > 0
+	vec3 sunLight = directionalLights[ 0 ].color;
+	float sunPart = saturate( dot( geometryNormal, directionalLights[ 0 ].direction ) ) * ( 1.0 - playerShadow );
+	vec3 inShade = max( lightMapIrradiance - sunLight * sunPart, min( lightMapIrradiance, sunLight * SUN_SHADE ) );
+	playerShadow = dot( inShade, vec3( 1.0 ) ) / max( dot( lightMapIrradiance, vec3( 1.0 ) ), 0.001 );
+	irradiance += inShade;
+#else
+	irradiance += lightMapIrradiance * playerShadow;
+#endif`);
   // The reflections were captured in one place. Here they are made as bright as the light that really arrives:
   // baked light divided by the light the captured picture gives to a surface that faces the same way.
   swap('lights_fragment_maps', 'radiance += iblRadiance;', `
@@ -71,13 +102,23 @@ export function lampLight(x: number, y: number, z: number, out: KeyLight): KeyLi
   out.dir.set(0, 0, 0);
   out.colour.setRGB(0, 0, 0);
   let total = 0;
-  for (const l of lamps) {
+  for (const l of LAMPS[here.id]) {
+    if (l.sun) {
+      const [dx, dy, dz] = l.sun as [number, number, number];
+      if (trace(here.solids, [x, y, z], [dx, dy, dz], LIGHT.sunReachM)) continue;
+      total += l.watts;
+      out.dir.addScaledVector(to.set(dx, dy, dz), l.watts);
+      out.colour.r += l.watts * l.colour[0]!;
+      out.colour.g += l.watts * l.colour[1]!;
+      out.colour.b += l.watts * l.colour[2]!;
+      continue;
+    }
     const [lx, ly, lz] = l.at as [number, number, number];
     to.set(lx - x, ly - y, lz - z);
     const r2 = to.lengthSq();
     if (r2 > LIGHT.lampRangeM ** 2 || to.y <= 0.05) continue;
     const r = Math.sqrt(r2);
-    if (trace(MAP.solids, [x, y, z], [to.x / r, to.y / r, to.z / r], r)) continue;
+    if (trace(here.solids, [x, y, z], [to.x / r, to.y / r, to.z / r], r)) continue;
     // Large lamps do not get infinitely bright up close.
     const area = l.size[0]! * l.size[1]!;
     const e = (l.watts * (to.y / r)) / (Math.PI * r2 + area);
@@ -105,15 +146,32 @@ export function easeKeyLight(light: KeyLight, target: KeyLight, seconds: number)
   light.colour.lerp(target.colour, k);
 }
 
+/** Samples about LIGHT.probeM apart, all over the map. On a large map they are further apart, because each one takes time. */
+function gridOver({ bounds: [west, north, east, south], height: top }: GameMap): LightProbeGridWebGL {
+  const height = Math.min(top, LIGHT.probeTopM);
+  const apart = Math.max(LIGHT.probeM, Math.sqrt(((east - west) * (south - north) * LIGHT.probeLayers) / LIGHT.probesMost));
+  const count = (metres: number): number => Math.max(2, Math.round(metres / apart));
+  const grid = new LightProbeGridWebGL(east - west, height, south - north, count(east - west), LIGHT.probeLayers, count(south - north));
+  grid.position.set((west + east) / 2, height / 2, (north + south) / 2);
+  // Phones cannot smooth between dots of the most exact kind of picture. The next one is good enough and smaller.
+  const own = grid as unknown as { _ensureTextures(): void; _renderTarget: THREE.WebGLRenderTarget | null };
+  const make = own._ensureTextures;
+  own._ensureTextures = function ensure(): void {
+    const had = this._renderTarget;
+    make.call(this);
+    if (this._renderTarget && this._renderTarget !== had) this._renderTarget.texture.type = THREE.HalfFloatType;
+  };
+  return grid;
+}
+
 /** Light that bounced off walls and floor, sampled all over the map. Lamps are hidden while it is captured: the key light stands for them. */
-export async function captureProbes(gl: THREE.WebGLRenderer, scene: THREE.Scene, lampMeshes: readonly THREE.Object3D[]): Promise<LightProbeGridWebGL> {
-  const [nx, ny, nz] = LIGHT.probes;
-  const grid = new LightProbeGridWebGL(36, 4.2, 24, nx, ny, nz);
-  grid.position.set(0, 2.1, 0);
+export async function captureProbes(gl: THREE.WebGLRenderer, scene: THREE.Scene, map: GameMap, lampMeshes: readonly THREE.Object3D[]): Promise<LightProbeGridWebGL> {
+  const grid = gridOver(map);
   scene.add(grid);
   grid.updateMatrixWorld(true);
   // In portions, so that a click or a message never waits for all of them.
-  const [all, portion] = [nx * ny * nz, nx * 3];
+  const { x: nx, y: ny, z: nz } = grid.resolution;
+  const [all, portion] = [nx * ny * nz, 54];
   for (let start = 0; start < all; start += portion) {
     for (const m of lampMeshes) m.visible = false;
     grid.bake(gl, scene, { cubemapSize: 8, near: 0.03, far: 40, start, count: Math.min(portion, all - start) });
@@ -124,19 +182,16 @@ export async function captureProbes(gl: THREE.WebGLRenderer, scene: THREE.Scene,
 }
 
 /** A second scene can use the same samples. */
-export function shareProbes(grid: LightProbeGridWebGL): LightProbeGridWebGL {
-  const [nx, ny, nz] = LIGHT.probes;
-  const copy = new LightProbeGridWebGL(36, 4.2, 24, nx, ny, nz);
-  copy.position.copy(grid.position);
+export function shareProbes(grid: LightProbeGridWebGL, map: GameMap): LightProbeGridWebGL {
+  const copy = gridOver(map);
   copy.texture = grid.texture;
   copy.boundingBox.copy(grid.boundingBox);
   return copy;
 }
 
-/** What polished surfaces reflect: the finished map, seen from its middle lane. */
-export function captureReflections(gl: THREE.WebGLRenderer, scene: THREE.Scene): THREE.Texture {
+/** What polished surfaces reflect: the finished map, seen from one place. */
+export function captureReflections(gl: THREE.WebGLRenderer, scene: THREE.Scene, [x, y, z]: Vec3): THREE.Texture {
   const pmrem = new THREE.PMREMGenerator(gl);
-  const [x, y, z] = LIGHT.reflectionPoint;
   const target = pmrem.fromScene(scene, 0, 0.05, 60, { position: new THREE.Vector3(x, y, z), size: 256 });
   pmrem.dispose();
   return target.texture;

@@ -75,8 +75,13 @@ export class Mouse {
     }
     this.recent = Math.max(size, this.recent * 0.7);
     this.lastAt = at;
-    const k = (this.sensitivity * VIEW.degreesPerCount * Math.PI) / 180 / this.zoom;
-    this.yaw -= dx * k;
-    this.pitch = clamp(this.pitch - dy * k, -VIEW.maxPitch, VIEW.maxPitch);
+    const k = (this.sensitivity * VIEW.degreesPerCount * Math.PI) / 180;
+    this.turn(dx * k, dy * k);
+  }
+
+  /** Turns the view to the right and down, in radians. While aiming it turns less. */
+  turn(right: number, down: number): void {
+    this.yaw -= right / this.zoom;
+    this.pitch = clamp(this.pitch - down / this.zoom, -VIEW.maxPitch, VIEW.maxPitch);
   }
 }

@@ -6,7 +6,7 @@ import { reloadPose } from '../../src/client/render/reload.ts';
 import { canHear } from '../../src/server/audibility.ts';
 import { Simulation } from '../../src/server/simulation.ts';
 import { DT, RELOAD_SOUNDS, SOUND, WEAPONS, type Slot } from '../../src/shared/config.ts';
-import { MAP, type Vec3 } from '../../src/shared/map.ts';
+import { HOME, type Vec3 } from '../../src/shared/map.ts';
 import { packYaw } from '../../src/shared/math.ts';
 import { BTN } from '../../src/shared/movement.ts';
 import { freshPlayer, stepPlayer, type PlayerState } from '../../src/shared/player.ts';
@@ -19,12 +19,12 @@ function listen(p: PlayerState, buttons: (tick: number) => number, seconds: numb
   maker.after(p);
   const out: { noise: Noise; at: number }[] = [];
   for (let t = 0; t < seconds * 60; t++) {
-    stepPlayer(MAP, p, buttons(t), EAST, 0, 1, 0);
+    stepPlayer(HOME, p, buttons(t), EAST, 0, 1, 0);
     for (const noise of maker.after(p)) out.push({ noise, at: t * DT });
   }
   return out;
 }
-const start = (slot: Slot = 0): PlayerState => ({ ...freshPlayer(MAP.spawns[0]), x: 4.6, z: 0, slot });
+const start = (slot: Slot = 0): PlayerState => ({ ...freshPlayer(HOME.spawns[0]), x: 4.6, z: 0, slot });
 /** Back and forth, so nobody runs into a wall. */
 const pace = (extra: number) => (t: number): number => (Math.floor(t / 90) % 2 ? BTN.back : BTN.forward) | extra;
 
@@ -53,7 +53,7 @@ describe('footsteps', () => {
     maker.after(p);
     let [loud, steps, x, z] = [0, 0, p.x, p.z];
     for (let t = 0; t < 1200; t++) {
-      stepPlayer(MAP, p, pace(Math.floor(t / 15) % 2 ? BTN.walk : 0)(t), EAST, 0, 1, 0);
+      stepPlayer(HOME, p, pace(Math.floor(t / 15) % 2 ? BTN.walk : 0)(t), EAST, 0, 1, 0);
       if (Math.hypot(p.vx, p.vz) > WEAPONS[0].runSpeed * SOUND.loudShare) loud += Math.hypot(p.x - x, p.z - z);
       [x, z] = [p.x, p.z];
       steps += maker.after(p).filter((n) => n === 'step').length;
@@ -77,9 +77,9 @@ describe('footsteps', () => {
   });
 
   it('knows what is under the feet', () => {
-    expect(groundAt(MAP.solids, 0, 0, 5)).toBe('stone');
-    expect(groundAt(MAP.solids, -5.6, 1.45, -1.3)).toBe('wood');
-    expect(groundAt(MAP.solids, -17.3, 0.91, -11.7)).toBe('metal');
+    expect(groundAt(HOME.solids, 0, 0, 5)).toBe('stone');
+    expect(groundAt(HOME.solids, -5.6, 1.45, -1.3)).toBe('wood');
+    expect(groundAt(HOME.solids, -17.3, 0.91, -11.7)).toBe('metal');
   });
 });
 
@@ -98,39 +98,39 @@ describe('who is told', () => {
 
   it('walls shorten the range, and hands behind a wall are not reported from afar', () => {
     const [a, b]: [Vec3, Vec3] = [[-16.5, 1.63, 0], [-11, 1.2, 0]];
-    expect(blockedShare(MAP.solids, a, b)).toBe(1);
-    expect(canHear(MAP.solids, a, 'step', b)).toBe(true);
+    expect(blockedShare(HOME.solids, a, b)).toBe(1);
+    expect(canHear(HOME.solids, a, 'step', b)).toBe(true);
     const far: Vec3 = [4, 1.2, 0];
-    expect(blockedShare(MAP.solids, a, far)).toBe(1);
+    expect(blockedShare(HOME.solids, a, far)).toBe(1);
     expect(Math.hypot(20.5, 0.43)).toBeLessThan(SOUND.range.step);
-    expect(canHear(MAP.solids, a, 'step', far)).toBe(false);
-    expect(canHear(MAP.solids, a, 'reload', far)).toBe(false);
+    expect(canHear(HOME.solids, a, 'step', far)).toBe(false);
+    expect(canHear(HOME.solids, a, 'reload', far)).toBe(false);
     // In plain sight the hands can be seen, however faint the click.
     expect(canHear([], a, 'reload', [16, 1.2, 0])).toBe(true);
   });
 
   it('a wall edge opens the sound step by step', () => {
-    const shares = [-1, -0.5, -0.2, 0.2, 0.5, 1].map((dz) => blockedShare(MAP.solids, [-6, 1.63, 1 + dz], [6, 1.2, 1 + dz]));
+    const shares = [-1, -0.5, -0.2, 0.2, 0.5, 1].map((dz) => blockedShare(HOME.solids, [-6, 1.63, 1 + dz], [6, 1.2, 1 + dz]));
     expect(Math.max(...shares)).toBeGreaterThan(Math.min(...shares));
     for (const s of shares) expect([0, 1 / 3, 2 / 3, 1]).toContain(s);
   });
 
   it('only the other player hears about a noise, once, and shots stay with both', () => {
-    const sim = new Simulation(5);
+    const sim = new Simulation({ seed: 5, map: HOME, size: 1 });
     sim.match.phase = 'live';
     sim.match.phaseEndTick = 1e9;
-    Object.assign(sim.players[0].state, { x: 7.5, z: 0 });
-    Object.assign(sim.players[1].state, { x: 11.7, z: 0 });
+    Object.assign(sim.players[0]!.state, { x: 7.5, z: 0 });
+    Object.assign(sim.players[5]!.state, { x: 11.7, z: 0 });
     for (let t = 1; t <= 90; t++) {
-      sim.players[0].queue.push([{ seq: t, buttons: t < 45 ? BTN.right : BTN.left, yaw: EAST, pitch: 0, viewTime: 0 }]);
+      sim.players[0]!.queue.push([{ seq: t, buttons: t < 45 ? BTN.right : BTN.left, yaw: EAST, pitch: 0, viewTime: 0 }]);
       sim.step();
     }
-    const kinds = (seat: 0 | 1): string[] => sim.snapshotFor(seat, 0).events.map((e) => (e.t === 'noise' ? e.noise : e.t));
+    const kinds = (seat: 0 | 5): string[] => sim.snapshotFor(seat, 0).events.map((e) => (e.t === 'noise' ? e.noise : e.t));
     expect(kinds(0)).toEqual([]);
-    const heard = kinds(1);
+    const heard = kinds(5);
     expect(heard.length).toBeGreaterThanOrEqual(2);
     expect(new Set(heard)).toEqual(new Set(['step']));
-    expect(kinds(1)).toEqual([]);
+    expect(kinds(5)).toEqual([]);
   });
 });
 
@@ -221,7 +221,7 @@ describe('sound files', () => {
     }
     for (const [, name] of RELOAD_SOUNDS.flat()) expect(list[name], name).toBeDefined();
     for (const name of ['rifle-deploy', 'pistol-deploy', 'jump', 'shell', 'hit-body', 'hit-armour', 'hit-head', 'kill', 'hurt',
-      'signal-start', 'signal-reveal', 'signal-won', 'signal-lost']) expect(list[name], name).toBeDefined();
+      'signal-start', 'signal-planted', 'signal-defused', 'signal-won', 'signal-lost', 'bomb-hands', 'bomb-beep', 'bomb-blast', 'bomb-rumble']) expect(list[name], name).toBeDefined();
   });
 
   it('no clip overlaps another one', () => {

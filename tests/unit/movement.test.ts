@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { BODY, DT, MOVE } from '../../src/shared/config.ts';
 import { fits } from '../../src/shared/collision.ts';
-import { MAP, type GameMap, type Solid } from '../../src/shared/map.ts';
+import { HOME, type GameMap, type Solid } from '../../src/shared/map.ts';
 import { packYaw } from '../../src/shared/math.ts';
 import { BTN, bodyHeight, spawnState, stepMovement, type MoveState } from '../../src/shared/movement.ts';
 
 const FLOOR: Solid = { id: 'floor', mat: 'floor', min: [-200, -1, -200], max: [200, 0, 200] };
-const world = (...solids: Solid[]): GameMap => ({ ...MAP, solids: [FLOOR, ...solids] });
+const world = (...solids: Solid[]): GameMap => ({ ...HOME, solids: [FLOOR, ...solids] });
 const at = (x: number, z: number): MoveState => spawnState({ x, y: 0, z, yaw: 0 });
 const EAST = packYaw(-Math.PI / 2);
 const run = (map: GameMap, s: MoveState, buttons: number, ticks: number, yaw = EAST): void => {
@@ -163,7 +163,7 @@ describe('collision', () => {
     let seed = 12345;
     const rand = (): number => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
     for (let p = 0; p < 40; p++) {
-      const s = spawnState(MAP.spawns[p % 2 as 0 | 1]);
+      const s = spawnState(HOME.spawns[p % 2 as 0 | 1]);
       let buttons = 0;
       let yaw = 0;
       for (let i = 0; i < 3600; i++) {
@@ -171,8 +171,8 @@ describe('collision', () => {
           buttons = Math.floor(rand() * 128) | (rand() < 0.7 ? BTN.forward : 0);
           yaw = Math.floor(rand() * 65536);
         }
-        stepMovement(MAP, s, buttons, yaw);
-        if (!fits(MAP.solids, s.x, s.y, s.z, bodyHeight(s.crouch)) || Math.abs(s.x) > 18 || Math.abs(s.z) > 12 || s.y < 0) {
+        stepMovement(HOME, s, buttons, yaw);
+        if (!fits(HOME.solids, s.x, s.y, s.z, bodyHeight(s.crouch)) || Math.abs(s.x) > 18 || Math.abs(s.z) > 12 || s.y < 0) {
           throw new Error(`player ${p} tick ${i} in a bad place: ${JSON.stringify(s)}`);
         }
       }

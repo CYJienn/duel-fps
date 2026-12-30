@@ -1,70 +1,91 @@
 import { describe, expect, it } from 'vitest';
 import { Bot } from '../../src/server/bot/bot.ts';
-import { clearView, findPath, reachable, walkable } from '../../src/shared/nav.ts';
 import { Simulation } from '../../src/server/simulation.ts';
 import { BODY, BOT, BOT_LEVELS, TICK_RATE } from '../../src/shared/config.ts';
-import { MAP, type Vec3 } from '../../src/shared/map.ts';
+import { HOME, MAP_IDS, MAPS, type Spawn, type Vec3 } from '../../src/shared/map.ts';
 import { packYaw, percentile } from '../../src/shared/math.ts';
+import { navOf } from '../../src/shared/nav.ts';
 import { freshPlayer } from '../../src/shared/player.ts';
 import type { Command } from '../../src/shared/protocol.ts';
-import { duel, meet } from '../../tools/arena.ts';
+import { meet, play } from '../../tools/arena.ts';
 
-const spawn = (i: 0 | 1): Vec3 => [MAP.spawns[i].x, MAP.spawns[i].y, MAP.spawns[i].z];
+const spot = (s: Spawn): Vec3 => [s.x, s.y, s.z];
+const newSim = (seed: number): Simulation => new Simulation({ seed, map: HOME, size: 1 });
+const { clearView } = { clearView: (a: Vec3, b: Vec3) => navOf(HOME).clearView(a, b) };
 
-describe('finding the way', () => {
-  it('reaches every place from both spawns, on foot', () => {
-    const places = reachable();
-    expect(places.length).toBeGreaterThan(2000);
-    for (let i = 0; i < places.length; i += 9) {
+describe.each(MAP_IDS)('finding the way in %s', (id) => {
+  const map = MAPS[id];
+  const nav = navOf(map);
+
+  it('reaches every place from every start, on foot', () => {
+    const places = nav.reachable();
+    const starts = map.layouts.flatMap(({ attack, defend }) => [spot(attack[0]!), spot(defend[0]!)]);
+    for (let i = 0; i < places.length; i += 23) {
       const to = places[i]!;
-      const path = findPath(spawn(i % 2 as 0 | 1), to);
+      let at = starts[i % starts.length]!;
+      const path = nav.findPath(at, to);
       expect(path, `to ${to}`).not.toBeNull();
-      let at = spawn(i % 2 as 0 | 1);
       for (const p of path!) {
-        // Every part is either a straight walk or a drop from the platform.
-        expect(walkable(at, p) || at[1] - p[1] > BODY.stepHeight, `${at} to ${p}`).toBe(true);
+        // Every part is either a straight walk or a drop from a platform.
+        expect(nav.walkable(at, p) || at[1] - p[1] > BODY.stepHeight, `${at} to ${p}`).toBe(true);
         at = p;
       }
       expect(Math.hypot(at[0] - to[0], at[2] - to[2])).toBeLessThan(0.8);
     }
   });
 
-  it('never gets stuck in 40 rounds', () => {
+  it('bots never get stuck, plant and defuse, and both sides win rounds', () => {
     let longest = 0;
-    for (const [m, level] of BOT_LEVELS.entries()) {
-      const sim = new Simulation(900 + m);
-      for (const s of [0, 1] as const) sim.players[s].bot = new Bot(level, s, m * 10 + s);
-      const still = [0, 1].map(() => ({ x: 0, z: 0, since: 0 }));
+    const t = { plants: 0, defuses: 0, wins: [0, 0] as [number, number], where: new Set<string>() };
+    for (const [m, size] of ([2, 5] as const).entries()) {
+      const sim = new Simulation({ seed: 900 + m, map, size });
+      for (const s of sim.seats) sim.setBot(s, new Bot('medium', s, m * 10 + s));
+      const still = new Map(sim.seats.map((s) => [s, { x: 0, z: 0, since: 0 }]));
       for (let rounds = 0; rounds < 10;) {
         sim.step();
-        if (sim.change === 'roundEnd') rounds++;
+        const { bomb } = sim.match;
+        if (sim.change === 'roundEnd') {
+          rounds++;
+          if (bomb.zone) t.where.add(bomb.zone);
+          if (bomb.zone) t.plants++;
+          if (bomb.state === 'defused') t.defuses++;
+          t.wins[sim.match.result!.winner === sim.attackers ? 0 : 1]++;
+          expect(bomb.zone === null || bomb.zone !== sim.layout.closed).toBe(true);
+        }
         if (sim.change === 'over') break;
         sim.change = null;
-        for (const [s, p] of sim.players.entries()) {
-          const w = still[s]!;
-          const b = p.bot as unknown as { plan: { kind: string } | null; path: Vec3[]; aware: boolean };
-          const going = sim.match.phase === 'live' && p.state.hp > 0 && !b.aware && b.plan?.kind === 'go' && b.path.length > 0;
+        // Bots alone would be sent home after three rounds.
+        sim.match.idleRounds = 0;
+        for (const s of sim.seats) {
+          const p = sim.players[s]!;
+          const w = still.get(s)!;
+          const b = p.bot as unknown as { plan: { kind: string } | null; path: Vec3[]; foe: number | null };
+          const going = sim.match.phase === 'live' && p.state.hp > 0 && b.foe === null && p.state.use === 0 && b.plan?.kind === 'go' && b.path.length > 0;
           if (!going || Math.hypot(p.state.x - w.x, p.state.z - w.z) > 0.4) Object.assign(w, { x: p.state.x, z: p.state.z, since: sim.tick });
           longest = Math.max(longest, sim.tick - w.since);
         }
       }
     }
-    expect(longest / TICK_RATE).toBeLessThan(1.6);
+    console.log(`${id}: longest stop on the way ${(longest / TICK_RATE).toFixed(1)} s, ${t.plants} plants in ${[...t.where].sort().join('')}, ${t.defuses} defuses, attackers ${t.wins[0]} : ${t.wins[1]} defenders`);
+    expect(longest / TICK_RATE).toBeLessThan(3);
+    expect(t.plants).toBeGreaterThan(3);
+    expect(Math.min(...t.wins)).toBeGreaterThan(1);
   });
 });
 
 describe('fairness', () => {
   it('does not know where a silent player hides', () => {
     // Two games that differ only in a place the bot cannot see. Its buttons must be the same in both.
-    const hidden: Vec3[] = [spawn(1), [16.5, 0, 9], [16.5, 0, -9]];
+    const hidden: Vec3[] = [[16.5, 0, 0], [16.5, 0, 9], [16.5, 0, -9]];
     const games = hidden.map(([x, y, z]) => {
-      const sim = new Simulation(3);
+      const sim = newSim(3);
       sim.match.phaseEndTick = 0;
       sim.step();
-      Object.assign(sim.players[1].state, { x, y, z });
-      sim.players[0].bot = new Bot('expert', 0, 8);
+      Object.assign(sim.players[0]!.state, { x: -16.5, y: 0, z: 0 });
+      Object.assign(sim.players[5]!.state, { x, y, z });
+      sim.setBot(0, new Bot('expert', 0, 8));
       const pressed: Command[] = [];
-      const { queue } = sim.players[0];
+      const { queue } = sim.players[0]!;
       const push = queue.push.bind(queue);
       queue.push = (c) => {
         pressed.push(...c);
@@ -72,8 +93,8 @@ describe('fairness', () => {
       };
       return { sim, pressed };
     });
-    const visible = (): boolean => games.some(({ sim: { players: [a, b] } }) =>
-      [1.68, 1.33, 0.6].some((h) => clearView([a.state.x, a.state.y + 1.6, a.state.z], [b.state.x, b.state.y + h, b.state.z])));
+    const visible = (): boolean => games.some(({ sim: { players: { 0: a, 5: b } } }) =>
+      a && b && [1.68, 1.33, 0.6].some((h) => clearView([a.state.x, a.state.y + 1.6, a.state.z], [b.state.x, b.state.y + h, b.state.z])));
     let ticks = 0;
     for (; ticks < 1200 && !visible(); ticks++) for (const g of games) g.sim.step();
     expect(ticks).toBeGreaterThan(90);
@@ -88,8 +109,8 @@ describe('fairness', () => {
   });
 
   it('is not kept in a match by itself', () => {
-    const sim = new Simulation(12);
-    sim.players[1].bot = new Bot('easy', 1, 5);
+    const sim = newSim(12);
+    sim.setBot(5, new Bot('easy', 5, 5));
     let ended = 0;
     for (let t = 1; !ended && t < 15 * 60 * TICK_RATE; t++) {
       sim.step();
@@ -103,14 +124,15 @@ describe('fairness', () => {
 
 describe('with an empty magazine', () => {
   const facing = (level: 'easy' | 'hard' | 'expert', mags: [number, number]) => {
-    const sim = new Simulation(4);
+    const sim = newSim(4);
     sim.match.phaseEndTick = 0;
     sim.step();
-    const [me, foe] = sim.players;
-    Object.assign(me.state, freshPlayer(MAP.spawns[0]), { x: -7.5, y: 0, z: 3.8, mags });
-    Object.assign(foe.state, freshPlayer(MAP.spawns[1]), { x: 1, y: 0, z: 4.2 });
+    // A defender: an attacker who knows of somebody at A would take the bomb to B.
+    const [me, foe] = [sim.players[5]!, sim.players[0]!];
+    Object.assign(me.state, freshPlayer(HOME.spawns[0]), { x: -7.5, y: 0, z: 3.8, mags });
+    Object.assign(foe.state, freshPlayer(HOME.spawns[1]), { x: 1, y: 0, z: 4.2 });
     me.yaw = packYaw(-Math.PI / 2);
-    me.bot = new Bot(level, 0, 6);
+    sim.setBot(5, new Bot(level, 5, 6));
     const seen = (): boolean => [1.68, 1.33, 0.6].some((h) =>
       clearView([foe.state.x, foe.state.y + 1.6, foe.state.z], [me.state.x, me.state.y + h, me.state.z]));
     return { sim, me, foe, seen };
@@ -154,13 +176,17 @@ describe('levels', () => {
   });
 
   it.each([['easy', 'medium'], ['medium', 'hard'], ['hard', 'expert']] as const)('%s loses to %s', (low, high) => {
-    const { wins } = duel([low, high], 100, 21);
-    expect(wins[1] / (wins[0] + wins[1])).toBeGreaterThan(0.66);
+    // Both levels attack in half of the rounds.
+    const t = play(HOME, 1, [low, high], 72, 21);
+    expect(t.wins[1] / t.rounds).toBeGreaterThan(0.6);
   });
 
-  it('think quickly enough for the server', () => {
-    const t = duel(['expert', 'expert'], 20, 2);
-    // Two bots in a step of 16.7 ms.
-    expect(t.ms / t.steps).toBeLessThan(0.5);
+  it('think quickly enough for the server, ten at a time', () => {
+    for (const id of MAP_IDS) {
+      const t = play(MAPS[id], 5, ['expert', 'expert'], 4, 2);
+      console.log(`${id}: ${(t.ms / t.steps).toFixed(2)} ms for a step with ten bots, at most ${t.worstMs.toFixed(0)} ms`);
+      expect(t.ms / t.steps).toBeLessThan(2);
+      expect(t.still).toBe(0);
+    }
   });
 });

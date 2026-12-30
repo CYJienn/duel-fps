@@ -36,3 +36,13 @@ export function strike(solids: readonly Solid[], shot: Pick<Shot, 'slot' | 'orig
   // Where a blade lands makes no difference, so it always counts as the chest.
   return { wall, reach, hit: open ? { part: 'chest', dist: near.dist } : null };
 }
+
+/** The same for several people: the nearest one who is hit, and which of them it was. */
+export function strikeFirst(solids: readonly Solid[], shot: Pick<Shot, 'slot' | 'origin' | 'dir'>, poses: readonly (Pose | null)[]): Strike & { who: number } {
+  let best: Strike & { who: number } = { ...strike(solids, shot, null), who: -1 };
+  poses.forEach((pose, who) => {
+    const s = pose && strike(solids, shot, pose);
+    if (s?.hit && s.hit.dist < (best.hit?.dist ?? Infinity)) best = { ...s, who };
+  });
+  return best;
+}

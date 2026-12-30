@@ -1,9 +1,9 @@
 // Turns the big Blender exports into small files for the browser, in public/assets.
-//   node tools/optimise-assets.mjs map <folder with map.glb and light.exr>
+//   node tools/optimise-assets.mjs map <folder with map.glb and the light pictures> <id of the map>
 //   node tools/optimise-assets.mjs model <in.glb> <name>
 // Needs the "ktx" program from KTX-Software 4.4.2: on the PATH, or in ~/Tools/ktx-4.4.2/bin.
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { NodeIO } from '@gltf-transform/core';
@@ -66,10 +66,13 @@ async function squeeze(input, name, sizes = SIZES, fallback = DEFAULT, simplify 
 const [kind, from, name] = process.argv.slice(2);
 try {
   if (kind === 'map') {
-    await squeeze(join(from, 'map.glb'), 'map');
-    for (const f of ['map-light.exr', 'props-light.exr']) copyFileSync(join(from, f), join(OUT, f));
-    copyFileSync(join(from, 'lights.json'), 'src/client/render/lamps.json');
-    console.log(`light: ${mb(join(OUT, 'map-light.exr'))} + ${mb(join(OUT, 'props-light.exr'))}`);
+    if (!name) throw new Error('Which map?');
+    const to = join('maps', name);
+    mkdirSync(join(OUT, to), { recursive: true });
+    await squeeze(join(from, 'map.glb'), join(to, 'map'), SIZES, DEFAULT);
+    for (const f of ['map-light.exr', 'props-light.exr', 'sky.jpg']) if (existsSync(join(from, f))) copyFileSync(join(from, f), join(OUT, to, f));
+    copyFileSync(join(from, 'lights.json'), `src/client/render/lamps/${name}.json`);
+    console.log(`light: ${mb(join(OUT, to, 'map-light.exr'))} + ${mb(join(OUT, to, 'props-light.exr'))}`);
   } else if (kind === 'model') {
     await squeeze(from, name);
   } else throw new Error('Say "map" or "model".');

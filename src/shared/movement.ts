@@ -17,8 +17,12 @@ export const BTN = {
   slot2: 1 << 10,
   aim: 1 << 11,
   slot3: 1 << 12,
+  /** Plants or defuses the bomb while it is held. */
+  use: 1 << 13,
+  /** Lets go of the bomb, for a team-mate. */
+  drop: 1 << 14,
 } as const;
-export const ALL_BUTTONS = (1 << 13) - 1;
+export const ALL_BUTTONS = (1 << 15) - 1;
 
 export interface MoveState extends Body {
   /** 0 standing to BODY.crouchTicks fully crouched. */
@@ -38,6 +42,29 @@ export const bodyHeight = (crouch: number): number =>
   lerp(BODY.standHeight, BODY.crouchHeight, crouch / BODY.crouchTicks);
 export const eyeHeight = (crouch: number): number =>
   lerp(BODY.standEye, BODY.crouchEye, crouch / BODY.crouchTicks);
+
+/** Friction with the floor for one step. */
+function brake(s: MoveState): void {
+  const speed = Math.hypot(s.vx, s.vz);
+  if (speed === 0) return;
+  const keep = Math.max(speed - Math.max(speed, MOVE.stopSpeed) * MOVE.friction * DT, 0) / speed;
+  s.vx *= keep;
+  s.vz *= keep;
+}
+
+/** Moves the body by its own speed. Half of gravity before the move and half after gives the intended 1.385 m jump. */
+function travel({ solids }: GameMap, s: MoveState, height: number): void {
+  if (!s.grounded) s.vy -= (MOVE.gravity * DT) / 2;
+  moveHorizontal(solids, s, DT, height, s.grounded);
+  s.grounded = moveVertical(solids, s, DT, height, s.grounded);
+  if (!s.grounded) s.vy -= (MOVE.gravity * DT) / 2;
+}
+
+/** One step of a body nobody controls any more: it falls to the floor and slides to a stop. */
+export function stepFallen(map: GameMap, s: MoveState): void {
+  if (s.grounded) brake(s);
+  travel(map, s, bodyHeight(s.crouch));
+}
 
 /** Advance one fixed 1/60 s step. Runs unchanged in the browser and on the server. */
 export function stepMovement(
@@ -80,13 +107,7 @@ export function stepMovement(
   s.jumpHeld = jump;
 
   if (s.grounded) {
-    const speed = Math.hypot(s.vx, s.vz);
-    if (speed > 0) {
-      const drop = Math.max(speed, MOVE.stopSpeed) * MOVE.friction * DT;
-      const keep = Math.max(speed - drop, 0) / speed;
-      s.vx *= keep;
-      s.vz *= keep;
-    }
+    brake(s);
     const limit = MOVE.runSpeed * pace;
     const now = Math.hypot(s.vx, s.vz);
     if (s.slow > 0 && now > limit) {
@@ -104,9 +125,5 @@ export function stepMovement(
     s.vz += wz * gain;
   }
 
-  // Half of gravity before the move and half after gives the intended 1.385 m jump.
-  if (!s.grounded) s.vy -= (MOVE.gravity * DT) / 2;
-  moveHorizontal(solids, s, DT, height, s.grounded);
-  s.grounded = moveVertical(solids, s, DT, height, s.grounded);
-  if (!s.grounded) s.vy -= (MOVE.gravity * DT) / 2;
+  travel(map, s, height);
 }

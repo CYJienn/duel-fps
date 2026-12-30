@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
-import { BODY, KNIFE, WEAPONS, type Slot } from '../../shared/config.ts';
+import { BODY, KNIFE, WEAPONS, type Slot, type Team } from '../../shared/config.ts';
+import type { Look } from '../../shared/look.ts';
 import { clamp, lerp } from '../../shared/math.ts';
 import { eyeHeight } from '../../shared/movement.ts';
-import type { OpponentView } from '../net/interpolation.ts';
+import type { BodyView } from '../net/interpolation.ts';
 import { makeGuns, type Gun, type GunFiles, type Grip, type Guns } from './gun.ts';
 import { axes, curlFingers, Limb, readBones, setWorldRotation } from './ik.ts';
 import { reloadPose, slicePose, type ReloadPose } from './reload.ts';
+import type { Wardrobe } from './wardrobe.ts';
 
 const RAD = Math.PI / 180;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -25,7 +27,7 @@ const sliceAt = (across: number, out: THREE.Vector3): THREE.Vector3 =>
 /** With a knife the left hand is held up in front of the chest: where, which way the fingers and the palm point. */
 const GUARD = { at: new THREE.Vector3(-0.13, -0.30, -0.30), fingers: new THREE.Vector3(0.45, 0.80, -0.30), palm: new THREE.Vector3(0.55, -0.45, 0.70) } as const;
 
-/** The other player. The body follows clips from the waist down; the upper body aims, and the hands hold the gun. */
+/** Somebody else. The body follows clips from the waist down; the upper body aims, and the hands hold the gun. */
 export class OpponentModel {
   readonly root = new THREE.Group();
   /** World position of the weapon's muzzle, for flashes and tracers. */
@@ -34,6 +36,7 @@ export class OpponentModel {
   private mixer: THREE.AnimationMixer | null = null;
   private actions: Record<'idle' | 'walk' | 'run' | 'crouch', THREE.AnimationAction> | null = null;
   private guns: Guns | null = null;
+  private helmet: THREE.Object3D[] = [];
   private bones = new Map<string, THREE.Bone>();
   /** Directions of the upper body while standing still and facing forward. */
   private readonly calm = new Map<string, THREE.Quaternion>();
@@ -50,7 +53,15 @@ export class OpponentModel {
   /** Share of the reload that has passed, and the gun it belongs to. */
   private reloading = 0;
   private slot: Slot = 0;
+  /** Seconds spent with both hands at the bomb. */
+  private working = 0;
   private forced = false;
+  /** The file the body comes from, and the clothes and the skin it has now. */
+  private skins: Wardrobe | null = null;
+  private dressed = '';
+  private readonly meshes: THREE.Mesh[] = [];
+  /** Where the bomb hangs while they carry it. */
+  readonly pack = new THREE.Object3D();
 
   private readonly q = new THREE.Quaternion();
   private readonly aim = new THREE.Quaternion();
@@ -63,12 +74,15 @@ export class OpponentModel {
     this.root.add(this.pivot);
   }
 
-  setModel(soldier: GLTF, files: GunFiles): void {
+  setModel(soldier: GLTF, files: GunFiles, wardrobe: Wardrobe): void {
+    this.skins = wardrobe;
     const body = soldier.scene;
     // The first-person sleeves live in the same file and belong to the other scene.
     body.getObjectByName('arms')?.removeFromParent();
     body.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
+      if ((o.material as THREE.Material).name === 'soldier-helmet') this.helmet.push(o);
+      this.meshes.push(o);
       o.castShadow = true;
       o.receiveShadow = true;
       // The skeleton moves far from where the file thinks the body is.
@@ -106,6 +120,12 @@ export class OpponentModel {
     for (const n of ['Spine', 'Spine1', 'Spine2', 'Neck', 'Head', 'L_Clavicle', 'R_Clavicle']) {
       this.calm.set(n, bone(n).getWorldQuaternion(new THREE.Quaternion()));
     }
+    const spine = bone('Spine2');
+    this.root.add(this.pack);
+    this.pack.position.copy(spine.getWorldPosition(this.t1)).add(this.t2.set(0, 0.02, 0.2));
+    this.pack.rotation.set(Math.PI / 2, 0, 0);
+    this.root.updateMatrixWorld(true);
+    spine.attach(this.pack);
     this.guns = makeGuns(files, false);
     this.root.add(...this.guns.map((g) => g.root));
   }
@@ -115,6 +135,14 @@ export class OpponentModel {
     this.forced = on;
     this.root.visible = on;
     for (const g of this.guns ?? []) g.root.visible = on;
+  }
+
+  /** The colours of the team, and the skin that the player has chosen. */
+  dress(team: Team | null, look: Look): void {
+    const key = `${team} ${look.body} ${look.skin}`;
+    if (!this.skins || key === this.dressed) return;
+    this.dressed = key;
+    for (const m of this.meshes) m.material = this.skins.material(m.material as THREE.Material, team, look);
   }
 
   fired(slot: Slot): void {
@@ -128,14 +156,17 @@ export class OpponentModel {
     this.reloading = 1e-4;
   }
 
-  update(v: OpponentView | null, seconds: number): void {
+  update(v: BodyView | null, seconds: number): void {
     this.root.visible = v !== null && this.guns !== null;
     if (!v || !this.guns || !this.mixer || !this.actions) {
       this.last = null;
       return;
     }
     if (v.alive && this.fallen > 0) this.last = null;
-    this.fallen = v.alive ? 0 : Math.min(1, this.fallen + seconds / 0.75);
+    if (v.slot !== this.slot) this.slice = 1e9;
+    // Whoever is already dead when we first see them lies on the floor.
+    this.fallen = v.alive ? 0 : this.last ? Math.min(1, this.fallen + seconds / 0.75) : 1;
+    for (const o of this.helmet) o.visible = v.helmet;
     this.root.position.set(v.x, v.y, v.z);
     this.root.rotation.y = v.yaw;
     this.pivot.position.set(0, 0, 0);
@@ -151,7 +182,7 @@ export class OpponentModel {
   }
 
   /** Legs: which clip, how fast, and in which direction. */
-  private walk(v: OpponentView, seconds: number): void {
+  private walk(v: BodyView, seconds: number): void {
     const a = this.actions!;
     if (this.last && seconds > 0) {
       const k = 1 - Math.exp(-seconds / 0.07);
@@ -243,7 +274,7 @@ export class OpponentModel {
     }
   }
 
-  private aimUpper(v: OpponentView): void {
+  private aimUpper(v: BodyView): void {
     const down = ease(clamp((this.fallen - 0.15) / 0.85, 0, 1));
     // The body turns a little sideways behind a rifle, and bends with the aim. The rest of the bend is in the arms.
     const { out, across } = slicePose(this.slice);
@@ -268,9 +299,10 @@ export class OpponentModel {
     }
   }
 
-  private holdGun(v: OpponentView, seconds: number): void {
+  private holdGun(v: BodyView, seconds: number): void {
     const guns = this.guns!;
-    for (const g of guns) g.root.visible = this.forced || v.slot === g.slot;
+    const busy = v.busy && v.alive;
+    for (const g of guns) g.root.visible = this.forced || (v.slot === g.slot && !busy);
     const gun = guns[v.slot];
     this.kick = Math.max(0, this.kick - seconds / 0.12);
     this.slice += seconds * 1000;
@@ -309,6 +341,7 @@ export class OpponentModel {
     g.updateMatrixWorld(true);
     this.muzzle.copy(gun.point('muzzle')).applyMatrix4(g.matrixWorld);
 
+    if (busy) return this.workAtBomb(seconds);
     const loose = clamp((this.fallen - 0.05) / 0.35, 0, 1);
     // Elbows hang below a gun. A knife turns too far for that: there they hang below the body.
     const from = v.slot === KNIFE ? this.root : g;
@@ -323,8 +356,29 @@ export class OpponentModel {
     curlFingers(this.bones, 'L', [wrap, wrap, wrap, wrap], [0.1, 0.1, 0.25]);
   }
 
+  /** Both hands move over the bomb on the floor. */
+  private workAtBomb(seconds: number): void {
+    this.working += seconds;
+    this.root.getWorldQuaternion(this.q);
+    for (const s of ['R', 'L'] as const) {
+      const out = s === 'R' ? 1 : -1;
+      const t = this.working * 5 + (s === 'R' ? 0 : 2.1);
+      at.set(out * (0.1 + 0.025 * Math.sin(t)), 0.24 + 0.03 * Math.max(0, Math.sin(t * 1.7)), -0.5 + 0.03 * Math.cos(t * 1.3));
+      this.root.localToWorld(at);
+      const arm = this.arms![s];
+      arm.reach(at, this.t3.set(out, -0.3, 0.3).applyQuaternion(this.q));
+      // Fingers forward and down, palms down.
+      x.set(-out * 0.35, -0.55, -0.75).normalize().applyQuaternion(this.q);
+      y.set(0, -0.8, 0.6).applyQuaternion(this.q);
+      y.addScaledVector(x, -x.dot(y)).normalize();
+      axes(x, z.crossVectors(x, y), handTurn);
+      setWorldRotation(arm.end, handTurn);
+      curlFingers(this.bones, s, [0.45, 0.5, 0.55, 0.6], [0.1, 0.1, 0.2]);
+    }
+  }
+
   /** The free hand, while the other one holds a knife. */
-  private guard(v: OpponentView, loose: number): void {
+  private guard(v: BodyView, loose: number): void {
     at.copy(GUARD.at).applyAxisAngle(SIDE, v.pitch);
     at.y += eyeHeight(v.crouch);
     this.root.localToWorld(at);

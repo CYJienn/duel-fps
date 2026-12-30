@@ -1,0 +1,7 @@
+Basis Universal
+Copyright © 2016–2026 Binomial LLC.
+All rights reserved except as granted under the Apache 2.0 license.
+"Basis Universal" is a trademark of Binomial LLC.
+
+Used here unchanged, under the Apache License 2.0 (full text below), without any
+warranty. The original notice: https://github.com/BinomialLLC/basis_universal/blob/master/NOTICE

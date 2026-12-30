@@ -2,6 +2,7 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: 'tests/e2e',
+  globalSetup: './tests/e2e/setup.ts',
   timeout: 60_000,
   fullyParallel: true,
   // Each test runs two 3D browsers. More than two tests at once overloaded a 16 GB laptop.
@@ -18,6 +19,7 @@ export default defineConfig({
     command: 'npx vite build && npx vite preview --port 4173 --strictPort',
     port: 4173,
     reuseExistingServer: false,
-    timeout: 60_000,
+    // Building takes a few seconds, but minutes on a laptop that has just started.
+    timeout: 180_000,
   },
 });

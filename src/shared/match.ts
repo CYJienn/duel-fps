@@ -1,109 +1,142 @@
-import { isGun, MATCH, TICK_RATE, type Slot } from './config.ts';
+import { newBomb, type Bomb } from './bomb.ts';
+import { isGun, MATCH, TICK_RATE, type Slot, type Team, type TeamSize } from './config.ts';
+import type { GameMap } from './map.ts';
 import { BTN } from './movement.ts';
+import { shotRandom } from './rng.ts';
 
-type SeatNo = 0 | 1;
 const ticks = (ms: number): number => Math.round((ms / 1000) * TICK_RATE);
 
 export const FREEZE_TICKS = ticks(MATCH.freezeMs);
-export const ROUND_TICKS = ticks(MATCH.roundMs);
+export const SWITCH_TICKS = ticks(MATCH.switchFreezeMs);
 export const RESULT_TICKS = ticks(MATCH.resultMs);
-/** Positions are shown when this much of the round is left. */
-export const REVEAL_TICKS = ROUND_TICKS - ticks(MATCH.revealAfterMs);
+export const roundTicks = (size: TeamSize): number => ticks(MATCH.roundMs[size - 1]!);
 
 export type RoundPhase = 'freeze' | 'live' | 'roundEnd';
 
 export interface RoundResult {
-  /** Null means nobody scored and the round is played again. */
-  winner: SeatNo | null;
-  reason: 'kill' | 'time' | 'trade' | 'equal';
-  hp: [number, number];
+  winner: Team;
+  reason: 'kill' | 'time' | 'exploded' | 'defused';
 }
 
 export interface MatchState {
   phase: RoundPhase;
+  /** End of the freeze, of the time to plant, of the fuse, or of the result. */
   phaseEndTick: number;
-  /** From 1. A replayed round keeps its number, so it also keeps its sides and weapons. */
+  size: TeamSize;
+  /** From 1. */
   round: number;
+  /** Rounds won, by team. */
   score: [number, number];
+  /** Which of the map's layouts this round uses. */
+  layout: number;
   /** Play time this round gets once the freeze ends. Less than a full round after a pause. */
   liveTicks: number;
   /** Goes up whenever the players are put back at a spawn, so nothing carries over from before. */
   life: number;
-  /** Rounds in a row that nobody won and in which nobody touched anything. */
-  idleDraws: number;
+  /** Rounds in a row in which no person touched anything. */
+  idleRounds: number;
   result: RoundResult | null;
+  bomb: Bomb;
 }
 
-/** 'over' means the match has ended: somebody has enough rounds, or nobody is playing. */
+/** 'over' means the match has ended: a team has enough rounds, or nobody is playing. */
 export type MatchChange = RoundPhase | 'over';
 
-export const newMatch = (tick: number): MatchState => ({
-  phase: 'freeze', phaseEndTick: tick + FREEZE_TICKS, round: 1, score: [0, 0], liveTicks: ROUND_TICKS,
-  life: 0, idleDraws: 0, result: null,
-});
-
-export const cloneMatch = (m: MatchState): MatchState => ({
-  ...m, score: [...m.score], result: m.result && { ...m.result, hp: [...m.result.hp] },
-});
+/** The team that plants. The sides change after 6 rounds, and from round 13 on after every round. */
+export const attackersIn = (round: number): Team => {
+  const { halfRounds } = MATCH;
+  if (round <= 2 * halfRounds) return round <= halfRounds ? 0 : 1;
+  return ((round - 2 * halfRounds - 1) % 2) as Team;
+};
+export const sidesChanged = (round: number): boolean => round > 1 && attackersIn(round) !== attackersIn(round - 1);
 
 export const isPistolRound = (round: number): boolean => MATCH.pistolRounds.includes(round);
 
-/** Which spawn a seat uses. The two swap every round. */
-export const spawnIndex = (seat: SeatNo, round: number): SeatNo => ((seat + round - 1) % 2) as SeatNo;
+/** 7, or 8 once both teams have won 6. */
+export const roundsToWin = (score: readonly [number, number]): number =>
+  Math.min(...score) >= MATCH.halfRounds ? MATCH.longRoundsToWin : MATCH.roundsToWin;
 
-export function matchWinner(m: Pick<MatchState, 'score'>): SeatNo | null {
-  if (m.score[0] >= MATCH.roundsToWin) return 0;
-  return m.score[1] >= MATCH.roundsToWin ? 1 : null;
-}
-
-export const isRevealed = (phase: string, ticksLeft: number): boolean => phase === 'live' && ticksLeft <= REVEAL_TICKS;
-
-/** Before the start players may look around, aim, change weapon and reload, but not move or shoot. */
-export const buttonsIn = (phase: string, buttons: number, slot: Slot): number =>
-  phase === 'freeze' ? buttons & (BTN.slot1 | BTN.slot2 | BTN.slot3 | BTN.reload | (isGun(slot) ? BTN.aim : 0)) : buttons;
-
-function freeze(m: MatchState, tick: number, liveTicks: number): void {
-  Object.assign(m, { phase: 'freeze', phaseEndTick: tick + FREEZE_TICKS, liveTicks, result: null } satisfies Partial<MatchState>);
-}
-
-function nextRound(m: MatchState, tick: number): void {
-  if (m.result && m.result.winner !== null) m.round++;
-  m.life++;
-  freeze(m, tick, ROUND_TICKS);
-}
-
-function judge(hp: readonly [number, number]): Omit<RoundResult, 'hp'> {
-  const [a, b] = hp;
-  if (a <= 0 && b <= 0) return { winner: null, reason: 'trade' };
-  if (a <= 0 || b <= 0) return { winner: a > 0 ? 0 : 1, reason: 'kill' };
-  if (a === b) return { winner: null, reason: 'equal' };
-  return { winner: a > b ? 0 : 1, reason: 'time' };
+export function matchWinner({ score }: Pick<MatchState, 'score'>): Team | null {
+  const most = roundsToWin(score);
+  return score[0] >= most ? 0 : score[1] >= most ? 1 : null;
 }
 
 /**
- * Runs once per tick, after all damage of that tick. active says whether anybody has moved, looked
- * or shot since the round went live. Returns the phase that has just begun, if any.
+ * Drawn for every round, so nobody knows beforehand where the others start. The second half repeats the first
+ * half's list and an extra pair of rounds shares one layout, so both teams attack from the same places.
  */
-export function stepMatch(m: MatchState, tick: number, hp: readonly [number, number], active: boolean): MatchChange | null {
-  const timeUp = tick >= m.phaseEndTick;
-  if (m.phase === 'freeze') {
-    if (!timeUp) return null;
-    m.phase = 'live';
-    m.phaseEndTick = tick + m.liveTicks;
-    return 'live';
-  }
+export function layoutFor(map: GameMap, seed: number, round: number): number {
+  const { halfRounds } = MATCH;
+  const drawn = round <= 2 * halfRounds ? ((round - 1) % halfRounds) + 1 : halfRounds + Math.ceil((round - 2 * halfRounds) / 2);
+  return Math.min(map.layouts.length - 1, Math.floor(shotRandom(seed, 31, drawn)() * map.layouts.length));
+}
+
+const freezeTicks = (round: number): number => (round === 1 || sidesChanged(round) ? SWITCH_TICKS : FREEZE_TICKS);
+
+export const newMatch = (tick: number, size: TeamSize, map: GameMap, seed: number): MatchState => ({
+  phase: 'freeze', phaseEndTick: tick + freezeTicks(1), size, round: 1, score: [0, 0], layout: layoutFor(map, seed, 1),
+  liveTicks: roundTicks(size), life: 0, idleRounds: 0, result: null, bomb: newBomb(),
+});
+
+export const cloneMatch = (m: MatchState): MatchState => ({
+  ...m, score: [...m.score], result: m.result && { ...m.result }, bomb: { ...m.bomb },
+});
+
+/** Before the start players may look around, aim, change weapon and reload, but not move or shoot. */
+export const buttonsIn = (phase: string, buttons: number, slot: Slot): number =>
+  phase === 'freeze' ? buttons & (BTN.slot1 | BTN.slot2 | BTN.slot3 | BTN.reload | BTN.drop | (isGun(slot) ? BTN.aim : 0)) : buttons;
+
+function freeze(m: MatchState, tick: number, liveTicks: number): void {
+  Object.assign(m, { phase: 'freeze', phaseEndTick: tick + freezeTicks(m.round), liveTicks, result: null } satisfies Partial<MatchState>);
+}
+
+function startOver(m: MatchState, tick: number): void {
+  m.life++;
+  m.bomb = newBomb();
+  freeze(m, tick, roundTicks(m.size));
+}
+
+function nextRound(m: MatchState, tick: number, map: GameMap, seed: number): void {
+  m.round++;
+  m.layout = layoutFor(map, seed, m.round);
+  startOver(m, tick);
+}
+
+/** alive: living players by team, after all damage of this step. The bomb comes first, then the bodies, then the clock. */
+function judge(m: MatchState, tick: number, alive: readonly [number, number]): RoundResult | null {
+  const attack = attackersIn(m.round);
+  const defend = (1 - attack) as Team;
+  const { state } = m.bomb;
+  if (state === 'defused') return { winner: defend, reason: 'defused' };
+  if (state === 'exploded') return { winner: attack, reason: 'exploded' };
+  if (alive[defend] === 0) return { winner: attack, reason: 'kill' };
+  if (state === 'planted') return null;
+  if (alive[attack] === 0) return { winner: defend, reason: 'kill' };
+  return tick >= m.phaseEndTick ? { winner: defend, reason: 'time' } : null;
+}
+
+/**
+ * Runs once per step, after all damage and after everything that happened to the bomb. active says whether
+ * a person has moved, looked or shot since the round went live. Returns the phase that has just begun, if any.
+ */
+export function stepMatch(m: MatchState, tick: number, alive: readonly [number, number], active: boolean, map: GameMap, seed: number): MatchChange | null {
   if (m.phase === 'live') {
-    if (!timeUp && hp[0] > 0 && hp[1] > 0) return null;
-    m.result = { ...judge(hp), hp: [hp[0], hp[1]] };
-    if (m.result.winner !== null) m.score[m.result.winner]++;
-    m.idleDraws = m.result.winner === null && !active ? m.idleDraws + 1 : 0;
+    m.result = judge(m, tick, alive);
+    if (!m.result) return null;
+    m.score[m.result.winner]++;
+    m.idleRounds = active ? 0 : m.idleRounds + 1;
     m.phase = 'roundEnd';
     m.phaseEndTick = tick + RESULT_TICKS;
     return 'roundEnd';
   }
-  if (!timeUp) return null;
-  if (matchWinner(m) !== null || m.idleDraws > MATCH.idleReplays) return 'over';
-  nextRound(m, tick);
+  if (tick < m.phaseEndTick) return null;
+  if (m.phase === 'freeze') {
+    m.phase = 'live';
+    m.phaseEndTick = tick + m.liveTicks;
+    return 'live';
+  }
+  if (matchWinner(m) !== null || m.idleRounds >= MATCH.idleRounds) return 'over';
+  nextRound(m, tick, map, seed);
   return 'freeze';
 }
 
@@ -111,16 +144,16 @@ export function stepMatch(m: MatchState, tick: number, hp: readonly [number, num
  * Carries on after a pause or a server restart, always with a fresh freeze. intact says whether the
  * players' positions and health survived. Returns whether they are still to be used.
  */
-export function resumeMatch(m: MatchState, tick: number, intact: boolean): boolean {
+export function resumeMatch(m: MatchState, tick: number, intact: boolean, map: GameMap, seed: number): boolean {
   if (m.phase === 'roundEnd') {
-    nextRound(m, tick);
+    nextRound(m, tick, map, seed);
     return false;
   }
-  if (intact) {
-    freeze(m, tick, m.phase === 'live' ? Math.max(1, m.phaseEndTick - tick) : m.liveTicks);
-    return true;
+  // A burning fuse cannot be stopped and started again fairly.
+  if (!intact || m.bomb.state === 'planted') {
+    startOver(m, tick);
+    return false;
   }
-  m.life++;
-  freeze(m, tick, ROUND_TICKS);
-  return false;
+  freeze(m, tick, m.phase === 'live' ? Math.max(1, m.phaseEndTick - tick) : m.liveTicks);
+  return true;
 }

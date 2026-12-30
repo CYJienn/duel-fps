@@ -1,9 +1,12 @@
-// Does a headshot on the screen count as one? Usage: node tools/look/heads.mjs [file with an earlier recording]
+// Does a headshot on the screen count as one? Usage: node tools/look/heads.mjs [--bare] [file with an earlier recording]
+// --bare measures the head without a helmet, as in pistol rounds.
 // Looks along lines, 1 cm apart, at the drawn head and around it, and compares what they meet with the hitboxes.
 // What was seen is kept in .wrangler/heads.json, so other hitboxes can be tried without the browser.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { hitPlayer, localHitboxes } from '../../src/shared/hitboxes.ts';
-const KEPT = '.wrangler/heads.json';
+const BARE = process.argv.includes('--bare');
+const given = process.argv.slice(2).find((a) => !a.startsWith('--'));
+const KEPT = BARE ? '.wrangler/heads-bare.json' : '.wrangler/heads.json';
 const HALF = 26;
 const RAD = Math.PI / 180;
 const stand = { x: 0, y: 0, z: 0, yaw: 0 };
@@ -37,18 +40,18 @@ const from = [0, 45, 90, 180, 270, 315].map((a) => [-12 * Math.sin(a * RAD), 1.6
 async function record() {
   const { chromium } = await import('@playwright/test');
   const { createServer } = await import('vite');
-  const server = await createServer({ configFile: false, root: process.cwd(), logLevel: 'error', server: { port: 4193 } });
+  const server = await createServer({ configFile: false, root: process.cwd(), logLevel: 'error', server: { port: +(process.env.LOOK_PORT ?? 4193) } });
   await server.listen();
   const browser = await chromium.launch({ channel: 'chrome', args: ['--force_high_performance_gpu'] });
   try {
     const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
     page.on('pageerror', (e) => console.log('ERROR', e.message));
-    await page.goto('http://localhost:4193/tools/look/index.html?quality=low');
+    await page.goto(`http://localhost:${process.env.LOOK_PORT ?? 4193}/tools/look/index.html?quality=low`);
     await page.waitForFunction(() => 'loading' in window);
     await page.evaluate(() => window.loading);
     const all = {};
     for (const [name, foes] of Object.entries(POSES)) {
-      all[name] = await page.evaluate(([list, eyes]) => list.map((foe) => ({ foe, ...window.heads({ foe, from: eyes }) })), [foes, from]);
+      all[name] = await page.evaluate(([list, eyes]) => list.map((foe) => ({ foe, ...window.heads({ foe, from: eyes }) })), [foes.map((f) => ({ ...f, bare: BARE })), from]);
     }
     writeFileSync(KEPT, JSON.stringify(all));
     return all;
@@ -74,7 +77,7 @@ const SHOWN = ['air', 'head', 'neck', 'body'];
 export function count(moments_) {
   const c = {};
   for (const { foe, views } of moments_) {
-    const pose = { ...foe, crouch: foe.crouch ?? 0, pitch: foe.pitch ?? 0, slot: foe.slot ?? 0 };
+    const pose = { ...foe, crouch: foe.crouch ?? 0, pitch: foe.pitch ?? 0, slot: foe.slot ?? 0, helmet: !foe.bare };
     views.forEach(({ aim, cells }, i) => lines(from[i], aim).forEach((dir, k) => {
       const key = `${SHOWN[cells[k]]}>${hitPlayer(from[i], dir, pose, 100)?.part ?? 'miss'}`;
       c[key] = (c[key] ?? 0) + 1 / moments_.length;
@@ -91,7 +94,7 @@ const row = (name, c) => {
     '  |', ...['head', 'neck', 'body', 'air'].map((x) => pct(sum(c, (s, g) => g === 'head' && s === x), game)));
 };
 if (import.meta.main) {
-  const all = process.argv[2] ? JSON.parse(readFileSync(process.argv[2], 'utf8')) : await record();
+  const all = given ? JSON.parse(readFileSync(given, 'utf8')) : await record();
   console.log(' '.repeat(26), ' drawn head, the game says   |  the game says head, drawn there');
   console.log(' '.repeat(26), ' head  body  miss   |  head  neck  body   air');
   const total = {};
@@ -101,7 +104,7 @@ if (import.meta.main) {
     for (const [k, v] of Object.entries(c)) total[k] = (total[k] ?? 0) + v;
     row(name, c);
     const mean = (get) => list.reduce((n, m) => n + get(m), 0) / list.length;
-    const ball = localHitboxes(list[0].foe.crouch ?? 0, list[0].foe.pitch ?? 0)[0];
+    const ball = localHitboxes(list[0].foe.crouch ?? 0, list[0].foe.pitch ?? 0, !list[0].foe.bare)[0];
     const middle = [0, 1, 2].map((i) => mean((m) => m.centre[i] - (i === 2 ? -1 : 1) * (ball.a[i] + ball.b[i]) / 2) * 100);
     middles.push(`${name.padEnd(26)} ${middle.map((n) => n.toFixed(1).padStart(6)).join(' ')}   |  ${[0, 1, 2].map((i) => (mean((m) => m.size[i]) * 100).toFixed(0).padStart(4)).join(' ')}`);
   }

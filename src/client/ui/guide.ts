@@ -1,4 +1,4 @@
-import { MATCH } from '../../shared/config.ts';
+import { BOMB, MATCH } from '../../shared/config.ts';
 import { keyName, type Keys } from '../input/keys.ts';
 import { DEMO_SECONDS, demoText, loadDemo } from './demo.ts';
 import { h } from './dom.ts';
@@ -42,14 +42,17 @@ export function guideParts(keys: Keys, onEnd: (() => void) | null): HTMLElement[
     h('div', { cls: 'film' }, video, caption),
     h('div', { cls: 'rules' },
       list('How to win',
-        'Shoot your opponent until their health is gone. That wins the round.',
-        `The first to win ${MATCH.roundsToWin} rounds wins the duel. You change sides after every round.`,
-        `A round lasts ${MATCH.roundMs / 1000} seconds. After ${MATCH.revealAfterMs / 1000} seconds you both see where the other one is. When the time is up, more health wins.`,
+        `One team attacks and has the bomb. It wins a round by planting it at A, B or C and letting it go off after ${BOMB.fuseMs / 1000} seconds.`,
+        `The other team defends. It wins by stopping that until the time is up, or by defusing the bomb, which takes ${BOMB.defuseMs / 1000} seconds.`,
+        'A team also wins when nobody of the other one is left. A bomb that ticks must still be defused.',
+        'The zone where the attackers start is closed for that round: the bomb cannot be planted there. It is painted red.',
+        `The sides change after ${MATCH.halfRounds} rounds. The first to win ${MATCH.roundsToWin} wins the match, or ${MATCH.longRoundsToWin} once it stands ${MATCH.halfRounds} to ${MATCH.halfRounds}.`,
         `Rounds ${MATCH.pistolRounds.join(' and ')}: pistol and knife only, no helmets.`),
       list('Tips',
-        'Stand still when you shoot. Aim at head height.',
-        `${k('aim')} brings the gun to your eye: click it, or hold it. The rifle has a red dot sight.`,
-        `${k('slot3')} takes the knife. One slice kills, but only up close.`,
+        `${k('use')} plants and defuses while you hold it. ${k('drop')} drops the bomb for a team-mate.`,
+        'The small map shows your team, and enemies that somebody sees. ' + `${k('map')} makes it large.`,
+        `Stand still when you shoot, and aim at head height. ${k('aim')} brings the gun to your eye for as long as you hold it.`,
+        `${k('slot3')} takes the knife. Two slices kill, but only up close.`,
         `Listen for steps. ${k('walk')} makes yours silent.`)),
     keysLine(keys),
   ];

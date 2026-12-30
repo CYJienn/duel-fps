@@ -1,5 +1,6 @@
-import { isBotLevel } from '../shared/config.ts';
+import { setupFrom } from '../shared/protocol.ts';
 import { isRoomId, randomId } from './ids.ts';
+import { DEFAULT_SETUP } from './MatchRoom.ts';
 export { MatchRoom } from './MatchRoom.ts';
 
 const json = (body: unknown, status = 200): Response =>
@@ -26,8 +27,11 @@ async function createRoom(request: Request, env: Cloudflare.Env): Promise<Respon
   }
   // ?hint=none exists so both placements can be measured without a redeploy.
   const query = new URL(request.url).searchParams;
-  const bot = query.get('bot');
-  if (bot !== null && !isBotLevel(bot)) return json({ error: 'bot' }, 400);
+  const setup = setupFrom({
+    size: Number(query.get('size') ?? DEFAULT_SETUP.size), map: query.get('map') ?? DEFAULT_SETUP.map,
+    bots: query.get('bots') !== '0', level: query.get('level') ?? DEFAULT_SETUP.level,
+  });
+  if (!setup) return json({ error: 'setup' }, 400);
   const hint = query.get('hint') === 'none' ? 'none' : env.LOCATION_HINT;
   const id = randomId();
   // Only the first get() places the object, and it never moves afterwards.
@@ -35,7 +39,7 @@ async function createRoom(request: Request, env: Cloudflare.Env): Promise<Respon
     env.MATCH.idFromName(id),
     hint === 'none' ? undefined : { locationHint: hint as DurableObjectLocationHint },
   );
-  await stub.create(bot);
+  await stub.create(setup);
   return json({ id, path: `/r/${id}` }, 201);
 }
 
@@ -53,6 +57,6 @@ export default {
       return sameOrigin(request) ? stub.fetch(request) : json({ error: 'origin' }, 403);
     }
     if (match[2] === '/where') return json({ colo: await stub.location() });
-    return json({ status: await stub.status() });
+    return json(await stub.status());
   },
 } satisfies ExportedHandler<Cloudflare.Env>;

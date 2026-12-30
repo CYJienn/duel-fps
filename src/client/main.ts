@@ -1,10 +1,12 @@
 import './ui/style.css';
 import { AudioEngine } from './audio/engine.ts';
 import { Combat } from './combat.ts';
+import { Fitting } from './fitting.ts';
 import { Game, hasSeat } from './game.ts';
 import { Keyboard } from './input/keyboard.ts';
 import { readLayout } from './input/keys.ts';
 import { Mouse } from './input/mouse.ts';
+import { isTouch, Touch } from './input/touch.ts';
 import { Practice } from './practice/practice.ts';
 import { looksIntegrated, Renderer } from './render/renderer.ts';
 import { DebugOverlay } from './ui/debug.ts';
@@ -13,10 +15,12 @@ import { byId } from './ui/dom.ts';
 import { Hud } from './ui/hud.ts';
 import { keysControl } from './ui/keysControl.ts';
 import * as screens from './ui/screens.ts';
-import { PRACTICE, type BotLevel, type Quality } from '../shared/config.ts';
+import { TEAM, type Quality } from '../shared/config.ts';
+import { HOME, type MapId } from '../shared/map.ts';
+import type { Setup } from '../shared/protocol.ts';
 import {
-  applyCrosshair, calmControl, crosshairControl, loadBest, loadCalm, loadName, loadOutput, loadPractice, loadQuality, loadSensitivity,
-  loadVolume, nextQuality, outputControl, qualityControl, saveBest, sensitivityControl, volumeControl,
+  applyCrosshair, calmControl, crosshairControl, loadBest, loadCalm, loadLook, loadName, loadOutput, loadPractice, loadQuality, loadSensitivity, loadSetup,
+  loadTouch, loadVolume, nextQuality, outputControl, qualityControl, saveBest, saveSetup, sensitivityControl, setBriefed, touchControl, volumeControl, wasBriefed,
 } from './ui/settings.ts';
 
 const testing = new URLSearchParams(location.search).has('test');
@@ -27,49 +31,64 @@ const pingLabel = byId<HTMLElement>('ping');
 const keyboard = new Keyboard();
 const mouse = new Mouse(canvas, () => refresh(), !testing);
 mouse.sensitivity = loadSensitivity();
-const renderer = new Renderer(canvas, loadQuality());
+/** Set on a phone or a tablet, instead of the mouse. */
+const touch = isTouch() ? new Touch(keyboard, mouse, () => refresh()) : null;
+if (touch) touch.speed = loadTouch();
+document.documentElement.classList.toggle('touch', touch !== null);
+const renderer = new Renderer(canvas, loadQuality(), touch !== null);
 const debug = new DebugOverlay(renderer.gpu);
 const audio = new AudioEngine();
 audio.volume = loadVolume();
 audio.output = loadOutput();
 applyCrosshair();
 const display = new Hud();
+display.touch = touch !== null;
 const combat = new Combat(renderer, display, audio, mouse);
 combat.calm = loadCalm();
-const gpuHint = looksIntegrated(renderer.gpu)
+const gpuHint = !touch && looksIntegrated(renderer.gpu)
   ? `The browser is using ${renderer.gpu}. If this computer also has a faster graphics chip: Windows Settings > System > Display > Graphics, set your browser to High performance, then restart it.`
   : null;
 
 let game: Game | null = null;
 /** Set instead of game while practising. */
 let practice: Practice | null = null;
+/** Set while the character page is open. */
+let fitting: Fitting | null = null;
 const choice = loadPractice();
 let isBest = false;
 let endPaused: (() => void) | null = null;
-/** The settings or the guide are open. News from the room must not close them. */
+/** The settings, the guide or the character page are open. News from the room must not close them. */
 let reading = false;
-/** The guide before a duel is shown once for every invite link. */
-let briefed = false;
 let soundHint: string | null = null;
 /** Average time of a frame during play, and how many seconds of play it covers. */
 const pace = { ms: 0, seconds: 0 };
-/** Share of the 3D files that has arrived, or null when they could not be loaded. */
-let loaded: number | null = 0;
+/** The 3D files could not be loaded. */
+let broken = false;
 
-// The files load behind the menu, so they are usually there before the friend has opened the link.
-renderer.load((share) => {
-  // One file failed: the others may still be on their way, but the game cannot start.
-  if (loaded === null) return;
-  loaded = share;
-  screens.showLoading(share);
-}).then(() => {
-  screens.showLoading(1);
-  refresh();
-}, (e: unknown) => {
+/** The mouse is captured, or two thumbs are playing. */
+const captured = (): boolean => (touch ? touch.on : mouse.locked);
+const capture = (): void => {
+  if (touch) touch.start();
+  else void mouse.lock();
+};
+const release = (): void => {
+  touch?.stop();
+  mouse.unlock();
+};
+
+const failed = (e: unknown): void => {
   console.error(e);
-  loaded = null;
+  broken = true;
   refresh();
-});
+};
+/** Brings in a map, and draws the page again when it is there. */
+function wantMap(map: MapId): void {
+  if (renderer.has(map)) return;
+  renderer.want(map, screens.showLoading).then(() => {
+    screens.showLoading(1);
+    refresh();
+  }, failed);
+}
 
 // A duel without sound is still a duel, so this never stops anybody.
 audio.load().catch((e: unknown) => {
@@ -81,7 +100,7 @@ audio.load().catch((e: unknown) => {
 for (const type of ['pointerup', 'keydown'] as const) addEventListener(type, () => audio.unlock());
 
 function setQuality(quality: Quality): void {
-  if (renderer.ready) renderer.setQuality(quality);
+  if (renderer.map) renderer.setQuality(quality);
   else renderer.quality = quality;
   Object.assign(pace, { ms: 0, seconds: 0 });
 }
@@ -89,13 +108,13 @@ function setQuality(quality: Quality): void {
 void readLayout();
 
 const controls = (allKeys = false): HTMLElement[] => [
-  sensitivityControl(() => mouse.sensitivity, (v) => (mouse.sensitivity = v)),
+  touch ? touchControl(() => touch.speed, (v) => (touch.speed = v)) : sensitivityControl(() => mouse.sensitivity, (v) => (mouse.sensitivity = v)),
   volumeControl(() => audio.volume, (v) => (audio.volume = v), () => audio.signal('start')),
   outputControl(audio.output, (v) => (audio.output = v)),
   qualityControl(() => renderer.quality, (v) => setQuality(v)),
   crosshairControl(),
   calmControl(() => combat.calm, (v) => (combat.calm = v)),
-  keysControl(keyboard, allKeys),
+  ...(touch ? [] : [keysControl(keyboard, allKeys)]),
 ];
 
 function openSettings(back: () => void): void {
@@ -106,25 +125,41 @@ function openSettings(back: () => void): void {
   });
 }
 
-const showHome = (): void => screens.home(createBattle, { practice: openPractice, guide: showGuide, settings: () => openSettings(showHome) });
+function openCharacter(back: () => void): void {
+  reading = true;
+  if (!renderer.map) wantMap(HOME.id);
+  fitting = new Fitting(renderer);
+  screens.character(() => game?.dress(), () => {
+    fitting?.close();
+    fitting = null;
+    reading = false;
+    back();
+  });
+}
+
+const showHome = (): void => screens.home(createBattle, {
+  practice: openPractice, guide: showGuide, settings: () => openSettings(showHome), character: () => openCharacter(showHome),
+});
 const showGuide = (): void => screens.guide(keyboard.keys, showHome, openPractice);
 
 function openPractice(): void {
   isBest = false;
+  wantMap(HOME.id);
   practice = new Practice(mouse, keyboard, combat, () => {
     isBest = practice!.left !== null && saveBest(choice.kind, practice!.score.points);
     audio.signal('won');
-    mouse.unlock();
+    release();
     refresh();
   });
   combat.practice = practice;
+  renderer.world.marking.show(null);
   combat.fresh();
   pingLabel.textContent = '';
   refresh();
 }
 
 function closePractice(): void {
-  mouse.unlock();
+  release();
   practice = combat.practice = null;
   keyboard.active = false;
   hud.hidden = true;
@@ -132,20 +167,19 @@ function closePractice(): void {
 }
 
 function refreshPractice(p: Practice): void {
-  keyboard.active = p.phase === 'playing' && mouse.locked;
+  keyboard.active = p.phase === 'playing' && captured();
   if (!keyboard.active) keyboard.clear();
   hud.hidden = p.phase !== 'playing';
-  if (loaded === null) return screens.notice('files');
-  if (renderer.ready) renderer.people(PRACTICE.targets);
+  if (broken) return screens.notice('files');
   if (keyboard.active) return screens.hide();
   screens.practice(p, {
-    choice, best: loadBest(choice.kind), isBest, mapReady: renderer.ready, keys: keyboard.keys,
+    choice, best: loadBest(choice.kind), isBest, mapReady: renderer.has(HOME.id), keys: keyboard.keys, touch: touch !== null,
     start: () => {
       p.start(choice.kind, choice.time === 'timed');
-      void mouse.lock();
+      capture();
       refresh();
     },
-    resume: () => void mouse.lock(),
+    resume: capture,
     again: openPractice, leave: closePractice, settings: controls(), hints: [gpuHint, soundHint, slowHint()],
   });
 }
@@ -153,33 +187,28 @@ function refreshPractice(p: Practice): void {
 function join(id: string, name: string): void {
   game?.dispose();
   screens.connecting('Joining');
-  briefed = false;
-  game = new Game(id, name, mouse, keyboard, combat, refresh);
+  game = new Game(id, name, loadLook, mouse, keyboard, combat, refresh);
   combat.game = game;
   combat.fresh();
 }
 
 const leave = (): void => {
-  mouse.unlock();
+  release();
   game?.leave();
 };
 
-/** The first Ready of a duel shows how to play. The player is ready when that has ended. */
-function ready(): void {
-  const current = game!;
-  const now = current.room!.players[current.seat]!.ready;
-  if (now || briefed || current.bot) return current.ready(!now);
+/** Shows how to play once, before the first battle. */
+function brief(text: string, then: () => void): void {
+  if (wasBriefed()) return then();
   reading = true;
-  screens.briefing(keyboard.keys, () => {
+  screens.briefing(keyboard.keys, text, () => {
     reading = false;
-    briefed = true;
-    current.ready(true);
-    refresh();
+    setBriefed();
+    then();
   });
-  screens.briefingNews(current);
 }
 
-const slowHint = (): string | null => pace.seconds > 5 && pace.ms > 20 && renderer.quality !== 'low'
+const slowHint = (): string | null => pace.seconds > 5 && pace.ms > (touch ? 28 : 20) && renderer.quality !== 'low'
   ? `The picture runs at about ${Math.round(1000 / pace.ms)} frames per second. A lower graphics level makes aiming easier.` : null;
 
 /** Chooses the screen for the current state. Called whenever something changes. */
@@ -190,43 +219,75 @@ function refresh(): void {
   if (practice) return refreshPractice(practice);
   if (!game) return;
   const { room, link } = game;
-  keyboard.active = game.playing && mouse.locked;
+  if (room && link === 'joined') {
+    wantMap(room.map);
+    if (renderer.has(room.map)) game.loaded(room.map);
+  }
+  const mapReady = room !== null && renderer.has(room.map);
+  keyboard.active = game.playing && captured() && mapReady;
   if (!keyboard.active) keyboard.clear();
   hud.hidden = !(link === 'joined' && room && ['freeze', 'live', 'roundEnd', 'paused'].includes(room.phase));
 
   const waiting = link === 'joined' && (room?.phase === 'lobby' || room?.phase === 'ended');
-  if (!waiting || loaded === null) reading = false;
-  if (loaded === null) return screens.notice('files');
+  if (!waiting || broken) {
+    reading = false;
+    fitting?.close();
+    fitting = null;
+  }
+  if (broken) return screens.notice('files');
   if (link === 'connecting' || (link === 'joined' && !room)) return screens.connecting('Joining');
   if (link === 'reconnecting') return screens.connecting('Connection lost. Reconnecting');
   if (link !== 'joined') {
-    mouse.unlock();
+    release();
     return screens.notice(link);
   }
+  const current = game;
   if (waiting) {
-    mouse.unlock();
-    if (reading) return screens.briefingNews(game);
+    release();
+    screens.table(null);
+    if (reading) return;
     // After the map, while the player waits: then the guide can start at once.
-    if (renderer.ready && !briefed && !game.bot) loadDemo().catch(() => undefined);
-    return screens.lobby(game, ready, leave, () => openSettings(refresh), renderer.ready);
+    if (mapReady && !wasBriefed()) loadDemo().catch(() => undefined);
+    // Whoever was invited has to wait for the host anyway.
+    if (!game.isOwner && !wasBriefed() && mapReady) return brief('After this you see both teams.', refresh);
+    return screens.lobby(game, {
+      mapReady, leave, settings: () => openSettings(refresh), character: () => openCharacter(refresh),
+      start: () => brief('After this the battle starts.', () => {
+        current.start();
+        refresh();
+      }),
+      guide: () => {
+        reading = true;
+        screens.briefing(keyboard.keys, '', () => {
+          reading = false;
+          setBriefed();
+          refresh();
+        });
+      },
+    });
   }
   if (room!.phase === 'paused') {
-    const them = game.seat === 0 ? 1 : 0;
-    const current = game;
-    endPaused = screens.paused(room!.players[them]?.name ?? 'Your opponent', () => {
-      const hold = current.room?.holdMs[them] ?? 0;
+    const missing = (): number => current.room?.seats.findIndex((p, s) => s < TEAM.players && p && !p.connected && s !== current.seat) ?? -1;
+    endPaused = screens.paused(room!.seats[missing()]?.name ?? 'Your opponent', () => {
+      const hold = current.room?.seats[missing()]?.holdMs ?? 0;
       return Math.max(0, Math.ceil((hold - (performance.now() - current.roomAt)) / 1000));
     }, leave);
     return;
   }
-  if (!renderer.ready) return screens.loading();
-  if (mouse.locked) return screens.hide();
-  screens.clickToPlay(() => void mouse.lock(), leave, controls(), [gpuHint, soundHint, slowHint()], keyboard.keys);
+  if (!mapReady) return screens.loading();
+  if (captured()) return screens.hide();
+  screens.clickToPlay(game, { play: capture, leave, settings: controls(), hints: [gpuHint, soundHint, slowHint()], keys: keyboard.keys, touch: touch !== null });
 }
 
-async function createBattle(name: string, bot: BotLevel | null): Promise<string | null> {
+keyboard.onMap = () => combat.radar.toggle();
+keyboard.onTable = (on) => screens.table(on ? game : null);
+byId<HTMLElement>('radar').addEventListener('pointerdown', () => combat.radar.toggle());
+
+async function createBattle(name: string, setup: Setup): Promise<string | null> {
+  saveSetup(setup);
   try {
-    const r = await fetch(`/api/rooms${bot ? `?bot=${bot}` : ''}`, { method: 'POST', priority: 'high' });
+    const { size, map, bots, level } = setup;
+    const r = await fetch(`/api/rooms?size=${size}&map=${map}&bots=${bots ? 1 : 0}&level=${level}`, { method: 'POST', priority: 'high' });
     if (r.status === 429) return 'Too many battles created. Wait a minute and try again.';
     if (!r.ok) return 'The server could not create a battle. Try again.';
     const { id, path } = (await r.json()) as { id: string; path: string };
@@ -240,15 +301,25 @@ async function createBattle(name: string, bot: BotLevel | null): Promise<string 
 
 async function route(): Promise<void> {
   const id = /^\/r\/([A-Za-z0-9_-]{22})$/.exec(location.pathname)?.[1];
-  if (!id) return location.pathname === '/' ? showHome() : screens.notice('expired');
+  if (!id) {
+    if (location.pathname !== '/') return screens.notice('expired');
+    showHome();
+    // The files load behind the menu. Which map is needed is known when a battle or practice begins.
+    const { map } = loadSetup();
+    if (map === 'random') renderer.preload(screens.showLoading).catch(failed);
+    else wantMap(map);
+    return;
+  }
   // Coming back after a refresh: take the same seat without asking.
   if (hasSeat(id)) return join(id, loadName() || 'Player');
   screens.connecting('Opening the invite');
   try {
     // Looking never takes a seat, so link previews in chat apps are harmless.
-    const { status } = (await (await fetch(`/api/rooms/${id}`, { priority: 'high' })).json()) as { status: 'open' | 'full' | 'expired' };
-    if (status === 'open') screens.invite((name) => join(id, name));
-    else screens.notice(status);
+    const { status, map } = (await (await fetch(`/api/rooms/${id}`, { priority: 'high' })).json()) as { status: 'open' | 'full' | 'expired'; map: MapId | null };
+    if (status !== 'open') return screens.notice(status);
+    if (map) wantMap(map);
+    const ask = (): void => screens.invite((name) => join(id, name), { character: () => openCharacter(ask) });
+    ask();
   } catch {
     screens.notice('offline');
   }
@@ -260,7 +331,7 @@ addEventListener('keydown', (e) => {
   if (e.altKey) return; // Alt+F4 closes the window.
   e.preventDefault();
   if (e.code === 'F3') return debug.toggle();
-  if (renderer.ready) setQuality(nextQuality(renderer.quality));
+  if (renderer.map) setQuality(nextQuality(renderer.quality));
 });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -269,13 +340,15 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
   const ms = Math.max(0, now - lastFrame);
   lastFrame = now;
+  if (fitting) return fitting.frame(ms);
   if (!game && !practice) return;
-  const eye = game ? game.frame(performance.now(), ms) : practice!.frame(ms, mouse.locked);
+  const eye = game ? game.frame(performance.now(), ms) : practice!.frame(ms, captured());
   debug.update(game, (game ?? practice)!.prediction.state, mouse, renderer, audio.status);
-  if (eye) {
+  if (eye && renderer.map) {
     combat.update(eye, ms, debug.open);
+    if (touch) touch.update(game !== null && game.task !== 'none', game?.bomb?.state === 'carried' && game.bomb.seat === game.seat && game.room!.setup.size > 1, ((game ?? practice)!.prediction.state?.hp ?? 0) > 0);
     // Long gaps are a hidden window, not a slow computer.
-    if (mouse.locked && ms < 250) {
+    if (captured() && ms < 250) {
       pace.ms += (ms - pace.ms) * Math.min(1, ms / Math.min(5000, 1000 * pace.seconds + 1));
       pace.seconds += ms / 1000;
     }
@@ -286,7 +359,7 @@ function frame(now: number): void {
 }
 
 // Read-only view for the automated browser tests. Opened only with ?test in the address.
-if (testing) Object.assign(window, { duel: { get game() { return game; }, get practice() { return practice; }, mouse, keyboard, renderer, combat, audio } });
+if (testing) Object.assign(window, { duel: { get game() { return game; }, get practice() { return practice; }, mouse, keyboard, touch, renderer, combat, audio } });
 
 void route();
 requestAnimationFrame(frame);

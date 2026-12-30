@@ -264,9 +264,33 @@ def main():
         add('hit-knife', mix((fall(high(resample(whole(whack(5)), 0.8), 170), 0.2), 1, 0), (high(whole(whack(10)), 700), 0.6, 0), (slit, 1.6, 0.004), (thump(150, 70, 0.14), 0.08, 0)), 0.2)
 
     add('signal-start', tone((660, 0, 1), (880, 0.09, 0.9)), 0.16, down=0.1)
-    add('signal-reveal', tone((988, 0, 1), (988, 0.15, 1), length=0.35, bright=0.4), 0.16, down=0.1)
     add('signal-won', tone((523, 0, 0.8), (659, 0.1, 0.9), (784, 0.2, 1), length=0.6), 0.16, down=0.15)
     add('signal-lost', tone((440, 0, 0.9), (330, 0.16, 1), length=0.6, bright=0.1), 0.16, down=0.15)
+
+    add('signal-planted', tone((392, 0, 1), (392, 0.17, 1), (294, 0.34, 1), length=0.6, bright=0.35), 0.16, down=0.15)
+    add('signal-defused', tone((587, 0, 0.9), (740, 0.1, 0.9), (880, 0.2, 1), length=0.6, bright=0.15), 0.16, down=0.15)
+
+    # The bomb. The beep is made by us: a small hard speaker, so that the ear finds it easily.
+    t = seconds(0.11)
+    beep = sum(np.sin(2 * np.pi * 1480 * k * t) / k ** 1.3 for k in (1, 2, 3, 5)) * np.minimum(1, t / 0.002) * np.minimum(1, (0.11 - t) / 0.03)
+    add('bomb-beep', beep, 0.16)
+    # Hands: a case is put down and opened, switches click, something is pushed home.
+    for order in [(0, 1, 2, 3), (2, 0, 3, 1)]:
+        clicks = [cut(lock, 1.225, 0.09), cut(pistol, 0.685, 0.09), cut(pistol, 1.185, 0.09), cut(cocking, 0.452, 0.1)]
+        parts = [(high(cut(first, 0.06, 0.36), 200), 0.8, 0), (whole(foot('boots', 2)), 0.25, 0.05)]
+        parts += [(high(clicks[k], 500), 0.7, 0.55 + 0.34 * i) for i, k in enumerate(order)]
+        parts += [(high(cut(first, 0.795, 0.4), 250), 0.5, 1.75)]
+        add('bomb-hands', mix(*parts), 0.13, down=0.08)
+    # The blast: our rifle recordings played three to four times slower, the push of deep air, and falling grit.
+    near, far = shots('AK-47', 'C_28P.wav'), shots('AK-47', 'C_34P.wav')
+    boom = fall(low(resample(near[0], 3.4), 2600), 1.7)
+    crack = fall(high(squash(near[1 % len(near)][:int(0.09 * RATE)], 3), 900), 0.12)
+    grit = high(resample(whole(foot('gravel', 1)), 1.1), 700)
+    more = high(resample(whole(foot('gravel', 3)), 0.9), 900)
+    add('bomb-blast', squash(mix((boom, 1, 0), (crack, 0.5, 0), (thump(95, 27, 1.1), 0.9, 0.004), (low(dust(0.9, 3500), 1500), 1.2, 0.01),
+                                 (fall(grit, 0.8), 0.16, 0.5), (fall(more, 0.8), 0.12, 0.85)), 1.8), 0.4, down=0.4)
+    roll = low(resample(far[0], 3.0), 900)[int(0.12 * RATE):int(3.6 * RATE)]
+    add('bomb-rumble', fall(roll * np.minimum(1, np.arange(len(roll)) / (0.12 * RATE)), 3.4), 0.16, down=0.9)
 
     # ---- One file for everything, with a little silence between the clips
     gap = np.zeros(int(0.02 * RATE))

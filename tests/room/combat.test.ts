@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { packPitch, packYaw } from '../../src/shared/math.ts';
 import { BTN } from '../../src/shared/movement.ts';
 import type { GameEvent } from '../../src/shared/protocol.ts';
-import { MAP } from '../../src/shared/map.ts';
+import { HOME } from '../../src/shared/map.ts';
 import { freshPlayer } from '../../src/shared/player.ts';
 import { Client, createRoom, inSim, startMatch, stubOf, until } from './helpers.ts';
 
@@ -15,10 +15,10 @@ async function faceOff(id: string): Promise<[Client, Client]> {
   const [a, b] = await startMatch(id);
   await inSim(id, (sim) => {
     sim.match.phaseEndTick = 0;
-    sim.players[0].state = { ...freshPlayer(MAP.spawns[0]), x: 7.5, z: 0 };
-    sim.players[1].state = { ...freshPlayer(MAP.spawns[1]), x: 11.7, z: 0 };
+    sim.players[0]!.state = { ...freshPlayer(HOME.spawns[0]), x: 7.5, z: 0 };
+    sim.players[5]!.state = { ...freshPlayer(HOME.spawns[1]), x: 11.7, z: 0 };
   });
-  await until(() => a.snapshots.at(-1)!.phase === 'live' && a.snapshots.at(-1)!.opponent!.x > 11);
+  await until(() => a.snapshots.at(-1)!.phase === 'live' && (a.body(5)?.x ?? 0) > 11);
   await scheduler.wait(450);
   return [a, b];
 }
@@ -32,34 +32,37 @@ describe('combat over the network', () => {
     await until(() => events(a).some((e) => e.t === 'hit') && events(b).some((e) => e.t === 'damaged'));
     const hit = events(a).find((e) => e.t === 'hit')!;
     expect(hit).toMatchObject({ armoured: true, kill: false });
-    await until(() => b.snapshots.at(-1)!.you.hp < 100);
-    expect(b.snapshots.at(-1)!.you.hp).toBe(100 - (hit.t === 'hit' ? hit.damage : 0));
-    expect(a.snapshots.at(-1)!.you.mags[0]).toBe(29);
+    await until(() => b.snapshots.at(-1)!.you!.hp < 100);
+    expect(b.snapshots.at(-1)!.you!.hp).toBe(100 - (hit.t === 'hit' ? hit.damage : 0));
+    expect(a.snapshots.at(-1)!.you!.mags[0]).toBe(29);
     expect(events(b).filter((e) => e.t === 'shot')).toHaveLength(1);
+    // Health of an enemy is nobody's business.
+    expect(a.body(5)!.hp).toBe(0);
   });
 
-  it('a kill wins the round, and the next one starts on the other side', async () => {
+  it('a kill wins the round, and the next one starts with rifles', async () => {
     const id = await createRoom();
     const [a, b] = await faceOff(id);
-    await inSim(id, (sim) => (sim.players[1].state.hp = 1));
+    await inSim(id, (sim) => (sim.players[5]!.state.hp = 1));
     shoot(a);
     await until(() => events(b).some((e) => e.t === 'kill'));
     await until(() => a.room()!.phase === 'roundEnd' && b.room()!.phase === 'roundEnd');
-    expect(a.room()).toMatchObject({ score: [1, 0], round: { number: 1, result: { winner: 0, reason: 'kill', hp: [100, 0] } } });
-    expect(a.snapshots.at(-1)!.opponent!.alive).toBe(false);
-    // The full 3 s of the result screen.
-    await until(() => b.snapshots.at(-1)!.you.hp === 100);
-    expect(b.snapshots.at(-1)!.you).toMatchObject({ life: 1, x: MAP.spawns[0].x, slot: 0, helmet: true });
-    expect(a.snapshots.at(-1)!.you.x).toBe(MAP.spawns[1].x);
+    expect(a.room()).toMatchObject({ score: [1, 0], round: { number: 1, result: { winner: 0, reason: 'kill' } } });
+    expect(a.body(5)!.alive).toBe(false);
+    expect(a.room()!.seats[0]).toMatchObject({ kills: 1, deaths: 0 });
+    expect(a.room()!.seats[5]).toMatchObject({ kills: 0, deaths: 1 });
+    // The full 4 s of the result screen.
+    await until(() => b.snapshots.at(-1)!.you!.hp === 100);
+    expect(b.snapshots.at(-1)!.you).toMatchObject({ life: 1, slot: 0, helmet: true });
     await until(() => b.room()!.phase === 'freeze');
-    expect(b.room()).toMatchObject({ score: [1, 0], round: { number: 2, liveTicks: 3600, result: null } });
-  });
+    expect(b.room()).toMatchObject({ score: [1, 0], round: { number: 2, liveTicks: 4500, result: null } });
+  }, 15_000);
 
   it('keeps health, ammunition, score and time through a reconnect', async () => {
     const id = await createRoom();
     const [a, b] = await faceOff(id);
     await inSim(id, (sim) => {
-      Object.assign(sim.players[1].state, { hp: 37, armour: 12, slot: 1, mags: [4, 9] });
+      Object.assign(sim.players[5]!.state, { hp: 37, armour: 12, slot: 1, mags: [4, 9] });
       sim.match.score = [2, 3];
       sim.match.phaseEndTick = sim.tick + 1200;
     });

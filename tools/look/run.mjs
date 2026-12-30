@@ -11,7 +11,7 @@ try {
   const page = await browser.newPage({ viewport: { width: +w, height: +h } });
   page.on('pageerror', (e) => console.log('ERROR', e.message));
   page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) console.log(`${m.type()}:`, m.text().slice(0, 700)); });
-  await page.goto(`http://localhost:${process.env.LOOK_PORT ?? 4192}/tools/look/index.html?quality=${quality}`);
+  await page.goto(`http://localhost:${process.env.LOOK_PORT ?? 4192}/tools/look/index.html?quality=${quality}&map=${process.env.LOOK_MAP ?? 'depot'}`);
   await page.waitForFunction(() => 'loading' in window);
   const start = Date.now();
   await page.evaluate(() => window.loading);
@@ -25,6 +25,11 @@ try {
     }
   }
   console.log(JSON.stringify(await page.evaluate(() => window.r.stats())));
+  if (process.argv.includes('--gaps')) {
+    const { compared, list } = await page.evaluate(() => window.gaps(20000, 0.25));
+    console.log(`${compared} looks compared with the walls that stop players, ${list.length} places differ`);
+    for (const l of list.slice(0, 40)) console.log('  ', l);
+  }
   if (process.argv.includes('--bounce')) for (const at of [[-2.2, 1.9, 0], [-11.5, 1.5, 0.6], [-8.9, 1.5, 11], [-16, 1.5, 0], [0, 1.5, 9], [-13.9, 1.5, -6]]) console.log('bounced light at', at.join(' '), (await page.evaluate((a) => window.bounce(a), at)).toFixed(2));
 } finally {
   await browser.close();

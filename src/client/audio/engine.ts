@@ -1,6 +1,6 @@
 import { download } from '../net/download.ts';
 import { isGun, KNIFE, RELOAD_SOUNDS, SOUND, WEAPONS, type Slot } from '../../shared/config.ts';
-import { MAP, type Vec3 } from '../../shared/map.ts';
+import { HOME, type Solid, type Vec3 } from '../../shared/map.ts';
 import { blockedShare, type Noise, type Surface } from '../../shared/sounds.ts';
 import clips from './clips.json' with { type: 'json' };
 import { lowpassHz, noiseGain, roomImpulse, shotLayers, Shuffle, volumeGain, wallGain } from './mix.ts';
@@ -22,8 +22,8 @@ interface Voice {
   at: Vec3;
   distance: number;
   endsAt: number;
-  /** Moves with the opponent, and stops when their hands do something else. */
-  handling: boolean;
+  /** Whose hands make it. It moves with them, and stops when their hands do something else. */
+  hands: number | null;
 }
 
 /** Everything the player hears. The own gun is plain stereo, everything else has a place in the world. */
@@ -43,6 +43,8 @@ export class AudioEngine {
   private lastWallCheck = 0;
   private slider: number = SOUND.defaultVolume;
   private kind: Output = 'headphones';
+  /** The walls of the map we are on. */
+  solids: readonly Solid[] = HOME.solids;
 
   // ---- Setting up
 
@@ -65,7 +67,7 @@ export class AudioEngine {
 
   /** Silent sounds through every part, so the first real one does not have to wait for anything. */
   private warmUp(): void {
-    this.positioned([this.source('step-stone', 0)], [0, 1, -3], 1, 1, false);
+    this.positioned([this.source('step-stone', 0)], [0, 1, -3], 1, 1, null);
     this.tail('own', 'rifle-tail', 0, 0, 5000);
   }
 
@@ -146,8 +148,8 @@ export class AudioEngine {
     [l.upX.value, l.upY.value, l.upZ.value] = up;
   }
 
-  /** Once per frame. opponent is where their hands are, or null. */
-  update(ear: Vec3, yaw: number, pitch: number, opponent: Vec3 | null): void {
+  /** Once per frame. people: whom we see now, by seat. */
+  update(ear: Vec3, yaw: number, pitch: number, people: ReadonlyMap<number, { x: number; y: number; z: number }>): void {
     const { ctx } = this;
     if (!ctx) return;
     this.face(ear, yaw, pitch);
@@ -156,16 +158,17 @@ export class AudioEngine {
     const check = now - this.lastWallCheck >= 1 / SOUND.wallChecksPerSecond;
     if (check) this.lastWallCheck = now;
     for (const v of this.voices) {
-      if (v.handling && opponent) {
-        v.at = opponent;
-        this.place(v.panner, opponent);
+      const who = v.hands === null ? undefined : people.get(v.hands);
+      if (who) {
+        v.at = [who.x, who.y + SOUND.sourceHeight, who.z];
+        this.place(v.panner, v.at);
       }
       if (check) this.muffle(v, now);
     }
   }
 
   private muffle(v: Voice, now: number | null): void {
-    const blocked = blockedShare(MAP.solids, this.ear, v.at);
+    const blocked = blockedShare(this.solids, this.ear, v.at);
     const [hz, gain] = [lowpassHz(v.distance, blocked), wallGain(blocked)];
     if (now === null) {
       v.filter.frequency.value = hz;
@@ -207,7 +210,7 @@ export class AudioEngine {
     return s.source;
   }
 
-  private positioned(parts: ReturnType<AudioEngine['source']>[], at: Vec3, distance: number, send: number, handling: boolean): void {
+  private positioned(parts: ReturnType<AudioEngine['source']>[], at: Vec3, distance: number, send: number, hands: number | null): void {
     const { ctx } = this;
     const real = parts.filter((p) => p !== null);
     if (!ctx || real.length === 0) return;
@@ -218,7 +221,7 @@ export class AudioEngine {
     });
     this.place(panner, at);
     const v: Voice = {
-      sources: real.map((p) => p.source), panner, at, distance, handling,
+      sources: real.map((p) => p.source), panner, at, distance, hands,
       filter: new BiquadFilterNode(ctx, { type: 'lowpass', Q: 0.5 }), wall: new GainNode(ctx),
       endsAt: ctx.currentTime + Math.max(...real.map((p) => p.seconds)),
     };
@@ -280,33 +283,33 @@ export class AudioEngine {
       this.count('slice');
       const far = this.distanceTo(at);
       const gain = SOUND.level.other.slice * noiseGain(far, SOUND.range.slice);
-      if (gain > 0) this.positioned([this.source('knife-swing', gain)], at, far, SOUND.send.noise, false);
+      if (gain > 0) this.positioned([this.source('knife-swing', gain)], at, far, SOUND.send.noise, null);
       return;
     }
     this.count('shot');
     const gun = slot === 0 ? 'rifle' : 'pistol';
     const d = this.distanceTo(at);
     const [layer, level] = [shotLayers(d), SOUND.level.other];
-    this.positioned([this.source(`${gun}-crack`, level.crack * layer.crack), this.source(`${gun}-body`, level.body * layer.body)], at, d, SOUND.send.shot, false);
-    const blocked = blockedShare(MAP.solids, this.ear, at);
+    this.positioned([this.source(`${gun}-crack`, level.crack * layer.crack), this.source(`${gun}-body`, level.body * layer.body)], at, d, SOUND.send.shot, null);
+    const blocked = blockedShare(this.solids, this.ear, at);
     const across = ((at[0] - this.ear[0]) * Math.cos(this.yaw) - (at[2] - this.ear[2]) * Math.sin(this.yaw)) / Math.max(d, 1);
     // An echo comes from the whole hall, so it leans only a little to the side of the gun.
     this.tail('other', `${gun}-tail`, level.tail * layer.tail * wallGain(blocked / 2), across * 0.4, lowpassHz(d * 2, blocked * 0.6));
   }
 
-  /** at is the player's feet. null means our own body. */
-  noise(noise: Noise, slot: Slot, ground: Surface, at: Vec3 | null): void {
+  /** at is the player's feet and seat is theirs. null means our own body. */
+  noise(noise: Noise, slot: Slot, ground: Surface, at: Vec3 | null, seat = 0): void {
     this.count(`${at ? 'other' : 'own'}-${noise}`);
-    if (noise === 'reload' || noise === 'deploy') return this.handling(noise, slot, at);
-    const name = noise === 'step' ? `step-${ground}` : noise === 'jump' ? 'jump' : `land-${ground}`;
+    if (noise === 'reload' || noise === 'deploy') return this.handling(noise, slot, at, seat);
+    const name = noise === 'step' ? `step-${ground}` : noise === 'jump' ? 'jump' : noise === 'bomb' ? 'bomb-hands' : `land-${ground}`;
     if (!at) return void this.plain(name, SOUND.level.own[noise], SOUND.send.own / 2);
     const from: Vec3 = [at[0], at[1] + SOUND.sourceHeight, at[2]];
     const d = this.distanceTo(from);
-    this.positioned([this.source(name, SOUND.level.other[noise] * noiseGain(d, SOUND.range[noise]))], from, d, SOUND.send.noise, false);
+    this.positioned([this.source(name, SOUND.level.other[noise] * noiseGain(d, SOUND.range[noise]))], from, d, SOUND.send.noise, null);
   }
 
-  private handling(noise: 'reload' | 'deploy', slot: Slot, at: Vec3 | null): void {
-    this.stopHandling(at !== null);
+  private handling(noise: 'reload' | 'deploy', slot: Slot, at: Vec3 | null, seat: number): void {
+    this.stopHandling(at && seat);
     const parts = noise === 'reload' && isGun(slot)
       ? RELOAD_SOUNDS[slot].map(([share, name]) => [share * WEAPONS[slot].reloadSeconds, name] as const)
       : [[0.02, (['rifle-deploy', 'pistol-deploy', 'knife-deploy'] as const)[slot]] as const];
@@ -318,25 +321,26 @@ export class AudioEngine {
     const from: Vec3 = [at[0], at[1] + SOUND.sourceHeight, at[2]];
     const d = this.distanceTo(from);
     const gain = SOUND.level.other[noise] * noiseGain(d, SOUND.range[noise]);
-    if (gain > 0) this.positioned(parts.map(([delay, name]) => this.source(name, gain, delay)), from, d, SOUND.send.noise, true);
+    if (gain > 0) this.positioned(parts.map(([delay, name]) => this.source(name, gain, delay)), from, d, SOUND.send.noise, seat);
   }
 
-  /** A reload that was broken off must go quiet. */
-  stopHandling(other: boolean): void {
-    if (!other) {
+  /** A reload that was broken off must go quiet. null: our own, 'all': everybody's. */
+  stopHandling(whose: number | null | 'all'): void {
+    if (whose === null || whose === 'all') {
       this.stop(this.ownHandling);
       this.ownHandling = [];
-      return;
+      if (whose === null) return;
     }
-    for (const v of this.voices) if (v.handling) this.stop(v.sources);
-    this.voices = this.voices.filter((v) => !v.handling);
+    const theirs = (v: Voice): boolean => v.hands !== null && (whose === 'all' || v.hands === whose);
+    for (const v of this.voices) if (theirs(v)) this.stop(v.sources);
+    this.voices = this.voices.filter((v) => !theirs(v));
   }
 
   impact(surface: Surface, at: Vec3): void {
     this.count('impact');
     const d = this.distanceTo(at);
     const gain = SOUND.level.impact * noiseGain(d, 40, SOUND.halfAtM.impact);
-    this.positioned([this.source(`impact-${surface}`, gain)], at, d, SOUND.send.noise, false);
+    this.positioned([this.source(`impact-${surface}`, gain)], at, d, SOUND.send.noise, null);
   }
 
   /** Our own empty shell reaches the floor. */
@@ -367,8 +371,25 @@ export class AudioEngine {
     this.plain('hurt', SOUND.level.hurt);
   }
 
-  /** start: the round goes live. reveal: both positions are now shown. */
-  signal(what: 'start' | 'reveal' | 'won' | 'lost'): void {
+  /** The bomb beeps. Everybody nearby hears where it is. */
+  beep(at: Vec3): void {
+    this.count('beep');
+    const d = this.distanceTo(at);
+    const gain = SOUND.level.beep * noiseGain(d, SOUND.range.beep);
+    if (gain > 0) this.positioned([this.source('bomb-beep', gain)], at, d, SOUND.send.noise, null);
+  }
+
+  /** It goes off. The whole map hears it. */
+  explosion(at: Vec3): void {
+    this.count('explosion');
+    const d = this.distanceTo(at);
+    const near = shotLayers(d);
+    this.positioned([this.source('bomb-blast', SOUND.level.blast * Math.max(0.35, near.body))], at, d, SOUND.send.shot, null);
+    this.tail('bomb', 'bomb-rumble', SOUND.level.blast * 0.8, 0, 6000);
+  }
+
+  /** start: the round goes live. planted and defused: news about the bomb for everybody. */
+  signal(what: 'start' | 'won' | 'lost' | 'planted' | 'defused'): void {
     this.count(what);
     this.plain(`signal-${what}`, SOUND.level.signal);
   }

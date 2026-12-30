@@ -1,17 +1,15 @@
-import { PRACTICE, TICK_MS, TICK_RATE, WEAPONS } from '../../shared/config.ts';
-import type { Part } from '../../shared/hitboxes.ts';
-import { MAP } from '../../shared/map.ts';
+import { PRACTICE, TEAM, TICK_MS, TICK_RATE, WEAPONS } from '../../shared/config.ts';
+import { HOME } from '../../shared/map.ts';
 import { packPitch, packYaw } from '../../shared/math.ts';
 import { freshPlayer } from '../../shared/player.ts';
-import { strike } from '../../shared/strike.ts';
+import { strikeFirst } from '../../shared/strike.ts';
 import type { Shot } from '../../shared/weapons.ts';
-import type { GameFeedback } from '../game.ts';
-import { AimKey } from '../input/aimKey.ts';
+import type { Eye, GameFeedback } from '../game.ts';
 import type { Keyboard } from '../input/keyboard.ts';
 import type { Mouse } from '../input/mouse.ts';
-import type { OpponentView } from '../net/interpolation.ts';
+import type { BodyView } from '../net/interpolation.ts';
 import { Prediction } from '../net/prediction.ts';
-import { Targets, type Kind, type Target } from './targets.ts';
+import { Targets, type Kind } from './targets.ts';
 
 export interface Score {
   points: number;
@@ -33,7 +31,7 @@ export interface PracticeFeedback extends GameFeedback {
 export class Practice {
   readonly prediction = new Prediction();
   /** Where the bots are on screen. Shots are judged by exactly this. */
-  views: OpponentView[] = [];
+  views: BodyView[] = [];
   score: Score = { points: 0, shots: 0, hits: 0, kills: 0, heads: 0 };
   /** Ticks left, or null without a limit. */
   left: number | null = null;
@@ -41,7 +39,6 @@ export class Practice {
   phase: 'ready' | 'playing' | 'over' = 'ready';
   readonly targets: Targets;
   private accumulator = 0;
-  private readonly aimKey = new AimKey();
   private readonly mouse: Mouse;
   private readonly keyboard: Keyboard;
   private readonly feedback: PracticeFeedback;
@@ -62,7 +59,6 @@ export class Practice {
     this.mouse.yaw = PRACTICE.start.yaw;
     this.mouse.pitch = 0;
     this.accumulator = 0;
-    this.aimKey.reset();
     this.score = { points: 0, shots: 0, hits: 0, kills: 0, heads: 0 };
     this.targets.start(kind, this.prediction.state!, this.mouse.yaw);
     this.feedback.spawned();
@@ -75,7 +71,7 @@ export class Practice {
   }
 
   /** Time stands still while running is false. */
-  frame(frameMs: number, running: boolean): { x: number; y: number; z: number } | null {
+  frame(frameMs: number, running: boolean): Eye | null {
     if (running && this.phase === 'playing') {
       this.accumulator = Math.min(this.accumulator + frameMs, 250);
       while (this.accumulator >= TICK_MS && this.phase === 'playing') {
@@ -85,15 +81,15 @@ export class Practice {
     }
     const alpha = this.accumulator / TICK_MS;
     const eye = this.prediction.eye(alpha, frameMs / 1000);
-    if (eye) this.views = this.targets.list.map((t) => t.view(alpha, [eye.x, eye.y, eye.z]));
-    return eye;
+    if (eye) this.views = this.targets.list.map((t, i) => t.view(alpha, [eye.x, eye.y, eye.z], TEAM.size + i));
+    return eye && { ...eye, turned: null };
   }
 
   private step(): void {
     const { prediction, mouse } = this;
     const me = prediction.state!;
     const shot = prediction.apply({
-      seq: 0, buttons: this.aimKey.read(this.keyboard.take(), me), yaw: packYaw(mouse.yaw), pitch: packPitch(mouse.pitch), viewTime: 0,
+      seq: 0, buttons: this.keyboard.take(), yaw: packYaw(mouse.yaw), pitch: packPitch(mouse.pitch), viewTime: 0,
     });
     prediction.settle();
     // There is always another magazine.
@@ -114,18 +110,10 @@ export class Practice {
     const { score, views } = this;
     const { list } = this.targets;
     score.shots++;
-    let reach = Infinity;
-    let first: { target: Target; part: Part; view: OpponentView } | null = null;
-    for (const [i, view] of views.entries()) {
-      const target = list[i]!;
-      const { hit } = strike(MAP.solids, shot, view.alive && target.alive ? view : null);
-      if (!hit || hit.dist >= reach) continue;
-      reach = hit.dist;
-      first = { target, part: hit.part, view };
-    }
-    if (!first) return;
-    const { target, part, view } = first;
-    const d = target.hit(shot.slot, part, reach);
+    const { hit, who } = strikeFirst(HOME.solids, shot, views.map((view, i) => (view.alive && list[i]!.alive ? view : null)));
+    if (!hit) return;
+    const [target, view, { part }] = [list[who]!, views[who]!, hit];
+    const d = target.hit(shot.slot, part, hit.dist);
     score.hits++;
     this.feedback.event({ t: 'hit', part, damage: d.hp, armoured: d.armoured, kill: d.kill }, view);
     if (!d.kill) return;
@@ -134,7 +122,7 @@ export class Practice {
     score.kills++;
     if (head) score.heads++;
     score.points += points;
-    this.feedback.event({ t: 'kill', seat: 0, slot: shot.slot, headshot: head });
+    this.feedback.event({ t: 'kill', seat: 0, victim: view.seat, weapon: shot.slot, headshot: head });
     this.feedback.scored(points, head);
   }
 }

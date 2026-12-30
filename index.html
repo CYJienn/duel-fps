@@ -2,11 +2,11 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="robots" content="noindex" />
     <meta name="referrer" content="same-origin" />
     <meta property="og:title" content="Duel" />
-    <meta property="og:description" content="You have been invited to a 1v1 duel." />
+    <meta property="og:description" content="You have been invited to a battle." />
     <title>Duel</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%2314171a'/><path d='M8 2v4M8 10v4M2 8h4M10 8h4' stroke='%23e8b04b' stroke-width='1.6'/></svg>" />
   </head>
@@ -18,16 +18,21 @@
       <div id="aim" hidden></div>
       <div id="hitmarker" hidden></div>
       <div id="hurt" hidden></div>
-      <div id="score"><span id="us"></span><b id="our-score"></b><b id="clock"></b><b id="their-score"></b><span id="them"></span></div>
-      <div id="enemy" hidden></div>
+      <div id="score">
+        <span id="us"></span><span id="our-team"></span><b id="our-score"></b><b id="clock"></b><b id="their-score"></b><span id="their-team"></span><span id="them"></span>
+      </div>
+      <div id="bomb" hidden></div>
+      <div id="tags"></div>
       <div id="note" hidden></div>
+      <div id="task" hidden><span></span><i></i></div>
+      <div id="watch" hidden><b></b><span></span></div>
       <div id="health"><span>Health</span> <b id="hp"></b> <span>Armour</span> <b id="armour"></b></div>
       <div id="corner">
         <div id="arms"></div>
         <div id="gun"><span id="weapon"></span> <b id="ammo"></b> <span id="spare"></span></div>
       </div>
-      <div id="ping"></div>
-      <div id="kills"></div>
+      <div id="side"><canvas id="radar"></canvas><div id="below"><span id="place"></span><span id="ping"></span></div><div id="kills"></div></div>
+      <div id="table" hidden></div>
       <div id="middle"><div id="banner"></div><div id="detail"></div></div>
       <pre id="debug" hidden></pre>
     </div>

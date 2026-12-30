@@ -1,5 +1,8 @@
-import { BOT_LEVELS, PRACTICE, QUALITY, SOUND, VIEW, type BotLevel, type Quality } from '../../shared/config.ts';
+import { PRACTICE, QUALITY, SOUND, TEAM, TOUCH, VIEW, type BotLevel, type Quality, type TeamSize } from '../../shared/config.ts';
+import { BODIES, lookFrom, SKINS, type BodyKind, type Look } from '../../shared/look.ts';
+import { MAP_IDS, MAPS } from '../../shared/map.ts';
 import { clamp } from '../../shared/math.ts';
+import { setupFrom, type Setup } from '../../shared/protocol.ts';
 import type { Output } from '../audio/engine.ts';
 import { KINDS, type Kind } from '../practice/targets.ts';
 import { h } from './dom.ts';
@@ -12,11 +15,30 @@ export const loadSensitivity = (): number =>
 export const loadName = (): string => localStorage.getItem(NAME) ?? '';
 export const saveName = (name: string): void => localStorage.setItem(NAME, name);
 
-const BOT_LEVEL = 'duel:bot';
-export const loadBotLevel = (): BotLevel => BOT_LEVELS.find((l) => l === localStorage.getItem(BOT_LEVEL)) ?? 'easy';
+/** Anything that was saved as JSON. Null when there is nothing or it is broken. */
+function saved(key: string): unknown {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? 'null');
+  } catch {
+    return null;
+  }
+}
 
-const BOT_TEXT: Record<BotLevel, readonly [string, string]> = {
-  easy: ['Easy', 'Slow to react and misses a lot. For learning the map and the guns.'],
+const LOOK = 'duel:look';
+export const loadLook = (): Look => lookFrom(saved(LOOK));
+
+const SETUP = 'duel:setup';
+/** What the player chose for the last battle. */
+export const loadSetup = (): Setup => setupFrom(saved(SETUP)) ?? { size: 1, map: 'random', bots: true, level: 'easy' };
+export const saveSetup = (setup: Setup): void => localStorage.setItem(SETUP, JSON.stringify(setup));
+
+const BRIEFED = 'duel:briefed';
+/** The guide opens by itself once, before the first battle. */
+export const wasBriefed = (): boolean => localStorage.getItem(BRIEFED) === 'true';
+export const setBriefed = (): void => localStorage.setItem(BRIEFED, 'true');
+
+export const BOT_TEXT: Record<BotLevel, readonly [string, string]> = {
+  easy: ['Easy', 'Slow to react and misses a lot. For learning the maps and the guns.'],
   medium: ['Medium', 'Notices you quickly, but often shoots too early.'],
   hard: ['Hard', 'Stops before it shoots, listens for your steps and hides to reload.'],
   expert: ['Expert', 'Fast, goes for the head and hears every loud step.'],
@@ -24,7 +46,7 @@ const BOT_TEXT: Record<BotLevel, readonly [string, string]> = {
 
 /** A row of buttons of which one is chosen, with a line about that one. */
 function oneOf<T extends string>(name: string, title: string, texts: Record<T, readonly [string, string]>, now: T, set: (v: T) => void): HTMLElement {
-  const about = h('p', { cls: 'about' }, texts[now][1]);
+  const about = h('p', { cls: 'about', hidden: Object.values<readonly [string, string]>(texts).every(([, t]) => t === '') }, texts[now][1]);
   const options = (Object.keys(texts) as T[]).map((value) => {
     const pick = h('input', { type: 'radio', name, value, checked: value === now });
     pick.onchange = () => {
@@ -36,11 +58,53 @@ function oneOf<T extends string>(name: string, title: string, texts: Record<T, r
   return h('fieldset', { cls: 'levels' }, h('legend', {}, title), h('div', {}, ...options), about);
 }
 
-export const botControl = (now: BotLevel, set: (level: BotLevel) => void): HTMLElement =>
-  oneOf('bot', 'Bot level', BOT_TEXT, now, (level) => {
-    localStorage.setItem(BOT_LEVEL, level);
-    set(level);
+export const sizeText = (size: TeamSize): string => `${size} against ${size}`;
+export const sizeControl = (now: TeamSize, set: (size: TeamSize) => void): HTMLElement =>
+  oneOf('size', 'Players', Object.fromEntries(TEAM.sizes.map((n) => [String(n), [`${n}v${n}`, '']])) as Record<string, readonly [string, string]>,
+    String(now), (v) => set(Number(v) as TeamSize));
+
+/** Everything the owner of a room can choose. */
+export function setupControls(now: Setup, set: (setup: Setup) => void): HTMLElement[] {
+  const change = (part: Partial<Setup>): void => set({ ...now, ...part });
+  const maps = { random: ['Random', 'Another map for every match.'], ...Object.fromEntries(MAP_IDS.map((id) => [id, [MAPS[id].name, MAPS[id].about]])) } as unknown as Record<Setup['map'], readonly [string, string]>;
+  return [
+    sizeControl(now.size, (size) => change({ size })),
+    oneOf('map', 'Map', maps, now.map, (map) => change({ map })),
+    oneOf('bots', 'Empty places', { yes: ['Bots', ''], no: ['Stay empty', ''] }, now.bots ? 'yes' : 'no', (v) => change({ bots: v === 'yes' })),
+    ...(now.bots ? [oneOf('level', 'Bot level', BOT_TEXT, now.level, (level) => change({ level }))] : []),
+  ];
+}
+
+const BODY_TEXT: Record<BodyKind, readonly [string, string]> = {
+  male: ['Male', ''],
+  // Take this text away when public/assets has the female soldier.
+  female: ['Female', 'Stand-in: the female soldier is not in the game yet, so everybody sees the male one for now.'],
+};
+/** Gender and skin colour. Saved at once. change is called after every choice. */
+export function lookControls(change: () => void): HTMLElement[] {
+  const look = loadLook();
+  const save = (): void => {
+    localStorage.setItem(LOOK, JSON.stringify(look));
+    change();
+  };
+  const tones = SKINS.map((tone, i) => {
+    const pick = h('input', { type: 'radio', name: 'skin', value: String(i), checked: i === look.skin, ariaLabel: `Skin tone ${i + 1} of ${SKINS.length}, from light to dark` });
+    pick.onchange = () => {
+      look.skin = i;
+      save();
+    };
+    const dot = h('span', {});
+    dot.style.background = tone;
+    return h('label', {}, pick, dot);
   });
+  return [
+    oneOf('body', 'Gender', Object.fromEntries(BODIES.map((b) => [b, BODY_TEXT[b]])) as typeof BODY_TEXT, look.body, (body) => {
+      look.body = body;
+      save();
+    }),
+    h('fieldset', { cls: 'tones' }, h('legend', {}, 'Skin colour'), h('div', {}, ...tones)),
+  ];
+}
 
 const { points } = PRACTICE;
 const KIND_TEXT: Record<Kind, readonly [string, string]> = {
@@ -162,6 +226,24 @@ export const outputControl = (now: Output, set: (v: Output) => void): HTMLElemen
     localStorage.setItem(OUTPUT, v);
     set(v);
   });
+
+const TOUCH_SENS = 'duel:touch';
+export const loadTouch = (): number => clamp(Number(localStorage.getItem(TOUCH_SENS)) || 1, TOUCH.speed.min, TOUCH.speed.max);
+/** On a phone, instead of the mouse sensitivity. */
+export function touchControl(get: () => number, set: (v: number) => void): HTMLElement {
+  const label = h('label', { htmlFor: 'touch-speed' });
+  const text = (): void => {
+    label.textContent = `Turning speed: ${Math.round(get() * 100)}%`;
+  };
+  const slider = h('input', { id: 'touch-speed', type: 'range', min: String(TOUCH.speed.min), max: String(TOUCH.speed.max), step: '0.05', value: String(get()) });
+  slider.oninput = () => {
+    set(Number(slider.value));
+    localStorage.setItem(TOUCH_SENS, slider.value);
+    text();
+  };
+  text();
+  return h('div', {}, label, slider);
+}
 
 const CROSSHAIR = 'duel:crosshair';
 const COLOURS = { green: 'Green', cyan: 'Cyan', yellow: 'Yellow', white: 'White' } as const;

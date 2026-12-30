@@ -1,9 +1,10 @@
 import { TICK_RATE } from '../../src/shared/config.ts';
-import type { Vec3 } from '../../src/shared/map.ts';
+import { newBomb } from '../../src/shared/bomb.ts';
+import { HOME, type Vec3 } from '../../src/shared/map.ts';
 import { newMatch } from '../../src/shared/match.ts';
 import { packPitch, packYaw } from '../../src/shared/math.ts';
 import { BTN, eyeHeight } from '../../src/shared/movement.ts';
-import { findPath } from '../../src/shared/nav.ts';
+import { navOf } from '../../src/shared/nav.ts';
 import type { Command } from '../../src/shared/protocol.ts';
 import { recoilOffset } from '../../src/shared/weapons.ts';
 import { Simulation } from '../../src/server/simulation.ts';
@@ -17,6 +18,8 @@ import { DEMO } from '../../src/client/ui/demo.ts';
 const SEED = 20;
 /** Seconds into the last fight at which the opponent steps out. */
 const OUT = 2.6;
+/** In zone B, where the wall hides us from the east. */
+const BOMB_AT: readonly [number, number] = [-3.7, -8.1];
 const turn = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 const RAD = Math.PI / 180;
 
@@ -34,21 +37,21 @@ class Hands {
   /** Pull the mouse down against the climbing gun: 0 not at all, 1 completely. */
   pull = 0;
   private turning = { yaw: 0, pitch: 0 };
-  readonly seat: 0 | 1;
+  readonly seat: 0 | 5;
   private seq = 0;
 
-  constructor(seat: 0 | 1, yaw: number) {
+  constructor(seat: 0 | 5, yaw: number) {
     this.seat = seat;
     this.yaw = this.look = yaw;
   }
 
   arrived(sim: Simulation, within = 0.35): boolean {
-    const { x, z } = sim.players[this.seat].state;
+    const { x, z } = sim.players[this.seat]!.state;
     return !this.goal || Math.hypot(this.goal[0] - x, this.goal[1] - z) < within;
   }
 
   command(sim: Simulation): Command {
-    const s = sim.players[this.seat].state;
+    const s = sim.players[this.seat]!.state;
     let [yaw, pitch] = [this.look as number, 0];
     if (typeof this.look !== 'number') {
       const [x, y, z] = [this.look[0] - s.x, this.look[1] - s.y - eyeHeight(s.crouch), this.look[2] - s.z];
@@ -86,16 +89,17 @@ export interface Take {
 }
 
 export function demo(): Take {
-  // Round 11 at 6 to 4: whoever wins this one wins the match if it is us.
-  const sim = new Simulation(SEED, { tick: 0, match: { ...newMatch(0), round: 11, score: [6, 4] }, players: null });
+  // Round 5 at 3 to 1. We attack from the west and carry the bomb.
+  const match = { ...newMatch(0, 1, HOME, SEED), round: 5, score: [3, 1] as [number, number], layout: 0, bomb: newBomb(0) };
+  const sim = new Simulation({ seed: SEED, map: HOME, size: 1 }, { tick: 0, match, players: null, seats: [0, 5], tallies: [] });
   const me = new Hands(0, -90 * RAD);
-  const them = new Hands(1, 90 * RAD);
+  const them = new Hands(5, 90 * RAD);
   const tick = (commands: [Command, Command]): void => {
-    commands.forEach((c, i) => sim.players[i as 0 | 1].queue.push([c]));
+    commands.forEach((c, i) => sim.players[i * 5]!.queue.push([c]));
     sim.step();
   };
   while (sim.match.phase === 'freeze') tick([me.command(sim), them.command(sim)]);
-  sim.players[0].events = [];
+  sim.players[0]!.events = [];
 
   const starts = DEMO.map((_, i) => DEMO.slice(0, i).reduce((sum, s) => sum + s.seconds, 0));
   const at = Object.fromEntries(DEMO.map((s, i) => [s.id, starts[i]!]));
@@ -104,7 +108,7 @@ export function demo(): Take {
   const corner: Vec3 = [-1.5, 1.45, -4.3];
   /** Behind the pillar, out of our sight. */
   const hidden: Vec3 = [1.4, 0, -4.1];
-  const theirWay = findPath([16.5, 0, 0], hidden)!.map(([x, , z]) => [x, z] as const);
+  const theirWay = navOf(HOME).findPath([16.5, 0, 0], hidden)!.map(([x, , z]) => [x, z] as const);
   let step = 0;
   let t = 0;
   /** Between two moments of the current scene. */
@@ -112,8 +116,8 @@ export function demo(): Take {
   const after = (scene: string, from = 0): boolean => t >= at[scene]! + from;
 
   const direct = (): void => {
-    const s = sim.players[0].state;
-    const foe = sim.players[1].state;
+    const s = sim.players[0]!.state;
+    const foe = sim.players[5]!.state;
     me.buttons = 0;
     if (!after('spray')) {
       if (me.arrived(sim, 1.1) && step < way.length) me.goal = way[step++]!;
@@ -131,7 +135,7 @@ export function demo(): Take {
       me.speed = 7;
       me.pull = during('spray', 0.9, 2.2) ? 0.35 : 1;
       if (during('spray', 0.75, 1.95) || during('spray', 2.75, 2.98) || during('spray', 3.45, 3.68)) me.buttons |= BTN.fire;
-    } else if (!after('aim')) {
+    } else if (!after('plant')) {
       me.pull = 0;
       me.goal = during('reload', 0.1, 2.6) ? [-6.3, -7.6] : [-5.7, -8.3];
       me.look = during('reload', 2.9, 4.4) ? wall : [-1.5, 1.45, -4.2];
@@ -142,6 +146,12 @@ export function demo(): Take {
       if (during('reload', 4.3, 4.4)) me.buttons |= BTN.slot3;
       if (during('reload', 5.1, 5.15)) me.buttons |= BTN.fire;
       if (during('reload', 5.85, 5.95)) me.buttons |= BTN.slot1;
+    } else if (!after('aim')) {
+      // Into the zone, both hands at the bomb, and back behind the corner.
+      me.speed = 6;
+      me.goal = after('plant', 4.35) ? [-4.9, -7.5] : BOMB_AT;
+      me.look = after('plant', 4.5) ? corner : [BOMB_AT[0] + 0.9, 0.2, BOMB_AT[1] + 0.6];
+      if (during('plant', 0.95, 4.35)) me.buttons |= BTN.use;
     } else {
       const seen = foe.hp > 0 && foe.x < -0.7;
       me.goal = after('aim', 2.9) ? null : [-4.9, -7.5];
@@ -158,8 +168,9 @@ export function demo(): Take {
     them.speed = 8;
     if (!after('aim', OUT)) {
       if (theirWay.length > 1 && them.arrived(sim)) theirWay.shift();
-      them.goal = theirWay[0]!;
-      them.look = [them.goal[0], 1.6, them.goal[1]];
+      const [x, z] = theirWay[0]!;
+      them.goal = [x, z];
+      them.look = [x, 1.6, z];
       if (after('aim', OUT - 1)) them.look = [s.x, 1.7, s.z];
     } else {
       them.goal = !after('aim', OUT + 0.95) ? [-2.8, -5] : [-2.2, -4.8];
@@ -173,8 +184,8 @@ export function demo(): Take {
     step: () => {
       direct();
       take.last = me.command(sim);
-      // The match ends after its last result. The picture stays.
-      if (sim.change !== 'over') tick([take.last, them.command(sim)]);
+      // The picture stays when the result is over.
+      if (sim.match.round === 5) tick([take.last, them.command(sim)]);
       t += 1 / TICK_RATE;
       take.seconds = t;
     },

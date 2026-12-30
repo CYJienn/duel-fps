@@ -210,3 +210,52 @@ export function trace(solids: readonly Solid[], from: readonly number[], dir: re
 /** Distance along a ray to the first solid, or Infinity. */
 export const raycast = (solids: readonly Solid[], from: readonly number[], dir: readonly number[]): number =>
   trace(solids, from, dir)?.dist ?? Infinity;
+
+/** Whether anything solid is between two points. Stops at the first thing it finds, so it is quicker than trace. */
+export function blocked(solids: readonly Solid[], a: readonly number[], b: readonly number[]): boolean {
+  const [ox, oy, oz] = [a[0]!, a[1]!, a[2]!];
+  const [dx, dy, dz] = [b[0]! - ox, b[1]! - oy, b[2]! - oz];
+  const [west, east] = [Math.min(ox, b[0]!), Math.max(ox, b[0]!)];
+  const [north, south] = [Math.min(oz, b[2]!), Math.max(oz, b[2]!)];
+  for (const s of solids) {
+    // Most solids are nowhere near. This runs thousands of times a second, so it makes no lists in here.
+    if (s.max[0] < west || s.min[0] > east || s.max[2] < north || s.min[2] > south) continue;
+    let enter = 0;
+    let exit = 1;
+    if (Math.abs(dx) >= 1e-9) {
+      const m = (s.min[0] - ox) / dx;
+      const n = (s.max[0] - ox) / dx;
+      enter = Math.max(enter, Math.min(m, n));
+      exit = Math.min(exit, Math.max(m, n));
+      if (enter > exit) continue;
+    }
+    if (Math.abs(dz) >= 1e-9) {
+      const m = (s.min[2] - oz) / dz;
+      const n = (s.max[2] - oz) / dz;
+      enter = Math.max(enter, Math.min(m, n));
+      exit = Math.min(exit, Math.max(m, n));
+      if (enter > exit) continue;
+    }
+    if (Math.abs(dy) < 1e-9) {
+      if (oy < s.min[1] || oy > s.max[1]) continue;
+    } else {
+      const m = (s.min[1] - oy) / dy;
+      const n = (s.max[1] - oy) / dy;
+      enter = Math.max(enter, Math.min(m, n));
+      exit = Math.min(exit, Math.max(m, n));
+      if (enter > exit) continue;
+    }
+    if (!s.ramp) return true;
+    // A ramp is cut by its top: the line meets it when one end of its way through the box is below.
+    const under = (t: number): boolean => oy + dy * t <= rampTop(s, s.ramp!.axis === 'x' ? ox + dx * t : oz + dz * t);
+    if (under(enter) || under(exit)) return true;
+  }
+  return false;
+}
+
+function rampTop(s: Solid, along: number): number {
+  const { axis, dir, low } = s.ramp!;
+  const i = axis === 'x' ? 0 : 2;
+  const share = (along - s.min[i]) / (s.max[i] - s.min[i]);
+  return low + clamp(dir === 1 ? share : 1 - share, 0, 1) * (s.max[1] - low);
+}

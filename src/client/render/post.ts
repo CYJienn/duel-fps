@@ -13,11 +13,12 @@ export interface PostScenes {
 }
 
 /** The order from docs/03: world, corner shading, gun, glow, AgX, smooth edges. */
-export function createPost(gl: THREE.WebGLRenderer, s: PostScenes, quality: Quality): EffectComposer {
+export function createPost(gl: THREE.WebGLRenderer, s: PostScenes, quality: Quality, phone: boolean): EffectComposer {
   const { x: w, y: h } = gl.getSize(new THREE.Vector2());
   const composer = new EffectComposer(gl, { frameBufferType: THREE.HalfFloatType, multisampling: 0 });
   composer.addPass(new RenderPass(s.world, s.camera));
-  if (quality !== 'low') {
+  // Corner shading costs a phone more than everything else together.
+  if (quality !== 'low' && !phone) {
     const ao = new N8AOPostPass(s.world, s.camera, w, h);
     ao.setQualityMode('Low');
     // The bake already holds the wide soft shade. This adds the tight contact shade, also under players.

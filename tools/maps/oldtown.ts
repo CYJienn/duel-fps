@@ -1,0 +1,87 @@
+import type { Plan } from './plan.ts';
+
+/** A town of plaster houses in the evening sun. Nothing is symmetrical: both teams attack from the same places instead. */
+export const plan: Plan = {
+  name: 'Old Town',
+  about: 'Sunny streets and squares, three zones. For every team size.',
+  walls: { '#': { mat: 'house', height: 6 }, '=': { mat: 'low', height: 3.2 } },
+  mirrored: false,
+  wallHeight: 6,
+  reflections: [-2, 1.9, 0],
+  zones: [
+    { name: 'A', at: [-30, 9, -20, 19] },
+    { name: 'B', at: [20, 5, 30, 15] },
+    { name: 'C', at: [-9, -27, 1, -17] },
+  ],
+  places: [
+    { name: 'A', at: [-30, 9, -20, 19] },
+    { name: 'B', at: [20, 5, 30, 15] },
+    { name: 'C', at: [-9, -27, 1, -17] },
+    { name: 'Terrace', at: [2, -30, 14, -24] },
+    { name: 'Church square', at: [-14, -30, 10, -14] },
+    { name: 'North street', at: [-20, -22, -14, -16] },
+    { name: 'Baker street', at: [10, -26, 18, -12] },
+    { name: 'West square', at: [-32, -16, -14, -4] },
+    { name: 'East square', at: [14, -20, 32, -4] },
+    { name: 'Stairs', at: [0, -14, 6, -6] },
+    { name: 'Middle', at: [-10, -6, 8, 6] },
+    { name: 'Arch', at: [-32, -4, -10, 6] },
+    { name: 'Market', at: [-34, 6, -14, 24] },
+    { name: 'East lane', at: [8, -6, 16, 2] },
+    { name: 'North arch', at: [16, -6, 32, 2] },
+    { name: 'Courtyard', at: [10, 2, 34, 22] },
+    { name: 'Tunnel', at: [-8, 6, 0, 18] },
+    { name: 'South square', at: [-18, 18, 12, 30] },
+    { name: 'South lane', at: [8, 18, 16, 30] },
+  ],
+  areas: {
+    a: { yawDeg: -90, at: [[-28, 0, 14], [-28, 0, 11.5], [-28, 0, 16.5], [-25, 0, 10.5], [-25, 0, 17.5]] },
+    b: { yawDeg: 90, at: [[29, 0, 10], [29, 0, 7.5], [29, 0, 12.5], [26.5, 0, 6.5], [26.5, 0, 13.5]] },
+    c: { yawDeg: 180, at: [[-4, 0, -26], [-7, 0, -26], [-1, 0, -26], [-5.5, 0, -23.5], [-2.5, 0, -23.5]] },
+    south: { yawDeg: 0, at: [[-1, 0, 28.5], [-4, 0, 28.5], [2, 0, 28.5], [-6.5, 0, 28.5], [4.5, 0, 28.5]] },
+    northeast: { yawDeg: 90, at: [[28.5, 0, -14], [28.5, 0, -16.5], [28.5, 0, -11.5], [26, 0, -15.2], [26, 0, -12.8]] },
+    northwest: { yawDeg: -90, at: [[-30, 0, -13], [-30, 0, -15], [-30, 0, -11], [-27.5, 0, -14], [-27.5, 0, -12]] },
+  },
+  layouts: [
+    { attack: 'c', defend: 'south', closed: 'C' },
+    { attack: 'a', defend: 'northeast', closed: 'A' },
+    { attack: 'b', defend: 'northwest', closed: 'B' },
+  ],
+  things: [
+    // Market, zone A: the fountain, stalls and sacks.
+    { id: 'fountain', mat: 'fountain', min: [-26.2, 0, 12.9], max: [-23.8, 1.1, 15.3] },
+    { id: 'fountain-pillar', mat: 'fountain', min: [-25.3, 1.1, 13.8], max: [-24.7, 2.8, 14.4] },
+    { id: 'market-tall', mat: 'cover', min: [-20.8, 0, 18.2], max: [-19.4, 1.45, 19.6] },
+    { id: 'market-low', mat: 'cover', min: [-30.4, 0, 18.6], max: [-29.2, 1.1, 19.8] },
+    { id: 'market-gate', mat: 'cover', min: [-16.4, 0, 22.4], max: [-15.2, 1.1, 23.6] },
+    // Courtyard, zone B.
+    { id: 'court-tall', mat: 'cover', min: [23.6, 0, 12.2], max: [25, 1.45, 13.6] },
+    { id: 'court-low', mat: 'cover', min: [25.4, 0, 8.8], max: [26.6, 1.1, 10] },
+    { id: 'court-gate', mat: 'cover', min: [18.4, 0, 16.4], max: [19.6, 1.1, 17.6] },
+    // Church square, zone C: a terrace with a ramp and steps along its east side.
+    { id: 'terrace', mat: 'platform', min: [6, 0, -30], max: [10, 1.05, -26] },
+    { id: 'terrace-ramp', mat: 'platform', min: [2.6, 0, -30], max: [6, 1.05, -27.4], ramp: { axis: 'x', dir: 1, low: 0 } },
+    { id: 'terrace-step-2', mat: 'platform', min: [6.6, 0, -26], max: [9.4, 0.7, -25.4] },
+    { id: 'terrace-step-1', mat: 'platform', min: [6.6, 0, -25.4], max: [9.4, 0.35, -24.8] },
+    { id: 'square-tall', mat: 'cover', min: [-1.2, 0, -19.6], max: [0.2, 1.45, -18.2] },
+    { id: 'square-low', mat: 'cover', min: [-8.6, 0, -23.2], max: [-7.4, 1.1, -22] },
+    { id: 'square-gate', mat: 'cover', min: [-13.4, 0, -21.2], max: [-12.2, 1.1, -20] },
+    // Streets and small squares.
+    { id: 'middle-low', mat: 'cover', min: [4.6, 0, -4.6], max: [5.8, 1.1, -3.4] },
+    { id: 'middle-low-2', mat: 'cover', min: [-9.2, 0, 1.2], max: [-8, 1.1, 2.4] },
+    { id: 'west-tall', mat: 'cover', min: [-22.4, 0, -8.6], max: [-21, 1.45, -7.2] },
+    { id: 'east-low', mat: 'cover', min: [19.4, 0, -10.6], max: [20.6, 1.1, -9.4] },
+    { id: 'south-low', mat: 'cover', min: [-3.8, 0, 20.6], max: [-2.6, 1.1, 21.8] },
+    // Barrels in corners.
+    { id: 'barrels-market', mat: 'prop', min: [-31.95, 0, 6.05], max: [-30.1, 0.92, 6.7] },
+    { id: 'barrels-court', mat: 'prop', min: [30.1, 0, 2.05], max: [31.95, 0.92, 2.7] },
+    { id: 'barrels-church', mat: 'prop', min: [-11.95, 0, -29.95], max: [-10.1, 0.92, -29.3] },
+    { id: 'barrels-west', mat: 'prop', min: [-31.95, 0, -4.7], max: [-30.1, 0.92, -4.05] },
+    { id: 'barrels-east', mat: 'prop', min: [28.1, 0, -19.95], max: [29.95, 0.92, -19.3] },
+    { id: 'barrels-south', mat: 'prop', min: [-13.9, 0, 20.05], max: [-12.05, 0.92, 20.7] },
+    // Rooms built over the streets.
+    { id: 'arch-west', mat: 'roof', min: [-20, 3.1, -4], max: [-16, 6, 4] },
+    { id: 'arch-south', mat: 'roof', min: [-6, 3.1, 6], max: [-2, 6, 12] },
+    { id: 'arch-east', mat: 'roof', min: [24, 3.1, -2], max: [28, 6, 2] },
+  ],
+};

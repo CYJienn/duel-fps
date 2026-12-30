@@ -74,9 +74,9 @@ dir  = aim direction, offset by r = cone * rand(), angle = 2π * rand()
 | Cone crouch / stand / run / jump (mrad) | 4.5 / 6 / 160 / 140 | 5 / 6.5 / 20 / 100 |
 | Added per shot / recovery time | 7 mrad / 0.36 s | 40 mrad / 0.30 s |
 
-**Knife:** a slice from right to left. Every slice that reaches kills, 1.7 m, 2 slices a second, 6.35 m/s, no headshots, no reach through walls. Allowed in pistol rounds. The server judges a slice like a shot, with lag compensation.
+**Knife:** a slice from right to left. Every slice takes half of the health, whatever the armour, so two kill. 1.7 m, 2 slices a second, 6.35 m/s, no headshots, no reach through walls. Allowed in pistol rounds. The server judges a slice like a shot, with lag compensation.
 
-**Aiming (right click):** rifle 1.7x with a red dot sight, cone x0.6, speed x0.65. Pistol 1.3x without a sight, cone x0.7, speed x0.8. It takes 11 ticks. A press of up to 14 ticks stays until the next one; a longer one ends when it is let go. Reloading, changing the weapon and dying end it. Recoil stays the same. The mouse slows down by the zoom. The red dot is drawn in the middle of the picture, because that is the line of the shot.
+**Aiming (right click):** rifle 1.7x with a red dot sight, cone x0.6, speed x0.65. Pistol 1.3x without a sight, cone x0.7, speed x0.8. It takes 11 ticks. It lasts for as long as the button is held. Reloading, changing the weapon and dying end it. Recoil stays the same. The mouse slows down by the zoom. The red dot is drawn in the middle of the picture, because that is the line of the shot.
 
 A rifle headshot kills through a helmet out to 30 m. The rifle is useless while running, while the pistol is only mildly affected. That contrast is a large part of the CS feel.
 
@@ -111,17 +111,23 @@ Everything starts on the same frame as the click. All values are [start].
 
 Add a "reduce shake and flash" setting.
 
-## Map
+## Maps
 
-Sourced rules: spawns cannot see each other, no easy hiding spots, every position covers more than one angle, compact and simple, no mazes.
+Three maps. A plan of characters (one character is 2 x 2 m) and a small list of extra solids make a map: `tools/maps/<id>.txt` and `<id>.ts` become `src/shared/maps/<id>.json` with `node tools/maps/plan.ts <id>`. `node tools/maps/check.ts <id>` prints how long the ways are and what is seen from where. Depot was made by hand and has no plan.
 
-Layout [start]:
-- 36 x 24 m indoor arena with 180° rotational symmetry, so both sides are identical.
-- Spawns at opposite short ends, each behind a full-height wall. First sight after 3 to 5 s.
-- Three lanes: middle (one 25 to 28 m sightline), close (8 to 12 m fights), and a flank with a 0.9 to 1.2 m platform. Two crossings connect them.
-- No sightline over 30 m. Lanes 3 to 5 m wide, doorways at least 1.3 m.
-- 8 to 12 cover pieces.
+| | Depot | Harbour | Old Town |
+|---|---|---|---|
+| Size | 36 x 24 m, indoors | 72 x 64 m | 72 x 64 m |
+| Zones | A, B | A, B, C | A, B, C |
+| Layouts (where the teams start) | 2 | 3 | 3 |
+| Good for | 1v1 to 3v3. "Random" leaves it out for 4v4 and 5v5 | every size | every size |
+
+Rules for a map, partly from [Mapcore](https://www.mapcore.org/forums/thread/19395-how-to-make-1v1-maps/) [read] and the team research in `reports/`:
+- The two teams never see each other at the start.
+- Defenders reach every open zone before the attackers. The unit tests measure it.
+- Each zone has at least two ways in. Every position covers more than one angle. No mazes.
 - Plain, evenly lit walls behind common head positions, so players are easy to see.
+- Lanes 3 to 5 m wide, doorways at least 1.3 m.
 
 | Cover | Height |
 |---|---|
@@ -129,15 +135,21 @@ Layout [start]:
 | Head-peek (only the head shows) | 1.42 to 1.52 m |
 | Crouch or vault | up to 1.12 m |
 
-**Automated checks:** spawn-to-spawn ray is blocked; travel time from each spawn to each crossing matches within 0.1 s; players cannot leave the map or stand on roofs, tested over every surface reachable by chained jumps.
+**Automated checks:** no view from one start to the other; every zone can be reached; travel times; players cannot leave the map or stand on roofs, tested by jumping at every edge; bots play ten rounds on each map. `node tools/look/run.mjs <shots.json> <folder> 320 180 low --gaps` compares the drawn walls with the solid ones and finds holes.
 
 ## Match [start]
 
-- First to 7. 3 s freeze, 60 s round, 3 s result screen. Spawns swap every round.
-- 100 HP, armour and helmet, rifle and pistol, spare ammunition 90 and 39 [start]. Rounds 1 and 7 are pistol only without helmets.
-- From 45 s, reveal both positions. At 60 s the higher HP wins; equal HP, or both dying on the same tick, replays the round. After 3 replays in a row with no input, end the match.
-- States: waiting, ready, freeze, live, round end, match end, rematch.
-- Controls: WASD, Shift walk, **C crouch** (Ctrl+W would close the tab), Space jump, R reload, 1 and 2 weapons.
+- Two teams of 1 to 5. The attackers have one bomb. **The sides change after 6 rounds.**
+- **First to 7 wins. At 6 to 6 it goes on until somebody has 8.** From round 13 on the sides change after every round. This rule is the user's; CS:GO and Valorant play longer.
+- Freeze 5 s (8 s before round 1 and after a change of sides), then 75 to 100 s to plant (more for bigger teams), then a 40 s fuse. Result 4 s.
+- **Planting** takes 3.2 s with the use key held, standing still on the ground, in a zone. **The zone in which the attackers start is closed for that round** and painted red. **Defusing** takes 7 s within 1.5 m. Letting go starts it again from the beginning. When a player's connection stands still for more than 250 ms, the work waits and goes on afterwards.
+- The layout is drawn for every round. The second half repeats the first half's list, so both teams attack from the same places.
+- The attackers win when the bomb goes off or no defender is left. The defenders win when the bomb is defused, when time runs out, or when no attacker is left and no bomb ticks.
+- The bomb kills within 7 m and hurts up to 19 m; walls stop it. The carrier can drop it, and it falls when they die. Only attackers can pick it up.
+- 100 HP, armour and helmet, rifle, pistol and knife, spare ammunition 90 and 39. **Rounds 1 and 7 are pistol and knife only, and nobody wears or shows a helmet.**
+- No friendly fire. The dead watch their own team. Spectators can watch everybody.
+- After 3 rounds in a row in which no person touched anything, the match ends.
+- Phases: lobby, freeze, live, round end, ended, paused.
 
 ## Done when
 
@@ -145,4 +157,4 @@ Layout [start]:
 - [x] Standing first shots aimed at a head hit about 85% of the time at 25 m; running rifle shots mostly miss
 - [x] The same spray on a wall repeats its overall shape every time
 - [x] Damage matches the table for every body part, with and without armour
-- [x] Map checks pass
+- [x] Map checks pass on all three maps

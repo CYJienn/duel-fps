@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { BODY, COMBAT, KNIFE, KNIFE_REACH_M, SOUND, TICK_RATE, WEAPONS, type Slot } from '../../src/shared/config.ts';
 import { damageFor } from '../../src/shared/damage.ts';
 import { slicePose } from '../../src/client/render/reload.ts';
-import { hitboxes, hitPlayer, localHitboxes, middleOf, PARTS, type Pose } from '../../src/shared/hitboxes.ts';
-import { MAP } from '../../src/shared/map.ts';
+import { hitboxes, hitPlayer, localHitboxes, middleOf, PARTS, type Pose, type Capsule } from '../../src/shared/hitboxes.ts';
+import { HOME } from '../../src/shared/map.ts';
 import { packPitch, packYaw } from '../../src/shared/math.ts';
 import { bodyHeight, BTN, eyeHeight } from '../../src/shared/movement.ts';
 import { freshPlayer, stepPlayer, type PlayerState } from '../../src/shared/player.ts';
@@ -12,11 +12,11 @@ import { strike } from '../../src/shared/strike.ts';
 import { ACTION, aimAngles, coneOf, reloadTicks, type Shot } from '../../src/shared/weapons.ts';
 
 const player = (slot: Slot = 0): PlayerState => {
-  const p = freshPlayer(MAP.spawns[0]);
+  const p = freshPlayer(HOME.spawns[0]);
   return Object.assign(p, { slot });
 };
-const floorOnly = { ...MAP, solids: MAP.solids.filter((s) => s.id === 'floor') };
-const step = (p: PlayerState, buttons: number, seed = 1): Shot | null => stepPlayer(MAP, p, buttons, 0, 0, seed, 0);
+const floorOnly = { ...HOME, solids: HOME.solids.filter((s) => s.id === 'floor') };
+const step = (p: PlayerState, buttons: number, seed = 1): Shot | null => stepPlayer(HOME, p, buttons, 0, 0, seed, 0);
 const run = (p: PlayerState, buttons: number, ticks: number): Shot[] => {
   const out: Shot[] = [];
   for (let i = 0; i < ticks; i++) {
@@ -134,7 +134,7 @@ describe('recoil and accuracy', () => {
   const headshots = (p: PlayerState, metres: number): number => {
     let hits = 0;
     const n = 4000;
-    const foe: Pose = { x: 0, y: 0, z: 0, yaw: Math.PI, pitch: 0, crouch: 0 };
+    const foe: Pose = { x: 0, y: 0, z: 0, yaw: Math.PI, pitch: 0, crouch: 0, helmet: true };
     const [x, y, z] = middleOf('head', foe);
     foe.z = -metres - z;
     foe.x = -x;
@@ -214,12 +214,12 @@ describe('aiming', () => {
 });
 
 describe('knife', () => {
-  const pose = (z: number, over: Partial<Pose> = {}): Pose => ({ x: 0, y: 0, z, yaw: 0, pitch: 0, crouch: 0, ...over });
-  const slice = (at: Pose, dir: readonly [number, number, number] = [0, 0, -1], solids: typeof MAP.solids = []) =>
+  const pose = (z: number, over: Partial<Pose> = {}): Pose => ({ x: 0, y: 0, z, yaw: 0, pitch: 0, crouch: 0, helmet: true, ...over });
+  const slice = (at: Pose, dir: readonly [number, number, number] = [0, 0, -1], solids: typeof HOME.solids = []) =>
     strike(solids, { slot: KNIFE, origin: [0, 1.6, 0], dir }, at).hit;
 
   it('comes out with its own key, also in pistol rounds, and needs no ammunition', () => {
-    const p = freshPlayer(MAP.spawns[0], true);
+    const p = freshPlayer(HOME.spawns[0], true);
     step(p, BTN.slot3);
     expect([p.slot, p.action]).toEqual([KNIFE, ACTION.deploy]);
     const ticks = Math.round(WEAPONS[KNIFE].deploySeconds * TICK_RATE);
@@ -241,9 +241,13 @@ describe('knife', () => {
     expect(WEAPONS[KNIFE].runSpeed).toBeGreaterThan(Math.max(WEAPONS[0].runSpeed, WEAPONS[1].runSpeed));
   });
 
-  it('one slice kills wherever it lands, with or without armour', () => {
+  it('two slices kill and one does not, wherever they land, with or without armour', () => {
     for (const part of PARTS) for (const [armour, helmet] of [[0, false], [100, true], [5, true]] as const) {
-      expect(damageFor(KNIFE, part, 1, armour, helmet).hp, `${part} ${armour}`).toBeGreaterThanOrEqual(COMBAT.hp);
+      // The game always counts a slice as the chest. The other parts would only be stronger, except the legs.
+      if (part !== 'chest') continue;
+      const { hp } = damageFor(KNIFE, part, 1, armour, helmet);
+      expect(hp, `${part} ${armour}`).toBeLessThan(COMBAT.hp);
+      expect(2 * hp, `${part} ${armour}`).toBeGreaterThanOrEqual(COMBAT.hp);
     }
   });
 
@@ -272,14 +276,14 @@ describe('knife', () => {
   });
 
   it('does not reach through a wall', () => {
-    const wall = { ...MAP.solids[0]!, id: 'wall', min: [-3, 0, -0.75], max: [3, 3, -0.65] } as unknown as (typeof MAP.solids)[number];
+    const wall = { ...HOME.solids[0]!, id: 'wall', min: [-3, 0, -0.75], max: [3, 3, -0.65] } as unknown as (typeof HOME.solids)[number];
     expect(slice(pose(-1.2))).not.toBeNull();
     expect(slice(pose(-1.2), [0, 0, -1], [wall])).toBeNull();
   });
 });
 
 describe('hitboxes', () => {
-  const pose = (crouch = 0, pitch = 0): Pose => ({ x: 0, y: 0, z: 0, yaw: 0, pitch, crouch });
+  const pose = (crouch = 0, pitch = 0, helmet = true): Pose => ({ x: 0, y: 0, z: 0, yaw: 0, pitch, crouch, helmet });
 
   it('stay inside the height used for collision', () => {
     for (let c = 0; c <= BODY.crouchTicks; c++) {
@@ -297,6 +301,18 @@ describe('hitboxes', () => {
       const from = [x, y, yaw === 0 ? 10 : -10] as const;
       const dir = [0, 0, yaw === 0 ? -1 : 1] as const;
       expect(hitPlayer(from, dir, { ...pose(), yaw: Math.PI }, 100)?.part).toBe(part);
+    }
+  });
+
+  it('a head without a helmet is smaller, and sits inside the one with', () => {
+    const from = (y: number, helmet: boolean): string | undefined => hitPlayer([0.02, y, 5], [0, 0, -1], pose(0, 0, helmet), 100)?.part;
+    // Seen from behind: the head counts in both cases, the top of the helmet only when there is one.
+    for (const y of [1.64, 1.7, 1.76]) expect([from(y, false), from(y, true)], `${y}`).toEqual(['head', 'head']);
+    expect([from(1.81, false), from(1.81, true)]).toEqual([undefined, 'head']);
+    for (const crouch of [0, 4, BODY.crouchTicks]) {
+      const [bare, covered] = [false, true].map((h) => localHitboxes(crouch, 0, h)[0]!) as [Capsule, Capsule];
+      expect(Math.max(bare.a[1], bare.b[1]) + bare.r).toBeLessThan(Math.max(covered.a[1], covered.b[1]) + covered.r);
+      expect(bare.r).toBeLessThan(covered.r);
     }
   });
 

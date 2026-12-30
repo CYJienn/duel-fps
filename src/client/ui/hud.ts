@@ -1,5 +1,7 @@
-import { COMBAT, FX, isGun, TICK_RATE, WEAPONS, type Slot } from '../../shared/config.ts';
+import type { Task } from '../../shared/bomb.ts';
+import { COMBAT, FX, isGun, TICK_RATE, WEAPONS, type Slot, type Team } from '../../shared/config.ts';
 import type { PlayerState } from '../../shared/player.ts';
+import type { Weapon } from '../../shared/protocol.ts';
 import { ACTION, canTake, coneOf, recoilOffset } from '../../shared/weapons.ts';
 import { defaultKeys, keyName, type Keys } from '../input/keys.ts';
 import { byId, h } from './dom.ts';
@@ -9,6 +11,38 @@ import { roundText, type RoundView } from './roundText.ts';
 const set = (el: HTMLElement, text: string): void => {
   if (el.textContent !== text) el.textContent = text;
 };
+
+/** A name over somebody's head. x and y are in half screens from the centre. */
+export interface Tag {
+  seat: number;
+  name: string;
+  team: Team;
+  hp: number;
+  /** They carry the bomb. */
+  bomb: boolean;
+  x: number;
+  y: number;
+  far: number;
+}
+
+/** One line at the top right: who, with what, whom. */
+export interface KillLine {
+  /** Empty when nobody did it. */
+  killer: string;
+  victim: string;
+  weapon: Weapon;
+  headshot: boolean;
+  /** We are one of the two. */
+  ours: boolean;
+  /** Of the killer and of the victim. */
+  teams: readonly [Team | null, Team | null];
+}
+
+/** One player in the row beside the score. */
+export interface Pip {
+  alive: boolean;
+  me: boolean;
+}
 
 export class Hud {
   private readonly board = byId<HTMLElement>('score');
@@ -24,7 +58,17 @@ export class Hud {
   private readonly theirScore = byId<HTMLElement>('their-score');
   private readonly title = byId<HTMLElement>('banner');
   private readonly detail = byId<HTMLElement>('detail');
-  private readonly enemy = byId<HTMLElement>('enemy');
+  private readonly rows = [byId<HTMLElement>('our-team'), byId<HTMLElement>('their-team')];
+  private readonly job = byId<HTMLElement>('task');
+  private readonly over = byId<HTMLElement>('tags');
+  private readonly watch = byId<HTMLElement>('watch');
+  private readonly where = byId<HTMLElement>('place');
+  private readonly news = byId<HTMLElement>('bomb');
+  private readonly body = [byId<HTMLElement>('health'), byId<HTMLElement>('corner')];
+  private readonly names = new Map<number, HTMLElement>();
+  private useKey = '';
+  /** On a phone there is a button instead of a key. */
+  touch = false;
   private readonly marker = byId<HTMLElement>('hitmarker');
   private readonly arrow = byId<HTMLElement>('hurt');
   private readonly red = byId<HTMLElement>('red');
@@ -49,15 +93,17 @@ export class Hud {
     this.weaponKeys(defaultKeys());
   }
 
-  /** The keys that the player has chosen for the three weapons. */
+  /** The keys that the player has chosen. */
   weaponKeys(keys: Keys): void {
+    this.useKey = keyName(keys.use);
     this.arms.forEach(({ key }, slot) => set(key, keyName(keys[(['slot1', 'slot2', 'slot3'] as const)[slot]!])));
   }
 
-  /** One line at the top right: who, with what, whom. */
-  killed(killer: string, slot: Slot, headshot: boolean, victim: string, ours: boolean): void {
-    const line = h('div', { cls: `killed ${ours ? 'ours' : 'theirs'}`, ariaLabel: `${killer} killed ${victim}: ${WEAPONS[slot].name.toLowerCase()}${headshot ? ', headshot' : ''}` },
-      h('span', { cls: 'killer' }, killer), icon(WEAPON_ICONS[slot]), ...(headshot ? [icon('bullseye')] : []), h('span', { cls: 'victim' }, victim));
+  killed({ killer, victim, weapon, headshot, ours, teams }: KillLine): void {
+    const what = weapon === 'bomb' ? 'bomb' : WEAPONS[weapon].name.toLowerCase();
+    const who = (name: string, team: Team | null, cls: string): HTMLElement => h('span', { cls: `${cls} team${team ?? ''}` }, name);
+    const line = h('div', { cls: `killed${ours ? ' ours' : ''}`, ariaLabel: `${killer || 'Nobody'} killed ${victim}: ${what}${headshot ? ', headshot' : ''}` },
+      killer !== '' && who(killer, teams[0], 'killer'), icon(weapon === 'bomb' ? 'bomb' : WEAPON_ICONS[weapon]), headshot && icon('bullseye'), who(victim, teams[1], 'victim'));
     line.role = 'status';
     this.kills.append(line);
     this.killLines.push({ line, left: FX.killLineMs });
@@ -85,17 +131,79 @@ export class Hud {
     this.noteLeft = ms;
   }
 
-  round(v: RoundView, clock: string, revealed: boolean): void {
+  round(v: RoundView, clock: string): void {
     const { title, detail } = roundText(v);
     set(this.title, title);
     set(this.detail, detail);
     set(this.clock, clock);
     this.board.classList.remove('wide');
-    this.clock.classList.toggle('low', revealed || (v.phase === 'live' && v.ticksLeft <= 10 * TICK_RATE));
-    set(this.us, 'You');
-    set(this.them, v.opponent);
-    set(this.ourScore, String(v.score[v.seat as 0 | 1]));
-    set(this.theirScore, String(v.score[(1 - v.seat) as 0 | 1]));
+    this.clock.classList.toggle('low', clock === 'Bomb' || (v.phase === 'live' && v.ticksLeft <= 10 * TICK_RATE));
+    set(this.us, v.names[0]);
+    set(this.them, v.names[1]);
+    set(this.ourScore, String(v.score[0]));
+    set(this.theirScore, String(v.score[1]));
+  }
+
+  /** Who is still alive in both teams. */
+  teams(teams: readonly (readonly Pip[])[]): void {
+    this.rows.forEach((row, i) => {
+      const pips = teams[i] ?? [];
+      while (row.childElementCount > pips.length) row.lastElementChild!.remove();
+      while (row.childElementCount < pips.length) row.append(icon('person'));
+      pips.forEach((p, n) => {
+        const cls = `icon person${p.alive ? '' : ' down'}${p.me ? ' me' : ''}`;
+        const el = row.children[n]!;
+        if (el.getAttribute('class') !== cls) el.setAttribute('class', cls);
+      });
+    });
+  }
+
+  /** The bar while planting or defusing, and what to press before that. */
+  task(now: { task: Task; share: number } | null): void {
+    this.job.hidden = !now;
+    if (!now) return;
+    const plant = now.task === 'plant';
+    set(this.job.firstElementChild as HTMLElement, now.share > 0 ? (plant ? 'Planting the bomb' : 'Defusing the bomb')
+      : `${this.touch ? 'Hold the bomb button' : `Hold ${this.useKey}`} to ${plant ? 'plant' : 'defuse'} the bomb`);
+    this.job.classList.toggle('busy', now.share > 0);
+    this.job.style.setProperty('--share', String(now.share));
+  }
+
+  /** Names over team-mates. They get smaller and paler with distance. */
+  tags(tags: readonly Tag[]): void {
+    const seen = new Set(tags.map((t) => t.seat));
+    for (const [seat, el] of this.names) if (!seen.has(seat)) el.hidden = true;
+    for (const t of tags) {
+      let el = this.names.get(t.seat);
+      if (!el) {
+        el = h('div', { cls: 'tag' }, h('span', {}), h('i', {}));
+        this.names.set(t.seat, el);
+        this.over.append(el);
+      }
+      el.hidden = false;
+      const near = 1 - Math.min(1, t.far / FX.tagFarM);
+      el.className = `tag team${t.team}${t.bomb ? ' bomb' : ''}`;
+      set(el.firstElementChild as HTMLElement, t.name);
+      el.style.setProperty('--hp', String(t.hp / COMBAT.hp));
+      el.style.opacity = String(0.45 + 0.55 * near);
+      el.style.transform = `translate(${((t.x + 1) * innerWidth) / 2}px, ${((1 - t.y) * innerHeight) / 2}px) translate(-50%, -100%) scale(${0.72 + 0.28 * near})`;
+    }
+  }
+
+  /** Through whose eyes we look, or null for our own. */
+  watching(who: { name: string; team: Team; spectator: boolean } | null): void {
+    this.watch.hidden = !who;
+    if (!who) return;
+    this.watch.className = `team${who.team}`;
+    set(this.watch.firstElementChild as HTMLElement, who.name);
+    set(this.watch.lastElementChild as HTMLElement, this.touch ? 'Tap Fire for the next player' : 'Left and right click change the player');
+  }
+
+  place(name: string, bomb: string): void {
+    set(this.where, name);
+    set(this.news, bomb);
+    // The title of a round stands in the same place and says enough.
+    this.news.hidden = bomb === '' || this.title.textContent !== '';
   }
 
   /** Points and accuracy instead of the two scores. */
@@ -109,17 +217,47 @@ export class Hud {
     set(this.them, 'Hits');
     set(this.ourScore, String(points));
     set(this.theirScore, hits);
-    this.enemy.hidden = true;
-  }
-
-  /** Marks the opponent through walls. at is in half screens from the centre. */
-  reveal(at: { x: number; y: number } | null): void {
-    this.enemy.hidden = !at;
-    if (at) this.enemy.style.transform = `translate(${(at.x * innerWidth) / 2}px, ${(-at.y * innerHeight) / 2}px)`;
+    this.teams([]);
+    this.tags([]);
+    this.task(null);
+    this.watching(null);
+    this.place('', '');
   }
 
   /** viewYaw is the mouse direction; the camera adds the share of recoil it shows. sighted: a dot in the sight takes the place of the crosshair. */
-  update(p: PlayerState, viewYaw: number, frameMs: number, showAim: boolean, sighted: boolean, fov: number): void {
+  update(p: PlayerState | null, viewYaw: number, frameMs: number, showAim: boolean, sighted: boolean, fov: number): void {
+    for (const e of this.body) e.hidden = !p;
+    if (p) this.showBody(p);
+    for (const k of this.killLines) {
+      k.left -= frameMs;
+      k.line.classList.toggle('going', k.left < 400);
+      if (k.left <= 0) k.line.remove();
+    }
+    this.killLines = this.killLines.filter((k) => k.left > 0);
+
+    this.markerLeft -= frameMs;
+    this.marker.hidden = this.markerLeft <= 0;
+    this.arrowLeft -= frameMs;
+    this.arrow.hidden = this.arrowLeft <= 0;
+    this.arrow.style.transform = `rotate(${viewYaw - this.arrowYaw}rad)`;
+    this.arrow.style.opacity = this.red.style.opacity = String(Math.max(0, this.arrowLeft / FX.damageArrowMs));
+    this.crosshair.hidden = !p || p.hp <= 0 || sighted;
+
+    this.noteLeft -= frameMs;
+    this.note.hidden = this.noteLeft <= 0;
+
+    // F3: the circle is the real cone of the next bullet, centred where the spray pattern points.
+    this.aim.hidden = !showAim || !p || p.hp <= 0;
+    if (this.aim.hidden || !p) return;
+    const perRadian = innerHeight / 2 / Math.tan((fov * Math.PI) / 360);
+    const kick = recoilOffset(p);
+    const x = kick.right * (1 - FX.cameraRecoil) * perRadian;
+    const y = -kick.up * (1 - FX.cameraRecoil) * perRadian;
+    const r = Math.min(innerHeight, Math.max(1.5, coneOf(p) * perRadian));
+    Object.assign(this.aim.style, { width: `${r * 2}px`, height: `${r * 2}px`, transform: `translate(${x - r}px, ${y - r}px)` });
+  }
+
+  private showBody(p: PlayerState): void {
     set(this.hp, String(p.hp));
     this.hp.classList.toggle('low', p.hp <= COMBAT.hp * 0.3);
     set(this.armour, String(p.armour));
@@ -135,32 +273,5 @@ export class Hud {
       row.classList.toggle('now', i === slot);
       row.classList.toggle('none', !canTake(p, i as Slot));
     });
-    for (const k of this.killLines) {
-      k.left -= frameMs;
-      k.line.classList.toggle('going', k.left < 400);
-      if (k.left <= 0) k.line.remove();
-    }
-    this.killLines = this.killLines.filter((k) => k.left > 0);
-
-    this.markerLeft -= frameMs;
-    this.marker.hidden = this.markerLeft <= 0;
-    this.arrowLeft -= frameMs;
-    this.arrow.hidden = this.arrowLeft <= 0;
-    this.arrow.style.transform = `rotate(${viewYaw - this.arrowYaw}rad)`;
-    this.arrow.style.opacity = this.red.style.opacity = String(Math.max(0, this.arrowLeft / FX.damageArrowMs));
-    this.crosshair.hidden = p.hp <= 0 || sighted;
-
-    this.noteLeft -= frameMs;
-    this.note.hidden = this.noteLeft <= 0;
-
-    // F3: the circle is the real cone of the next bullet, centred where the spray pattern points.
-    this.aim.hidden = !showAim || p.hp <= 0;
-    if (this.aim.hidden) return;
-    const perRadian = innerHeight / 2 / Math.tan((fov * Math.PI) / 360);
-    const kick = recoilOffset(p);
-    const x = kick.right * (1 - FX.cameraRecoil) * perRadian;
-    const y = -kick.up * (1 - FX.cameraRecoil) * perRadian;
-    const r = Math.min(innerHeight, Math.max(1.5, coneOf(p) * perRadian));
-    Object.assign(this.aim.style, { width: `${r * 2}px`, height: `${r * 2}px`, transform: `translate(${x - r}px, ${y - r}px)` });
   }
 }

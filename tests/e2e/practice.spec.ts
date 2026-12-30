@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
-import { accept, create, look, newPlayer, openProxy, originOf, phase, test } from './helpers.ts';
+import { DEMO_SECONDS } from '../../src/client/ui/demo.ts';
+import { accept, create, DUEL, look, newPlayer, openProxy, originOf, phase, test } from './helpers.ts';
 
 const duelOf = <T>(page: Page, read: string): Promise<T> => page.evaluate(`(() => { const { practice, mouse, keyboard, combat, game } = window.duel; return ${read}; })()`) as Promise<T>;
 const place = (page: Page): Promise<[number, number]> => duelOf(page, '[practice.prediction.state.x, practice.prediction.state.z]');
@@ -25,7 +26,7 @@ const aimAtHeads = (page: Page): Promise<void> => page.evaluate(() => {
 test('practice: points, own keys and sensitivity, and both stay for a real match', async ({ browser }) => {
   test.setTimeout(100_000);
   const proxy = await openProxy(0);
-  const { page, errors } = await newPlayer(browser, proxy);
+  const { page, errors } = await newPlayer(browser, proxy, [], { setup: DUEL });
   const calls: string[] = [];
   page.on('request', (r) => r.url().includes('/api/') && calls.push(r.url()));
   page.on('websocket', (w) => calls.push(w.url()));
@@ -40,9 +41,9 @@ test('practice: points, own keys and sensitivity, and both stay for a real match
   await page.locator('summary').click();
   const key = (action: string) => page.getByRole('button', { name: new RegExp(`^${action}: `) });
   await key('Move forward').click();
-  await page.keyboard.press('KeyE');
-  await expect(key('Move forward')).toHaveText('E');
-  await expect(page.locator('.keyline')).toContainText('E A S D move');
+  await page.keyboard.press('KeyT');
+  await expect(key('Move forward')).toHaveText('T');
+  await expect(page.locator('.keyline')).toContainText('T A S D move');
   // Taken keys change places. The browser's own keys are refused.
   await key('Reload').click();
   await page.keyboard.press('ControlLeft');
@@ -65,14 +66,18 @@ test('practice: points, own keys and sensitivity, and both stay for a real match
   await page.getByRole('button', { name: 'Start' }).click();
   await expect.poll(() => duelOf(page, 'mouse.locked')).toBe(true);
   await expect(page.locator('#score')).toContainText('Points');
+  // The small map shows the hall and where we are.
+  await expect.poll(() => page.locator('#radar').evaluate((c: HTMLCanvasElement) =>
+    c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data.filter((v, n) => n % 4 === 3 && v > 200).length / (c.width * c.height))).toBeGreaterThan(0.2);
+  await expect(page.locator('#place')).not.toBeEmpty();
   const from = await place(page);
   await page.keyboard.down('KeyW');
   await page.waitForTimeout(300);
   await page.keyboard.up('KeyW');
   expect(await moved(page, from)).toBe(0);
-  await page.keyboard.down('KeyE');
+  await page.keyboard.down('KeyT');
   await expect.poll(() => moved(page, from)).toBeGreaterThan(1);
-  await page.keyboard.up('KeyE');
+  await page.keyboard.up('KeyT');
   await page.mouse.down({ button: 'right' });
   await expect.poll(() => duelOf<number>(page, 'practice.prediction.state.crouch')).toBe(9);
   await page.mouse.up({ button: 'right' });
@@ -99,27 +104,27 @@ test('practice: points, own keys and sensitivity, and both stay for a real match
 
   // The same keys and the same sensitivity in a match, also after a new visit.
   await page.reload();
-  await page.getByRole('button', { name: 'Play against the bot' }).click();
-  await expect(page.getByRole('button', { name: 'Start' })).toBeEnabled({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'Start' }).click();
-  await expect(page.locator('.keyline')).toContainText('E A S D move');
-  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await page.getByRole('button', { name: 'Play against bots' }).click();
+  await expect(page.locator('#start')).toBeEnabled({ timeout: 30_000 });
+  await page.locator('#start').click();
+  await expect(page.locator('.keyline')).toContainText('T A S D move');
+  await page.locator('#play').click();
   await phase(page, 'live');
   expect(await duelOf(page, 'mouse.sensitivity')).toBe(1.23);
   const start = (await look(page)).me!;
-  await page.keyboard.down('KeyE');
+  await page.keyboard.down('KeyT');
   await expect.poll(async () => {
     const { me } = await look(page);
     return Math.hypot(me!.x - start.x, me!.z - start.z);
   }).toBeGreaterThan(1);
-  await page.keyboard.up('KeyE');
+  await page.keyboard.up('KeyT');
   expect(errors).toEqual([]);
   proxy.close();
 });
 
 test('a timed practice round ends with a result and keeps the best score', async ({ browser }) => {
   const proxy = await openProxy(0);
-  const { page, errors } = await newPlayer(browser, proxy);
+  const { page, errors } = await newPlayer(browser, proxy, [], { setup: DUEL });
   await page.goto(`${originOf(proxy)}/?test`);
   await page.getByRole('button', { name: 'Practice' }).click();
   await expect(page.getByRole('radio', { name: 'Standing' })).toBeChecked();
@@ -143,38 +148,44 @@ test('a timed practice round ends with a result and keeps the best score', async
   expect(await duelOf(page, 'practice.score.points')).toBe(0);
   expect(await page.evaluate(() => localStorage.getItem('duel:best:still'))).toBe(String(points));
 
-  // A match straight afterwards draws one opponent again, with the small sharp shadow.
-  const drawn = (): Promise<number[]> => page.evaluate(() => {
+  // A match straight afterwards: the bots of practice are gone, and the shadow is small and sharp again.
+  const drawn = (): Promise<[number, number]> => page.evaluate(() => {
     const { renderer: r } = (window as any).duel;
-    return [r.bodies.filter((b: any) => b.root.visible).length, r.world.key.shadow.camera.right];
+    return [[...r.bodies.values()].filter((b: any) => b.root.visible).length, r.world.key.shadow.camera.right];
   });
-  expect((await drawn())[1]).toBeGreaterThan(10);
+  const [bots, wide] = await drawn();
+  expect(bots).toBeGreaterThan(1);
   await page.evaluate(() => document.exitPointerLock());
   await page.getByRole('button', { name: 'Leave practice' }).click();
-  await page.getByRole('button', { name: 'Play against the bot' }).click();
-  await page.getByRole('button', { name: 'Start' }).click({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await page.getByRole('button', { name: 'Play against bots' }).click();
+  await page.locator('#start').click({ timeout: 30_000 });
+  await page.locator('#play').click();
   await phase(page, 'live');
-  expect(await drawn()).toEqual([1, 1.9]);
+  const [now, narrow] = await drawn();
+  expect(now).toBeLessThanOrEqual(1);
+  expect(narrow).toBeLessThanOrEqual(wide);
   await expect(page.locator('#score')).not.toContainText('Points');
   await page.screenshot({ path: 'test-results/after-practice.png' });
   expect(errors).toEqual([]);
   proxy.close();
 });
 
-test('how to play: on the start page, and once before a duel', async ({ browser }) => {
+test('how to play: on the start page, and once before the first battle', async ({ browser }) => {
+  test.setTimeout(120_000);
   const proxy = await openProxy(0);
-  const [{ page: a, errors }, { page: b, errors: others }] = [await newPlayer(browser, proxy), await newPlayer(browser, proxy)];
+  const [{ page: a, errors }, { page: b, errors: others }] = [await newPlayer(browser, proxy, [], { setup: DUEL, briefed: false }), await newPlayer(browser, proxy, [], { briefed: false })];
   await a.goto(`${originOf(proxy)}/?test`);
   await a.getByRole('button', { name: 'How to play' }).click();
   const video = a.locator('video');
-  await expect(a.getByText('The first to win 7 rounds wins the duel.')).toBeVisible();
+  await expect(a.getByText(/first to win 7 wins the match/i).first()).toBeVisible();
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 15_000 }).toBeGreaterThan(0.5);
-  expect(await video.evaluate((v: HTMLVideoElement) => [Math.round(v.duration * 10) / 10, v.videoWidth, v.loop])).toEqual([24, 1280, true]);
+  expect(await video.evaluate((v: HTMLVideoElement) => [Math.round(v.duration * 10) / 10, v.videoWidth, v.loop])).toEqual([DEMO_SECONDS, 1280, true]);
   await expect(a.locator('.caption')).toContainText('Move with W A S D');
   // The text follows the video.
   await video.evaluate((v: HTMLVideoElement) => (v.currentTime = 10));
   await expect(a.locator('.caption')).toContainText('R reloads');
+  await video.evaluate((v: HTMLVideoElement) => (v.currentTime = 18));
+  await expect(a.locator('.caption')).toContainText('Attackers plant the bomb');
   // On this page it starts again by itself, more than once.
   await video.evaluate((v: HTMLVideoElement) => {
     (window as any).starts = 0;
@@ -184,39 +195,37 @@ test('how to play: on the start page, and once before a duel', async ({ browser 
   await expect.poll(() => a.evaluate(() => (window as any).starts), { timeout: 15_000 }).toBeGreaterThanOrEqual(3);
   await a.getByRole('button', { name: 'Back', exact: true }).click();
 
+  // Ben was invited and waits anyway: he reads it as soon as he has the map, and watches to the end.
   const link = await create(a, proxy, 'Ann', false);
   await accept(b, link, 'Ben');
-  await a.getByRole('button', { name: 'Ready', exact: true }).click();
+  await expect(b.getByText('After this you see both teams.')).toBeVisible({ timeout: 40_000 });
+  await expect(a.locator('.players')).not.toHaveCount(0);
+  await b.locator('video').evaluate((v: HTMLVideoElement) => (v.playbackRate = 8));
+  await expect(b.getByText('Ann starts the battle.')).toBeVisible({ timeout: 20_000 });
+
+  // Ann sees it after her click on Start. Nothing starts before she is through.
+  await a.locator('#start').click({ timeout: 40_000 });
   const skip = a.getByRole('button', { name: 'Skip' });
   await expect(skip).toBeInViewport({ ratio: 1 });
   const [box, panel] = [(await skip.boundingBox())!, (await a.locator('.panel').boundingBox())!];
   expect(panel.x + panel.width - box.x - box.width).toBeLessThan(40);
   expect(panel.y + panel.height - box.y - box.height).toBeLessThan(40);
-  await expect(b.getByText('not ready').first()).toBeVisible();
   await a.screenshot({ path: 'test-results/briefing.png' });
-
-  // Ben watches to the end and is ready without a click.
-  await b.getByRole('button', { name: 'Ready', exact: true }).click();
-  await b.locator('video').evaluate((v: HTMLVideoElement) => (v.playbackRate = 8));
-  await expect(b.getByRole('button', { name: 'Not ready' })).toBeVisible({ timeout: 20_000 });
-  // Ann hears about it without losing her place.
-  await expect(a.getByText('Ben is ready.')).toBeVisible();
-  await expect(skip).toBeVisible();
-  expect((await look(a)).phase).toBe('lobby');
+  expect((await look(b)).phase).toBe('lobby');
   await skip.click();
-  for (const p of [a, b]) await expect(p.getByRole('heading', { name: 'Click to play' })).toBeVisible();
+  for (const p of [a, b]) await expect(p.getByRole('heading', { name: 'Click to play' })).toBeVisible({ timeout: 10_000 });
   expect([errors, others]).toEqual([[], []]);
   proxy.close();
 });
 
 test('a connection that breaks while somebody reads brings them back to the lobby', async ({ browser }) => {
   const proxy = await openProxy(0);
-  const [{ page: a }, { page: b }] = [await newPlayer(browser, proxy), await newPlayer(browser, proxy)];
+  const [{ page: a }, { page: b }] = [await newPlayer(browser, proxy, [], { setup: DUEL }), await newPlayer(browser, proxy)];
   await accept(b, await create(a, proxy, 'Ann'), 'Ben');
   await a.getByRole('button', { name: 'Settings' }).click();
-  await b.getByRole('button', { name: 'Ready', exact: true }).click();
+  await b.getByRole('button', { name: 'How to play' }).click();
   await expect(b.getByRole('button', { name: 'Skip' })).toBeVisible();
   proxy.cut();
-  for (const p of [a, b]) await expect(p.getByRole('button', { name: 'Ready', exact: true })).toBeVisible({ timeout: 10_000 });
+  for (const p of [a, b]) await expect(p.getByLabel('Invite link')).toBeVisible({ timeout: 10_000 });
   proxy.close();
 });

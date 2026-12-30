@@ -3,12 +3,16 @@ import { describe, expect, it } from 'vitest';
 import { Client, ORIGIN, createRoom, status, until } from './helpers.ts';
 
 describe('invite link', () => {
-  it('looking at a room never takes a seat; two joins fill it; the third is refused', async () => {
+  it('looking at a room never takes a seat; two people play, four watch, and the seventh is refused', async () => {
     const id = await createRoom();
     for (let i = 0; i < 3; i++) expect(await status(id)).toBe('open');
     const a = await Client.join(id, 'Ann');
     const b = await Client.join(id, 'Ben');
-    expect([a.seat, b.seat]).toEqual([0, 1]);
+    expect([a.seat, b.seat]).toEqual([0, 5]);
+    for (let i = 0; i < 4; i++) {
+      expect(await status(id)).toBe('open');
+      expect((await Client.join(id, `Fan ${i}`)).seat).toBe(10 + i);
+    }
     expect(await status(id)).toBe('full');
     const c = await Client.join(id, 'Cat');
     expect(c.messages[0]).toEqual({ t: 'refused', code: 'full' });

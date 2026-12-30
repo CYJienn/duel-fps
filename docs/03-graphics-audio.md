@@ -39,6 +39,14 @@ Chrome on Windows may ignore `powerPreference` and use the integrated GPU, so sh
 
 If Blender is not available in the session, say so and ask the user. Do not silently replace the bake with real-time lights.
 
+### The two outdoor maps (built 30 December 2026)
+
+- `sh tools/bake/bake.sh harbour <work folder> 384` (or `oldtown`) runs everything: Blender builds the map from the plan (`tools/bake/outdoor.py`), bakes sun and sky with 384 samples into two pictures of 2048², paints the sky picture, and the files are made small.
+- **Nothing in the light picture is thinner than 3.2 pixels.** A thinner strip, such as a ledge, got no light at all and turned black.
+- **One light for players and guns: the sun**, or nothing when a wall is in the way. Its shadow only takes the sun away. `LIGHT.sunShade` keeps it from making the shade of a house darker than it is.
+- **`LIGHT.sunExposure`** makes the picture outdoors brighter, like an eye that gets used to the shade. Without it the shade was about half as bright as in Depot and enemies were hard to see there.
+- **Is the drawn map the solid map?** `LOOK_MAP=harbour LOOK_PORT=4193 node tools/look/run.mjs <places.json> <folder> 320 180 low --gaps` looks from random places and lists every wall that is drawn and not solid, or the other way round. Small differences at barrels, pillars and corners are normal: their solid shapes are boxes.
+
 ### Fix for double brightness [tested on r187]
 
 three.js adds environment and probe light on top of lightmaps, so baked walls look too bright. Run this before any material compiles, and assert that both replacements happened:
@@ -100,6 +108,7 @@ Use SMAA because N8AO does not work with hardware anti-aliasing. Avoid TAA, moti
 | First download | 25 MB | 50 MB |
 
 - **Low:** no AO, 0.7 render scale, no dynamic shadow. **Medium:** the stack above. **High:** full-resolution AO, 2048² shadow, pixel ratio up to 1.5.
+- **Phones** never get corner shading, because it costs them more than everything else together. Their picture is made of fewer dots (`QUALITY.*.phonePixelRatio`).
 - Pool shells, decals and smoke. No allocation in the frame loop.
 - Before the round starts, call `renderer.setRenderTarget(composer.inputBuffer)`, then `renderer.compileAsync()`, then reset the target (otherwise it compiles the wrong shader versions), and render one hidden frame with flash, smoke and decals, to avoid a stutter on the first shot.
 

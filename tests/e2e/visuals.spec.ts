@@ -1,14 +1,11 @@
 import { expect } from '@playwright/test';
-import { aim, duel, newPlayer, openProxy, test, walk } from './helpers.ts';
+import { aim, DUEL, duel, go, newPlayer, openProxy, originOf, test } from './helpers.ts';
 
 test('the map, guns and opponent load, and the first shot does not freeze the game', async ({ browser }, info) => {
   test.setTimeout(100_000);
   const proxy = await openProxy(0);
   const { a, b, errors } = await duel(browser, proxy);
-  await Promise.all([
-    walk(a, [[-14.6, 9.5], [-11.7, 9.5], [-11.7, 0], [-8.5, 0]]),
-    walk(b, [[14.6, -9.5], [11.7, -9.5], [11.7, 0], [1.8, 0], [0.9, -1.9], [-0.9, -1.9], [-1.8, 0], [-4.2, 0]]),
-  ]);
+  await Promise.all([go(a, 7.5, 0), go(b, 11.7, 0)]);
   await aim(a, 0);
   await aim(b, 0);
   await a.waitForTimeout(600);
@@ -54,15 +51,19 @@ test('the map, guns and opponent load, and the first shot does not freeze the ga
   proxy.close();
 });
 
-test('a player whose map does not load is told so', async ({ browser }) => {
+test('a player whose map does not load is told so, and the licences have a page of their own', async ({ browser }) => {
   const proxy = await openProxy(0);
-  const { page } = await newPlayer(browser, proxy);
-  await page.route('**/assets/map.glb', (r) => r.abort());
-  await page.goto(`${process.env.DUEL_URL ?? `http://localhost:${proxy.port}`}/?test`);
-  await page.getByRole('button', { name: 'Credits' }).click();
-  await expect(page.getByText('Microsoft Rocketbox Avatar Library')).toBeVisible();
-  await page.getByRole('button', { name: 'Back' }).click();
-  await page.getByRole('button', { name: 'Create battle' }).click();
+  const { page } = await newPlayer(browser, proxy, [], { setup: DUEL });
+  await page.route('**/assets/maps/depot/map.glb', (r) => r.abort());
+  await page.goto(`${originOf(proxy)}/?test`);
+  // Nothing on the start page says where the parts of the game come from. The licences ask for a place, so there is a small link.
+  await expect(page.getByText(/credits/i)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const [licences] = await Promise.all([page.waitForEvent('popup'), page.getByRole('link', { name: 'Licences' }).click()]);
+  await expect(licences.getByText('Microsoft Rocketbox')).toBeVisible();
+  await licences.close();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await page.getByRole('button', { name: 'Battle with friends' }).click();
   await expect(page.getByText('The map could not be loaded')).toBeVisible();
   proxy.close();
 });

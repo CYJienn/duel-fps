@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { trace } from '../../shared/collision.ts';
 import { FX } from '../../shared/config.ts';
-import { MAP, type Vec3 } from '../../shared/map.ts';
+import { HOME, type GameMap, type Vec3 } from '../../shared/map.ts';
 import { clamp, lerp } from '../../shared/math.ts';
 import { surfaceOf, type Surface } from '../../shared/sounds.ts';
 import { lampLight, newKeyLight } from './lighting.ts';
@@ -203,7 +203,8 @@ export class Effects {
   private readonly shells: Flying;
   private readonly chips: Flying;
   private readonly sparks: Flying;
-  private readonly lights: { light: THREE.PointLight; left: number }[] = [];
+  private readonly lights: { light: THREE.PointLight; left: number; strength: number }[] = [];
+  private readonly blast: { sprite: THREE.Sprite; left: number };
   private readonly enemyFlash: THREE.Sprite;
   private enemyFlashLeft = 0;
   private readonly v = new THREE.Vector3();
@@ -211,6 +212,7 @@ export class Effects {
   private readonly colour = new THREE.Color();
   private readonly n = new THREE.Vector3();
   calm = false;
+  map: GameMap = HOME;
 
   constructor(flash: THREE.Texture) {
     const decal = (kind: Surface): { mesh: THREE.InstancedMesh; next: number } => {
@@ -251,19 +253,21 @@ export class Effects {
     // Always in the scene at zero brightness: adding a light later would recompile every material.
     for (let i = 0; i < 2; i++) {
       const light = new THREE.PointLight(0xffb566, 0, 9, 1.6);
-      this.lights.push({ light, left: 0 });
+      this.lights.push({ light, left: 0, strength: FX.flashLight });
     }
     this.enemyFlash = new THREE.Sprite(new THREE.SpriteMaterial({
       map: flash, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, color: new THREE.Color(4, 3, 1.8),
     }));
     this.enemyFlash.visible = false;
-    this.group.add(...Object.values(this.decals).map((d) => d.mesh), this.enemyFlash, ...this.puffs.map((p) => p.sprite), ...this.tracers.map((t) => t.mesh),
+    this.blast = { left: 0, sprite: new THREE.Sprite(new THREE.SpriteMaterial({ map: flash, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, color: new THREE.Color(9, 5, 2) })) };
+    this.blast.sprite.visible = false;
+    this.group.add(this.blast.sprite, ...Object.values(this.decals).map((d) => d.mesh), this.enemyFlash, ...this.puffs.map((p) => p.sprite), ...this.tracers.map((t) => t.mesh),
       this.shells.mesh, this.chips.mesh, this.sparks.mesh, ...this.lights.map((l) => l.light));
   }
 
   /** Puts one of everything in sight for the warm-up. */
   show(on: boolean): void {
-    for (const o of [this.enemyFlash, this.puffs[0]!.sprite, this.tracers[0]!.mesh, this.shells.mesh, this.chips.mesh, this.sparks.mesh]) o.visible = on;
+    for (const o of [this.blast.sprite, this.enemyFlash, this.puffs[0]!.sprite, this.tracers[0]!.mesh, this.shells.mesh, this.chips.mesh, this.sparks.mesh]) o.visible = on;
     for (const l of this.lights) l.light.intensity = on ? 0.01 : 0;
   }
 
@@ -279,6 +283,7 @@ export class Effects {
     const l = this.lights[which]!;
     l.light.position.copy(at);
     l.left = FX.flashMs;
+    l.strength = FX.flashLight;
   }
 
   muzzleFlash(at: THREE.Vector3): void {
@@ -287,6 +292,24 @@ export class Effects {
     this.enemyFlash.scale.setScalar(0.35 + Math.random() * 0.2);
     this.enemyFlashLeft = FX.flashMs;
     this.light(1, at);
+  }
+
+  /** The bomb goes off. */
+  explosion(at: Vec3): void {
+    const middle = new THREE.Vector3(at[0], at[1] + 0.6, at[2]);
+    this.blast.sprite.position.copy(middle);
+    this.blast.left = FX.blastMs;
+    this.light(1, middle);
+    this.lights[1]!.left = this.calm ? 0 : FX.blastMs * 0.6;
+    this.lights[1]!.strength = FX.blastLight;
+    for (let i = 0; i < 16; i++) {
+      const around = (i / 16) * Math.PI * 2;
+      const out = 0.6 + Math.random() * 2.2;
+      this.v.set(middle.x + Math.cos(around) * out, middle.y + Math.random() * 1.6, middle.z + Math.sin(around) * out);
+      this.puff(this.v.clone(), i % 3 === 0 ? 0x4a4038 : 0x8d877d, 3.2 + Math.random() * 2.4, 2.2 + Math.random() * 1.4, 0.75, 0.7);
+    }
+    for (let i = 0; i < 24; i++) this.sparks.throw(middle, this.v.set(Math.random() - 0.5, Math.random() * 0.9, Math.random() - 0.5).multiplyScalar(18), 0.4 + Math.random() * 0.7, 0.005, 2.5);
+    for (let i = 0; i < 30; i++) this.chips.throw(middle, this.v.set(Math.random() - 0.5, Math.random(), Math.random() - 0.5).multiplyScalar(13), 1 + Math.random(), 0.005, 1.5 + Math.random() * 2, this.colour.set(0x5b554c));
   }
 
   puff(at: Vec3 | THREE.Vector3, colour: number, size: number, life: number, opacity: number, rise = 0.25): void {
@@ -317,11 +340,11 @@ export class Effects {
     dir.divideScalar(length);
     const start = Math.max(0, length - 0.4);
     const near = [from[0] + dir.x * start, from[1] + dir.y * start, from[2] + dir.z * start];
-    const hit = trace(MAP.solids, near, [dir.x, dir.y, dir.z], 0.8);
+    const hit = trace(this.map.solids, near, [dir.x, dir.y, dir.z], 0.8);
     if (!hit) return null;
     const { n } = this;
     n.set(...hit.normal);
-    const kind = surfaceOf(hit.solid.id);
+    const kind = surfaceOf(hit.solid);
     const d = this.decals[kind];
     q.setFromUnitVectors(FORWARD, n);
     // Wood is torn along its grain, which runs sideways here. Other holes are turned at random.
@@ -357,12 +380,20 @@ export class Effects {
   update(dt: number): void {
     const ms = dt * 1000;
     for (const l of this.lights) {
-      l.light.intensity = l.left > 0 ? FX.flashLight : 0;
+      l.light.intensity = l.left > 0 ? l.strength : 0;
       l.left -= ms;
     }
     this.enemyFlash.visible = this.enemyFlashLeft > 0;
     this.enemyFlash.material.opacity = this.calm ? 0.35 : 1;
     this.enemyFlashLeft -= ms;
+    const { blast } = this;
+    blast.left -= ms;
+    blast.sprite.visible = blast.left > 0;
+    if (blast.left > 0) {
+      const k = 1 - blast.left / FX.blastMs;
+      blast.sprite.scale.setScalar(3 + 11 * Math.sqrt(k));
+      blast.sprite.material.opacity = (this.calm ? 0.3 : 1) * (1 - k) ** 2;
+    }
     for (const p of this.puffs) {
       if (!p.sprite.visible) continue;
       p.age += dt;

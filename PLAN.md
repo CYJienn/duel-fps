@@ -1,6 +1,6 @@
-# PLAN: online 1v1 duel FPS
+# PLAN: online tactical FPS, 1v1 to 5v5
 
-Written 28 December 2026. **All five phases are live at https://duel-fps.duel-fps.workers.dev and tested there.** Since 29 December the two licensed guns replace our stand-ins. What nobody has tested yet is listed at the end of the phase 5 results. A single-player mode against a bot was added on 29 December, see [Single player](#single-player-against-a-bot-29-december-2026). Practice, own keys and a guide with a demo video followed on the same day, see [Practice](#practice-own-keys-and-the-guide-29-december-2026).
+Written 28 December 2026. **All five phases are live at https://duel-fps.duel-fps.workers.dev and tested there.** Since 29 December the two licensed guns replace our stand-ins. What nobody has tested yet is listed at the end of the phase 5 results. A single-player mode against a bot was added on 29 December, see [Single player](#single-player-against-a-bot-29-december-2026). Practice, own keys and a guide with a demo video followed on the same day, see [Practice](#practice-own-keys-and-the-guide-29-december-2026). Teams, the bomb, two more maps and phones were built on 30 December. **That version is only on this computer so far**, see [Teams](#teams-the-bomb-two-new-maps-phones-30-december-2026).
 
 This is an original game. CS:GO is only the reference for how movement and shooting feel. The name, map, weapon names, spray pattern, models and sounds are our own or properly licensed.
 
@@ -120,17 +120,19 @@ src/shared/          no DOM and no three.js in here
   protocol.ts        1    message types, encode, decode, validation
   movement.ts        1    one 1/60 s movement step
   collision.ts       1    upright cylinder against boxes and ramps
-  map.json           1    collision shapes and spawns. The visual map is built from it
-  map.ts             1    loads map.json, mirrors it, hashes it (both sides must match)
+  maps/*.json        1    one file for each map: collision shapes, zones, places, layouts. The visual map is built from it
+  map.ts             1    loads the maps and hashes them (both sides must match)
+  bomb.ts            9    who may plant or defuse where, times, the blast, the beeping
+  look.ts            9    gender and skin colours
   rng.ts             2    seeded random numbers for spread
   weapons.ts         2    fire timing, recoil, inaccuracy, reload, aiming
-  strike.ts          8    what one shot or stab meets: a wall or a body
+  strike.ts          8    what one shot or slice meets: a wall or a body
   sprayPattern.ts    2    our own hand-written pattern
   hitboxes.ts        2    head sphere and capsules, posed from network state
   damage.ts          2    body parts, armour, distance
   sounds.ts          5    when a step, jump or landing makes a noise, and what walls block
   player.ts          2    everything about one player, and one 1/60 s step of it
-  match.ts           3    rules of a round and a match: phases, score, sides, draws, pauses
+  match.ts           3    rules of a round and a match: phases, score, sides, layouts, pauses
   nav.ts             6    where a player can walk on this map, shortest ways, cover
 
 src/server/
@@ -142,7 +144,10 @@ src/server/
   simulation.ts      1    server world: players, weapons, rounds
   lagComp.ts         2    1 s history and rewind
   audibility.ts      5    which sounds each player may hear
-  bot/bot.ts         6    the bot: sees, hears, aims, decides, and presses buttons
+  vision.ts          9    which enemies each player may know about
+  bot/bot.ts         6    one bot: sees, hears, aims, decides, and presses buttons
+  bot/squad.ts       9    the plan of a team of bots: where to attack, who defends what, who carries the bomb
+  bot/sites.ts       9    good places to stand at each zone
 
 src/client/
   main.ts            1    start-up and screen flow
@@ -155,7 +160,8 @@ src/client/
   combat.ts          2    turns shots and hits into flashes, sounds and camera movement
   input/mouse.ts     1    pointer lock, raw input, spike filter
   input/keyboard.ts  1    keys, mouse buttons and wheel, only while the mouse is captured
-  input/aimKey.ts    8    a short click keeps aiming, a long one aims while it is held
+  input/touch.ts     9    two thumbs instead of mouse and keyboard
+  fitting.ts         9    the character page: the soldier in the light of the map
   input/keys.ts      7    which key does what, their names, and keeping them
   practice/practice.ts  7 a practice round in this browser: clock, points, hits
   practice/targets.ts   7 the bots of practice: where they stand and how they run
@@ -169,7 +175,10 @@ src/client/
   render/effects.ts  2    tracers, flash, bullet marks, shells, sparks, smoke (pooled)
   render/post.ts     2    N8AO, bloom, AgX, SMAA
   render/lighting.ts 4    probe grid, shadow light, shader patch
-  render/lamps.json  4    where the lamps are, written by the map build
+  render/lamps/      4    where the lamps and the sun are, one file for each map, written by the map build
+  render/wardrobe.ts 9    colours of the teams and of the skin
+  render/marking.ts  9    the painted zones
+  render/bomb.ts     9    the bomb, its lamp and the explosion
   render/warmup.ts   4    hidden frames before the round
   render/assets.ts   4    GLB, KTX2 and EXR loading
   render/exrWorker.ts  5  unpacks the baked light away from the page
@@ -177,13 +186,13 @@ src/client/
   audio/engine.ts    5    layers, HRTF, reverb, wall muffling
   audio/mix.ts       5    the sums behind it: loudness, distance, muffling
   audio/clips.json   5    where each clip is in sounds.flac, written by tools/audio/pack.py
-  ui/screens.ts      1    home, invite, lobby, room full, reconnect, result
+  ui/screens.ts      1    home, invite, lobby with both teams, room full, reconnect, result, table of players
+  ui/radar.ts        9    the small map and the large one
   ui/hud.ts          2    health, ammo, crosshair, hit marker, score, clock, reveal marker, weapon list, kill messages
   ui/icons.ts        8    our own drawings of the weapons and the headshot sign
   ui/roundText.ts    3    clock and messages of a round
   ui/settings.ts     1    sensitivity, volume, headphones or speakers, graphics, crosshair colour, calm mode
   ui/debug.ts        1    ping, snapshot gaps, corrections, draw calls, aim overlay
-  ui/credits.ts      4    credits page, with its list in creditsData.ts
   ui/keysControl.ts  7    changing the keys
   ui/guide.ts        7    how to win and how to play, on the first page and before a duel
   ui/demo.ts         7    the scenes of the demo video and their text
@@ -193,10 +202,13 @@ tests/room/          1+   seats, reconnect, expiry, restart (Cloudflare test plu
 tests/e2e/           1+   two real browsers in one room
 tools/delay-proxy.mjs     1  adds delay, jitter, stalls and a slow line between client and server
 tools/bots.ts             1  scripted clients for netcode and quota tests
-tools/arena.ts            6  bots play each other faster than real time, to set their levels
+tools/arena.ts            6  bots play each other faster than real time, to set their levels and to compare the sides
+tools/maps/               9  plans of the maps, and what turns them into src/shared/maps
+tools/licences.mjs        9  writes public/licences.txt from CREDITS.md
 tools/demo/               7  plays a scripted match and films it for the demo video
 tools/assets/download.mjs 4  downloads the free files again and checks them
-tools/bake/build_map.py   4  builds the visual map from map.json and bakes light
+tools/bake/build_map.py   4  builds the look of Depot and bakes its light
+tools/bake/outdoor.py     9  the same for Harbour and Old Town, with sun and sky. kit.py and patterns.py belong to it
 tools/bake/build_soldier.py  4  soldier, animation clips, first-person arms and gloves
 tools/bake/build_gear.py  8  the knife and the red dot sight
 tools/import-guns.mjs     5  turns the two downloaded guns into the game's own parts and points
@@ -216,24 +228,29 @@ assets-src/          original downloads, never published
 
 | Request | Result |
 |---|---|
-| `POST /api/rooms` | `201 { id, path: "/r/<id>" }`. `429` if too many rooms are created. The ID is 128 random bits. With `?bot=easy`, `medium`, `hard` or `expert`, a bot takes the second seat. `400` for any other level |
-| `GET /api/rooms/:id` | `{ status: "open" \| "full" \| "expired" }`. Never takes a seat, so chat link previews are safe |
+| `POST /api/rooms` | `201 { id, path: "/r/<id>" }`. `429` if too many rooms are created. The ID is 128 random bits. `size` 1 to 5, `map` (`depot`, `harbour`, `oldtown`, `random`), `bots` 0 or 1 and `level` set up the room. `400` for anything else |
+| `GET /api/rooms/:id` | `{ status: "open" \| "full" \| "expired", map }`. Never takes a seat, so chat link previews are safe |
 | `GET /api/rooms/:id/ws` | WebSocket upgrade. `403` for a wrong `Origin`, `404` for a room that was never created |
 
 ### Lobby and match messages: JSON text
 
 | From client | Fields |
 |---|---|
-| `join` | `protocol, name (max 16), mapHash, reconnectToken?` |
-| `ready` | `value`. After a match it means "rematch" |
-| `level` | `level`: changes the bot. Only between matches, and only in a room with a bot |
+| `join` | `protocol, name (max 16), mapHash, look, reconnectToken?` |
+| `look` | `look: { body, skin }`: the character |
+| `sit` | `seat`: 0 to 4 and 5 to 9 are the teams, 10 to 13 watch. For a place somebody has, it asks them. They agree by asking for ours |
+| `setup` | `setup: { size, map, bots, level }`. Only the owner, only between matches |
+| `start` | none. Only the owner |
+| `loaded` | `map`: this browser could play on it |
+| `watch` | `seat`: whose eyes to look through while dead or watching |
 | `leave` | none |
 
 | From server | Fields |
 |---|---|
 | `welcome` | `seat, reconnectToken, view: { yaw, pitch, life }, colo` |
 | `refused` | `code`: `full`, `expired`, `version`, `map` |
-| `room` | `phase, players: [{ name, connected, ready, bot }], score, round: { number, liveTicks, result: { winner, reason, hp } }, match, seed, holdMs, end`. `phase` is `lobby`, `freeze`, `live`, `roundEnd`, `paused` or `ended`. `seed` changes every match and decides the random spread. Side and pistol round follow from the round number. Sent whenever anything in the room changes, so also at every change of round |
+| `seat` | `seat`: we have moved |
+| `room` | `phase, setup, map, owner, seats: [{ name, look, bot, connected, loading, holdMs, wants, kills, deaths, assists }], score, round: { number, layout, liveTicks, result: { winner, reason } }, match, seed, end`. `phase` is `lobby`, `freeze`, `live`, `roundEnd`, `paused` or `ended`. `seed` changes every match and decides the random spread and the layouts. Sides and pistol rounds follow from the round number. Sent whenever anything in the room changes |
 | `loop` | `p50, p95, max`: server timer gaps in ms, and `rewindMs`: the furthest rewind, every 5 s |
 
 ### Game messages: binary, little-endian
@@ -246,28 +263,31 @@ assets-src/          original downloads, never published
 | firstSeq | u32 | Number of the first command. Must increase |
 | lastTick | u32 | Newest snapshot received |
 | pingStamp | u16 | Client clock in ms, echoed back for the ping display |
-| *per command:* buttons | u16 | W A S D, jump, crouch, walk, fire, reload, slot 1, slot 2, aim, slot 3 |
+| *per command:* buttons | u16 | W A S D, jump, crouch, walk, fire, reload, slot 1, slot 2, aim, slot 3, use, drop |
 | yaw, pitch | u16, i16 | Rounded angles. The client predicts with the same rounded values |
-| viewTime | u32 | Opponent time shown on screen, in 1/256 tick |
+| viewTime | u32 | The moment at which the others are shown, in 1/256 tick |
 
 The client never sends a position, a hit or damage.
 
-**SNAPSHOT, server to client, 30 per second, 88 bytes plus events** (protocol version 6, since aiming and the knife)
+**SNAPSHOT, server to client, 30 per second** (protocol version 8, since teams and the bomb). Everybody gets their own, with only what they may know.
 
-| Block | Fields | Bytes |
-|---|---|---|
-| Header | type u8, flags u8, tick u32, ackSeq u32, queueDepth u8, pingEcho u16, pingHold u8, phase u8, phaseEndTick u32 | 19 |
-| You | position, velocity, stance, health, armour, weapon, magazines, reload or draw time left, time to the next shot, how far the gun is at the eye, recoil position, bloom, flinch, slowdown, shot number, life number | 50 |
-| Opponent | position 3×i16 (mm), velocity 3×i16 (mm/s), yaw u16, pitch i16, crouch u8, flags u8 (on the ground, alive, weapon) | 18 |
-| Events | count u8, then the list below | 1 + n |
+| Block | Fields |
+|---|---|
+| Header | type, flags, tick, ackSeq, queueDepth, pingEcho, pingHold, phase, phaseEndTick, one bit for each living player |
+| You | position, velocity, stance, health, armour, helmet, weapon, magazines, timers, aim, recoil, bloom, flinch, slowdown, planting or defusing, shot number, life number. Missing for spectators |
+| Eyes | the same of the player we watch |
+| Bodies | for each player we may see: seat, position, velocity, yaw, pitch, stance, flags (on the ground, alive, helmet, busy with the bomb, weapon), health of team-mates |
+| Marks | enemies for the small map: seat, place, seen now or how long ago |
+| Bomb | state, carrier, place, zone, time. Missing when our team does not know where it is |
+| Events | the list below |
 
 | Event | Sent to | Fields |
 |---|---|---|
-| SHOT (10 bytes) | both | shooter, weapon, shot number, end point, what it met |
-| HIT (4) | shooter only | body part, damage, armour and kill flags |
-| DAMAGED (5) | victim only | damage, direction, body part |
-| KILL (4) | both | killer, weapon, headshot |
-| NOISE (8 bytes) | only the opponent, and only if they could hear it | step, jump, landing, reload or gun change, and the position |
+| shot | everybody | shooter, weapon, shot number, start, end, what it met. The start is rough when the shooter is hidden |
+| hit | the shooter and who watches them | body part, damage, armour and kill flags |
+| damaged | the victim and who watches them | damage, direction, body part |
+| kill | everybody | killer or bomb, victim, weapon, headshot |
+| noise | those who can hear it | step, jump, landing, reload, gun change or bomb, and the position |
 
 After a stall, the client uses only the newest snapshot for positions, but it still reads the events in every snapshot.
 
@@ -280,11 +300,11 @@ After a stall, the client uses only the newest snapshot for positions, but it st
 - **Server loop:** wakes about every 8 ms, runs the 1/60 s steps that are owed, and drops anything beyond 10. It starts at countdown and stops when a match ends, pauses or empties.
 - **Your movement:** applied at once on your screen. When a snapshot arrives, unconfirmed commands are replayed on top of it. Errors over 2 cm are eased out over 100 ms, and errors over 1 m snap.
 - **Commands on the server:** one per tick from a queue of about 2. Catching up costs budget: 1 per tick, at most 16 saved, so a pause of up to 267 ms loses no shots. Older commands are dropped. If the queue is empty, the player waits, which rebuilds the queue without causing a correction. After 250 ms with no commands the server lets them fall and stop. A shot is never repeated.
-- **The opponent:** drawn 66 to 100 ms in the past, depending on measured jitter.
-- **Shots:** the client sends the opponent time it was showing. The server rejects impossible times, rewinds the hitboxes by up to 400 ms, checks walls, and uses its own record of your position, ammunition, recoil and spread.
+- **Other players:** drawn 66 to 100 ms in the past, depending on measured jitter.
+- **Shots:** the client sends the time at which it was showing the others. The server rejects impossible times, rewinds the hitboxes by up to 400 ms, checks walls, and uses its own record of your position, ammunition, recoil and spread.
 - **Three separate states:** recoil and flinch move bullets, camera shake moves only the picture, and inaccuracy is the random cone. The camera shows 45% of the recoil, so later bullets land above the crosshair.
 - **Weapon timers** count down in the player's own commands, not in server time, so both sides fire on exactly the same command.
-- **Reconnect:** the match pauses, the seat is held for 30 s, and play resumes after a 3 s countdown with the time that was left in the round. If the server object restarts, seats and score are restored and the current round restarts.
+- **Reconnect:** the seat is held for 30 s. A duel pauses and resumes after a countdown with the time that was left in the round. In a team a bot plays on until the person is back. If the server object restarts, seats and score are restored and the current round restarts.
 - **Rounds:** the server saves score and round at every change of round, never per tick. Each round counts as a new life, so no shot, rewind or replay reaches across rounds.
 
 ---
@@ -661,7 +681,74 @@ The movement changed, so the protocol version is now 7. A page that is still ope
 
 **Tests:** types, 178 unit tests (4 new) and 31 room tests pass. Of the 28 browser tests, 26 passed in one run and the other two when they were repeated, with no change to the game. The laptop went to sleep during one of the two. The other, a full match at +150 ms, lost its connection after less than a minute and the reason was not found. The same match then passed three times in a row.
 
-**Not tested:** how the slice, the new head and the silent walk feel with a real mouse and a real opponent, the live site with this version, other browsers.
+**Not tested:** how the slice, the new head and the silent walk feel with a real mouse and a real opponent, other browsers.
+
+**On the live site (29 December, version `0998b1b`):** the tests there were stopped half way, because a real match was being played. Three passed: a match against the bot, "Room full", and refreshing at 0 ms. One failed: "shooting with 0 ms added delay" ran out of time after the page said "Connection lost", and the reason was not found. Six were not run.
+
+### Teams, the bomb, two new maps, phones (30 December 2026)
+
+**This version is not online yet.** The live site still has the version from 29 December.
+
+You asked for twelve things. The research before it is in [reports/](reports/), "Duel FPS team mode and maps".
+
+| You asked for | What it is now |
+|---|---|
+| Small map at the top right, also large | Shows you, your team in five colours, the zones, the bomb when your team knows where it is, and enemies that somebody in the team sees. **M** makes it large |
+| Bodies fly after a death | Fixed. The dead no longer keep their speed, and the body falls to the ground where they died |
+| 1v1 to 5v5, spectators, bots, changing teams | 14 places: two teams of up to five, and four who watch. Everybody can take a free place, take over a bot or ask for a swap |
+| At least two more maps with zones A, B, C | Harbour and Old Town, with three zones each. Depot got A and B. Each map has two or three layouts, drawn for every round. The host chooses the map or Random |
+| Bomb rules, sides after 6 rounds, first to 7, or 8 after 6 to 6 | As you wrote it. Section "Match" in [docs/02](docs/02-gunplay-map.md) has every number |
+| Plant only in A, B or C, not where the attackers start | The zone they start in is closed for that round, painted red, and crossed out on the small map |
+| Helmets in pistol rounds | Nobody wears or shows one in rounds 1 and 7 |
+| Knife: two strikes | Every slice takes half of the health |
+| Own character | Gender and ten skin colours, on a page with the soldier in the light of the map. **"Female" still shows the male soldier**: the model has to be downloaded first |
+| Scope only while the right button is held | Yes, for all guns |
+| Phones | Two thumbs, buttons, a smaller picture for small screens |
+| No credits on the main page | Gone. The licences of the guns, sounds and libraries demand a place, so there is one small link "Licences" in the settings |
+
+**Two things that nobody asked for but that follow from it:**
+- The server no longer tells a browser where hidden enemies are. With teams and spectators this matters more than in a duel.
+- The credits list is no longer in the page's code. It is a separate text file, written from `CREDITS.md`.
+
+**How the two maps were made.** A text plan with one character for each 2 x 2 m gives walls, zones and starts. A script checks the ways and views, and bots played 24 rounds at every size. Then Blender builds the houses, containers and the ship, and bakes sun, sky and shade. Both use only surfaces that were already here, and our own pictures of paving, tiles and sky. No new downloads.
+
+| Attackers win, medium bots on both sides | 1v1 | 2v2 | 3v3 | 4v4 | 5v5 |
+|---|---|---|---|---|---|
+| Depot | 38% | 54% | 33% | 54% | 46% |
+| Harbour | 63% | 54% | 50% | 50% | 33% |
+| Old Town | 58% | 63% | 54% | 50% | 67% |
+
+These are 24 rounds each, so 10 to 20 points up or down are chance. Both teams attack for six rounds, so an uneven map is still fair.
+
+**Tests on this laptop:** types are clean, 206 unit tests and 40 room tests passed, before the last fix in the browser code. **The browser tests are not finished on the final code.** One build earlier, 28 of 31 passed; the three failures are explained. On the final code, the bomb test passed three times out of three, and 7 of 8 others passed before the run was stopped. Shooting without added delay failed once (7 of 10 shots hit), and the cause is not known yet. [HANDOVER.md](HANDOVER.md) has the details.
+
+**What the tests measured:**
+
+| | 0 ms added | 150 ms added |
+|---|---|---|
+| Key press to movement on the own screen | 4 ms | 13 ms |
+| Corrections of the own position over 2 cm | 0 | 0 |
+| Shots on a running opponent that hit | 7 of 7 | 7 of 7 |
+| Shots aimed 2 m ahead that hit | 0 of 8 | 0 of 8 |
+| Furthest a drawn bullet hole was from the server's | 0.1 cm | 0.6 cm |
+
+A server step with ten bots takes 0.2 to 0.8 ms on this laptop, depending on the map and on how busy the laptop is.
+
+**Why the browser tests failed so often before:** Windows puts programs without a window on the four energy-saving cores of this laptop. After a restart, the virus scan and other jobs filled those, and the local test server fell **24 seconds** behind while the other cores were half idle. With normal speed for the test server, the same duel on the same busy laptop had a delay of 9 ms. `tests/e2e/setup.ts` now asks for that in every run. It is no fault of the game, and the real server runs at Cloudflare. The lost connections noted for `0998b1b` may have the same cause, but that was not checked.
+
+**Mistakes that these tests found, all corrected:** whoever joined or refreshed in the middle of a round saw the closed zone painted as open, the pause button did nothing on a phone, the icons of the phone buttons were too large, the small map stayed empty in practice, and a connection that stood still for more than a quarter of a second threw planting or defusing back to zero (now it only waits). A browser that hung for more than five seconds blamed the server and ended the connection, which paused the match and started the round again (now only time in which the page runs counts).
+
+**Not tested:**
+- A battle with several real people, and the feel with a real mouse.
+- A real phone or tablet. The tests use a phone screen and two fingers simulated by Chrome. The browsers on iPhones are built differently and were not tested at all.
+- This version on the live site.
+- The frame rate with ten people on a weak computer.
+
+**For you to decide:**
+- The female soldier: section 9, "Still open".
+- The Cloudflare plan for matches with ten people: risk R1.
+- "Random" never picks Depot for 4v4 and 5v5, because the hall is too small for ten. You can still choose it yourself.
+- Whether spectators may watch live. They look through the eyes of one player and can change to anybody, so they could tell a friend where the others are. A delay of some seconds would prevent that.
 
 ---
 
@@ -669,7 +756,7 @@ The movement changed, so the protocol version is now 7. A page that is still ope
 
 | # | Risk | Effect | What I will do |
 |---|---|---|---|
-| R1 | **Free daily limit is unclear.** Cloudflare counts 20 messages as 1 for billing, but does not say this applies to the free 100,000 a day | About 9 match-hours a day if it does, about **28 minutes** if it does not. Against a bot about twice that | Phase 1: send just over 100,000 messages in one day. This can block the site until 08:00 Malaysia time, so I will ask first. If it fails: send fewer, larger packets (more delay), or you decide on the paid plan |
+| R1 | **Free daily limit is unclear.** Cloudflare counts 20 messages as 1 for billing, but does not say this applies to the free 100,000 a day | About 9 match-hours a day if it does, about **28 minutes** if it does not. Against a bot about twice that. **With ten people in a room it is about 1.9 match-hours or about 6 minutes a day** | Phase 1: send just over 100,000 messages in one day. This can block the site until 08:00 Malaysia time, so I will ask first. If it fails: send fewer, larger packets (more delay), or you decide on the paid plan |
 | R2 | Server stalls. Another project on this setup saw one 2.3 s gap in 10 minutes | A visible freeze | Hold briefly, then jump to the newest state. Record median, 95th percentile and worst gap |
 | R3 | WebSocket delays everything after a lost packet | Stutter on poor Wi-Fi | Adaptive smoothing. Consider WebRTC only if real matches show it is needed |
 | R4 | Chrome uses the Intel GPU instead of the RTX 4050 | Low FPS that looks like a game fault | The game then starts on Low, which takes 12 to 16 ms per frame there (phase 5). It also shows the GPU name and the Windows setting: Display > Graphics > browser > High performance |
@@ -678,7 +765,8 @@ The movement changed, so the protocol version is now 7. A page that is still ope
 | R7 | The author of the arms in the two gun files is not named | A licence question on a public site | Closed in phase 4: the arms come from the Rocketbox soldier (MIT). Only the gun meshes of those files are used |
 | R8 | Free animation pack may lack rifle, crouch or death clips | Opponent looks wrong | Closed in phase 4: Rocketbox has its own idle, walk, run and crouch clips. Aiming and falling are made by our code |
 | R9 | Deploying during a match can drop players | Lost match | Do not deploy while playing |
-| R10 | A modified client could predict spread or read the opponent's position | Cheating is possible | Accepted for a game between friends. The server still decides every hit |
+| R10 | A modified client could predict spread or aim by itself | Cheating is possible | Accepted for a game between friends. The server still decides every hit. Since 30 December it no longer tells a browser where hidden enemies are |
+| R11 | Many people in one browser match on slow computers | The first seconds stutter | Seen with three windows on one laptop whose processor ran at a third of its speed. The server now does half the work for each step, and prepares the bots' places before the start. One window alone ran at 140 frames a second |
 
 ---
 
@@ -700,6 +788,10 @@ I read each licence on its page or through the site's public data. This is not l
 You no longer need to ask the uploader about the arms in those files. We use the arms of the Rocketbox soldier.
 
 The weapons get invented names in the game, and any maker logos are removed.
+
+### Still open: the female soldier
+
+**Needs your OK before I download it.** From [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox/tree/master/Assets/Avatars/Professions/Military_Female_02), MIT licence, about 133 MB together, into `assets-src/opponent-female/`: `Military_Female_02.fbx` (0.8 MB) and the twelve pictures `sf004_*.tga` in the folder `Textures` (132 MB).
 
 ### No login
 

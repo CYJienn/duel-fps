@@ -1,62 +1,86 @@
-// Measures the four bot levels, faster than real time. Used to set BOT in src/shared/config.ts.
-//   node tools/arena.ts [rounds for each pair]   bots play whole matches against each other
+// Measures the bots faster than real time. Used to set BOT and TEAM_BOT in src/shared/config.ts.
+//   node tools/arena.ts [rounds] [map]           whole matches between bots, for every team size
+//   node tools/arena.ts levels [rounds]          every level against every other, 1v1
 //   node tools/arena.ts range [tries]            one bot meets a player who does not shoot back
 import { Bot } from '../src/server/bot/bot.ts';
-import { clearView, reachable, walkable } from '../src/shared/nav.ts';
 import { Simulation } from '../src/server/simulation.ts';
-import { BOT_LEVELS, TICK_RATE, type BotLevel } from '../src/shared/config.ts';
-import { MAP } from '../src/shared/map.ts';
+import { BOT_LEVELS, TEAM, teamOf, TICK_RATE, type BotLevel, type TeamSize } from '../src/shared/config.ts';
+import { HOME, isMapId, MAP_IDS, MAPS, type GameMap } from '../src/shared/map.ts';
+import { attackersIn } from '../src/shared/match.ts';
 import { packYaw, percentile } from '../src/shared/math.ts';
 import { BTN } from '../src/shared/movement.ts';
+import { navOf } from '../src/shared/nav.ts';
 import { freshPlayer } from '../src/shared/player.ts';
-import type { GameEvent } from '../src/shared/protocol.ts';
 import { shotRandom } from '../src/shared/rng.ts';
 
 export interface Tally {
+  rounds: number;
+  /** By team. */
   wins: [number, number];
-  draws: number;
-  kills: number;
+  attackers: number;
+  planted: number;
+  reasons: Record<string, number>;
   seconds: number;
   shots: [number, number];
   hits: [number, number];
   heads: [number, number];
+  /** Bots that never went anywhere in a round. */
+  still: number;
   steps: number;
   ms: number;
+  worstMs: number;
 }
 
 /** Plays until this many rounds are over. */
-export function duel(levels: readonly [BotLevel, BotLevel], rounds: number, seed: number): Tally {
-  const t: Tally = { wins: [0, 0], draws: 0, kills: 0, seconds: 0, shots: [0, 0], hits: [0, 0], heads: [0, 0], steps: 0, ms: 0 };
-  const start = performance.now();
-  for (let match = 0, done = 0; done < rounds; match++) {
-    const sim = new Simulation((seed * 7919 + match * 104_729) >>> 0);
-    for (const seat of [0, 1] as const) sim.players[seat].bot = new Bot(levels[seat], seat, seed + match + 5000 * seat);
+export function play(map: GameMap, size: TeamSize, levels: readonly [BotLevel, BotLevel], rounds: number, seed: number): Tally {
+  const t: Tally = { rounds: 0, wins: [0, 0], attackers: 0, planted: 0, reasons: {}, seconds: 0, shots: [0, 0], hits: [0, 0], heads: [0, 0], still: 0, steps: 0, ms: 0, worstMs: 0 };
+  for (let match = 0; t.rounds < rounds; match++) {
+    const sim = new Simulation({ seed: (seed * 7919 + match * 104_729) >>> 0, map, size });
+    for (const s of sim.seats) sim.setBot(s, new Bot(levels[teamOf(s)!], s, seed + match * 31 + 5000 * s));
     let live = 0;
-    while (done < rounds) {
-      for (const [seat, player] of sim.players.entries()) {
-        for (const e of player.events as GameEvent[]) {
-          if (e.t === 'shot' && e.seat === seat) t.shots[seat as 0 | 1]++;
-          if (e.t === 'hit') t.hits[seat as 0 | 1]++;
-          if (e.t === 'hit' && e.part === 'head') t.heads[seat as 0 | 1]++;
+    let planted = false;
+    const from = new Map<number, [number, number, number]>();
+    while (t.rounds < rounds) {
+      for (const s of sim.seats) {
+        const team = teamOf(s)!;
+        if (sim.players[s]!.state.hp > 0) for (const e of sim.players[s]!.events) {
+          if (e.t === 'shot' && e.seat === s) t.shots[team]++;
+          if (e.t === 'hit') t.hits[team]++;
+          if (e.t === 'hit' && e.part === 'head') t.heads[team]++;
         }
+        const { x, z } = sim.players[s]!.state;
+        const f = from.get(s);
+        if (f) f[2] = Math.max(f[2], Math.hypot(x - f[0], z - f[1]));
       }
+      const before = performance.now();
       sim.step();
+      const took = performance.now() - before;
+      t.ms += took;
+      if (sim.tick > 60) t.worstMs = Math.max(t.worstMs, took);
       t.steps++;
+      planted ||= sim.match.bomb.state === 'planted';
       const { change } = sim;
       sim.change = null;
-      if (change === 'live') live = sim.tick;
+      if (change === 'live') {
+        live = sim.tick;
+        planted = false;
+        for (const s of sim.seats) from.set(s, [sim.players[s]!.state.x, sim.players[s]!.state.z, 0]);
+      }
       if (change === 'roundEnd') {
-        done++;
         const r = sim.match.result!;
-        if (r.winner === null) t.draws++;
-        else t.wins[r.winner]++;
-        if (r.reason === 'kill') t.kills++;
+        t.rounds++;
+        t.wins[r.winner]++;
+        const attack = attackersIn(sim.match.round);
+        if (r.winner === attack) t.attackers++;
+        if (planted) t.planted++;
+        const how = r.reason === 'kill' ? (r.winner === attack ? 'defenders dead' : 'attackers dead') : r.reason;
+        t.reasons[how] = (t.reasons[how] ?? 0) + 1;
         t.seconds += (sim.tick - live) / TICK_RATE;
+        if (sim.tick - live > 15 * TICK_RATE) for (const s of sim.seats) if (from.get(s)![2] < 1.5) t.still++;
       }
       if (change === 'over') break;
     }
   }
-  t.ms = performance.now() - start;
   return t;
 }
 
@@ -69,18 +93,19 @@ export interface Meeting {
 /** The player comes into view at about this distance and either stands still or keeps stepping left and right. */
 export function meet(level: BotLevel, distance: number, moving: boolean, tries: number, pistols = false): Meeting[] {
   const random = shotRandom(distance, moving ? 1 : 0, 3);
-  const places = reachable();
+  const nav = navOf(HOME);
+  const places = nav.reachable();
   const out: Meeting[] = [];
   while (out.length < tries) {
     const [a, b] = [places[Math.floor(random() * places.length)]!, places[Math.floor(random() * places.length)]!];
     const away = Math.hypot(a[0] - b[0], a[2] - b[2]);
-    if (Math.abs(away - distance) > 1.5 || a[1] !== b[1] || !walkable(a, b) || !clearView([a[0], a[1] + 1.6, a[2]], [b[0], b[1] + 1.6, b[2]])) continue;
-    const sim = new Simulation(out.length * 31 + distance);
+    if (Math.abs(away - distance) > 1.5 || a[1] !== b[1] || !nav.walkable(a, b) || !nav.clearView([a[0], a[1] + 1.6, a[2]], [b[0], b[1] + 1.6, b[2]])) continue;
+    const sim = new Simulation({ seed: out.length * 31 + distance, map: HOME, size: 1 });
     sim.match.phaseEndTick = 0;
     sim.step();
-    const [me, foe] = sim.players;
-    Object.assign(me.state, freshPlayer(MAP.spawns[0], pistols), { x: a[0], y: a[1], z: a[2] });
-    Object.assign(foe.state, freshPlayer(MAP.spawns[1], pistols), { x: b[0], y: b[1], z: b[2] });
+    const [me, foe] = [sim.players[0]!, sim.players[TEAM.size]!];
+    Object.assign(me.state, freshPlayer(HOME.spawns[0], pistols), { x: a[0], y: a[1], z: a[2] });
+    Object.assign(foe.state, freshPlayer(HOME.spawns[1], pistols), { x: b[0], y: b[1], z: b[2] });
     // It looks roughly the right way.
     me.yaw = packYaw(Math.atan2(a[0] - b[0], a[2] - b[2]) + (random() - 0.5) * 1.2);
     const facing = packYaw(Math.atan2(b[0] - a[0], b[2] - a[2]));
@@ -114,12 +139,15 @@ if (import.meta.main && process.argv[2] === 'range') {
     }
   }
 } else if (import.meta.main) {
-  const rounds = Number(process.argv[2] ?? 60);
-  const show = (a: BotLevel, b: BotLevel): void => {
-    const t = duel([a, b], rounds, 11);
-    const pct = (n: number, of: number): string => `${Math.round((100 * n) / Math.max(1, of))}%`;
-    console.log(`${a.padEnd(6)} vs ${b.padEnd(6)}  wins ${pct(t.wins[0], rounds).padStart(4)} : ${pct(t.wins[1], rounds).padEnd(4)} draws ${t.draws}  by kill ${pct(t.kills, rounds)}  `
-      + `round ${(t.seconds / rounds).toFixed(1)} s  shots that hit ${pct(t.hits[0], t.shots[0])} / ${pct(t.hits[1], t.shots[1])}  heads ${pct(t.heads[0], t.hits[0])} / ${pct(t.heads[1], t.hits[1])}  ${((1000 * t.ms) / t.steps).toFixed(0)} µs a step`);
+  const levels = process.argv[2] === 'levels';
+  const rounds = Number(process.argv[levels ? 3 : 2] ?? 60);
+  const only = process.argv[levels ? 4 : 3];
+  const pct = (n: number, of: number): string => `${Math.round((100 * n) / Math.max(1, of))}%`.padStart(4);
+  const show = (map: GameMap, size: TeamSize, a: BotLevel, b: BotLevel): void => {
+    const t = play(map, size, [a, b], rounds, 11);
+    console.log(`${map.id.padEnd(8)} ${size}v${size} ${a.padEnd(6)} - ${b.padEnd(6)} wins ${pct(t.wins[0], t.rounds)}:${pct(t.wins[1], t.rounds)}  attackers ${pct(t.attackers, t.rounds)}  planted ${pct(t.planted, t.rounds)}  round ${(t.seconds / t.rounds).toFixed(0)} s  `
+      + `${Object.entries(t.reasons).map(([k, n]) => `${k} ${pct(n, t.rounds).trim()}`).join(', ')}  hits ${pct(t.hits[0], t.shots[0])}/${pct(t.hits[1], t.shots[1])}  still ${t.still}  step ${(t.ms / t.steps).toFixed(3)} ms, worst ${t.worstMs.toFixed(1)}`);
   };
-  BOT_LEVELS.forEach((a, i) => BOT_LEVELS.slice(i).forEach((b) => show(a, b)));
+  if (levels) BOT_LEVELS.forEach((a, i) => BOT_LEVELS.slice(i).forEach((b) => show(only && isMapId(only) ? MAPS[only] : HOME, 1, a, b)));
+  else for (const id of MAP_IDS) if (!only || only === id) for (const size of TEAM.sizes) show(MAPS[id], size, 'medium', 'medium');
 }

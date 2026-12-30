@@ -1,5 +1,8 @@
-import { BODY, COMBAT, isBotLevel, KNIFE, NET, ROOM, type BotLevel, type Slot } from './config.ts';
+import { BOMB_STATES, type Bomb } from './bomb.ts';
+import { BODY, COMBAT, isBotLevel, KNIFE, NET, ROOM, SEATS, TEAM, type BotLevel, type Slot, type Team, type TeamSize } from './config.ts';
 import { PARTS, type Part } from './hitboxes.ts';
+import { lookFrom, type Look } from './look.ts';
+import { isMapId, ZONES, type MapId, type Vec3 } from './map.ts';
 import type { RoundResult } from './match.ts';
 import { ALL_BUTTONS } from './movement.ts';
 import type { PlayerState } from './player.ts';
@@ -15,12 +18,38 @@ export type Phase = (typeof PHASES)[number];
 
 // ---- Lobby: client to server
 
+/** What the owner of the room chooses. */
+export interface Setup {
+  /** Players in each team. */
+  size: TeamSize;
+  map: MapId | 'random';
+  /** Bots take the empty places. */
+  bots: boolean;
+  level: BotLevel;
+}
+
 export type ClientMessage =
-  | { t: 'join'; protocol: number; mapHash: string; name: string; reconnectToken?: string }
-  | { t: 'ready'; value: boolean }
-  /** Changes how well the bot plays. Only between matches. */
-  | { t: 'level'; level: BotLevel }
+  | { t: 'join'; protocol: number; mapHash: string; name: string; look: Look; reconnectToken?: string }
+  | { t: 'look'; look: Look }
+  /** Move to another place. To a place somebody has: asks them, and they say yes by asking for ours. */
+  | { t: 'sit'; seat: number }
+  /** Only the owner, and only between matches. */
+  | { t: 'setup'; setup: Setup }
+  | { t: 'start' }
+  /** This browser has the map and could play on it. */
+  | { t: 'loaded'; map: MapId }
+  /** Whose eyes to look through while dead or watching. */
+  | { t: 'watch'; seat: number }
   | { t: 'leave' };
+
+const seatFrom = (v: unknown): number | null => (Number.isInteger(v) && (v as number) >= 0 && (v as number) < SEATS ? (v as number) : null);
+
+export function setupFrom(raw: unknown): Setup | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const { size, map, bots, level } = raw as Record<string, unknown>;
+  if (!TEAM.sizes.includes(size as TeamSize) || !(map === 'random' || isMapId(map)) || typeof bots !== 'boolean' || !isBotLevel(level)) return null;
+  return { size: size as TeamSize, map, bots, level };
+}
 
 /** Drops control and direction-override characters. The page still escapes names when showing them. */
 export const cleanName = (raw: string): string =>
@@ -38,14 +67,25 @@ export function parseClientMessage(text: string): ClientMessage | null {
   switch (o.t) {
     case 'join': {
       if (typeof o.protocol !== 'number' || typeof o.mapHash !== 'string' || typeof o.name !== 'string') return null;
-      const out: ClientMessage = { t: 'join', protocol: o.protocol, mapHash: o.mapHash, name: cleanName(o.name) };
+      const out: ClientMessage = { t: 'join', protocol: o.protocol, mapHash: o.mapHash, name: cleanName(o.name), look: lookFrom(o.look) };
       if (typeof o.reconnectToken === 'string') out.reconnectToken = o.reconnectToken;
       return out;
     }
-    case 'ready':
-      return typeof o.value === 'boolean' ? { t: 'ready', value: o.value } : null;
-    case 'level':
-      return isBotLevel(o.level) ? { t: 'level', level: o.level } : null;
+    case 'look':
+      return { t: 'look', look: lookFrom(o.look) };
+    case 'sit':
+    case 'watch': {
+      const seat = seatFrom(o.seat);
+      return seat === null ? null : { t: o.t, seat };
+    }
+    case 'setup': {
+      const setup = setupFrom(o.setup);
+      return setup && { t: 'setup', setup };
+    }
+    case 'start':
+      return { t: 'start' };
+    case 'loaded':
+      return isMapId(o.map) ? { t: 'loaded', map: o.map } : null;
     case 'leave':
       return { t: 'leave' };
     default:
@@ -60,15 +100,26 @@ export type EndReason = 'score' | 'forfeit' | 'left' | 'idle';
 
 export interface PlayerInfo {
   name: string;
-  connected: boolean;
-  ready: boolean;
+  look: Look;
   /** Null for a person. */
   bot: BotLevel | null;
+  connected: boolean;
+  /** Their browser does not have the map yet. */
+  loading: boolean;
+  /** Milliseconds until a missing person loses the place. */
+  holdMs: number | null;
+  /** The place this person has asked for. */
+  wants: number | null;
+  kills: number;
+  deaths: number;
+  assists: number;
 }
 
 export interface RoundInfo {
-  /** From 1. A replayed round keeps its number. */
+  /** From 1. */
   number: number;
+  /** Which of the map's layouts is used. */
+  layout: number;
   /** Play time the round gets when the freeze ends. */
   liveTicks: number;
   /** Set while the result is on screen. */
@@ -78,7 +129,14 @@ export interface RoundInfo {
 export interface RoomMessage {
   t: 'room';
   phase: Phase;
-  players: [PlayerInfo | null, PlayerInfo | null];
+  setup: Setup;
+  /** The map of this match. Between two matches the next one, also when it is drawn, so that everybody can load it. */
+  map: MapId;
+  /** The seat that may change the setup and start. */
+  owner: number | null;
+  /** Both teams and the spectators, by seat. */
+  seats: (PlayerInfo | null)[];
+  /** Rounds won, by team. */
   score: [number, number];
   /** Null outside a match. */
   round: RoundInfo | null;
@@ -86,9 +144,7 @@ export interface RoomMessage {
   match: number;
   /** Both sides work out each bullet's random spread from this. */
   seed: number;
-  /** Milliseconds until each missing player loses their seat. */
-  holdMs: [number | null, number | null];
-  end: { winner: number | null; reason: EndReason } | null;
+  end: { winner: Team | null; reason: EndReason } | null;
 }
 
 /** Where a returning player was looking, and in which life. */
@@ -100,6 +156,8 @@ export interface SavedView {
 
 export type ServerMessage =
   | { t: 'welcome'; seat: number; reconnectToken: string; view: SavedView | null; colo: string }
+  /** We have moved to another place. */
+  | { t: 'seat'; seat: number }
   | { t: 'refused'; code: RefusalCode }
   | RoomMessage
   /** Server timer gaps, and the furthest any shot was rewound, over the last 5 s. */
@@ -115,7 +173,7 @@ export interface Command {
   buttons: number;
   yaw: number;
   pitch: number;
-  /** Opponent time shown on screen, in 1/256 tick. The server rewinds the target to it. */
+  /** The moment at which the others are shown on screen, in 1/256 tick. The server rewinds them to it. */
   viewTime: number;
 }
 
@@ -173,7 +231,9 @@ export function decodeInput(buf: ArrayBuffer): InputPacket | null {
 
 // ---- Snapshot
 
-export interface OpponentState {
+/** What is seen of somebody else. */
+export interface BodyState {
+  seat: number;
   x: number;
   y: number;
   z: number;
@@ -185,24 +245,43 @@ export interface OpponentState {
   crouch: number;
   grounded: boolean;
   alive: boolean;
+  helmet: boolean;
+  /** Both hands at the bomb. */
+  busy: boolean;
   slot: Slot;
+  /** Only for team-mates and spectators. 0 means unknown. */
+  hp: number;
 }
+
+/** An enemy on the small map. */
+export interface Mark {
+  seat: number;
+  /** Somebody in the team sees them now. Otherwise this is where they were last seen. */
+  seen: boolean;
+  x: number;
+  z: number;
+  /** Ticks since they were last seen. */
+  age: number;
+}
+
+/** What killed somebody. */
+export type Weapon = Slot | 'bomb';
 
 export type HitTarget = 'none' | 'world' | 'player';
 const TARGETS: readonly HitTarget[] = ['none', 'world', 'player'];
 
 /** Things that happened since the previous snapshot. Each one is sent exactly once. */
 export type GameEvent =
-  /** Both players. The end point is where the server says the bullet stopped. */
-  | { t: 'shot'; seat: number; slot: Slot; number: number; x: number; y: number; z: number; target: HitTarget }
-  /** Only the shooter. */
+  /** Everybody. From the shooter to where the server says the bullet stopped. The start is rough when the shooter is hidden. */
+  | { t: 'shot'; seat: number; slot: Slot; number: number; from: Vec3; to: Vec3; target: HitTarget }
+  /** The shooter and whoever looks through their eyes. */
   | { t: 'hit'; part: Part; damage: number; armoured: boolean; kill: boolean }
-  /** Only the victim. The angle points at the attacker, in world yaw. */
+  /** The victim likewise. The angle points at the attacker, in world yaw. */
   | { t: 'damaged'; part: Part; damage: number; fromYaw: number }
-  /** Both players. */
-  | { t: 'kill'; seat: number; slot: Slot; headshot: boolean }
-  /** Only the other player, and only when close enough to be heard. */
-  | { t: 'noise'; noise: Noise; x: number; y: number; z: number };
+  /** Everybody. The seat is null when the bomb did it. */
+  | { t: 'kill'; seat: number | null; victim: number; weapon: Weapon; headshot: boolean }
+  /** Only those close enough to hear it. */
+  | { t: 'noise'; seat: number; noise: Noise; x: number; y: number; z: number };
 
 export interface Snapshot {
   tick: number;
@@ -212,20 +291,30 @@ export interface Snapshot {
   ping: { stamp: number; heldMs: number } | null;
   phase: Phase;
   phaseEndTick: number;
-  you: PlayerState;
-  opponent: OpponentState | null;
+  /** Null for a spectator. */
+  you: PlayerState | null;
+  /** Somebody else through whose eyes we look. */
+  eyes: { seat: number; state: PlayerState } | null;
+  /** Everybody else we may know about. Whoever is missing is hidden. */
+  bodies: BodyState[];
+  /** Bit by seat. */
+  alive: number;
+  marks: Mark[];
+  /** Null when our team does not know where it is. */
+  bomb: Bomb | null;
   events: GameEvent[];
 }
 
-const SNAP_HEADER = 19;
-const YOU_BYTES = 50;
-const OPP_BYTES = 18;
-const FLAG_OPPONENT = 1;
-const FLAG_PING = 2;
+const FLAG = { ping: 1, you: 2, eyes: 4, bomb: 8 } as const;
 const EVENT_IDS = { shot: 1, hit: 2, damaged: 3, kill: 4, noise: 5 } as const;
-const EVENT_BYTES = { shot: 10, hit: 4, damaged: 5, kill: 4, noise: 8 } as const;
-const MAX_EVENTS = 60;
+const MAX_EVENTS = 120;
+const NOBODY = 15;
+const BOMB_WEAPON = 3;
+/** Enough for every body, mark and event of one snapshot. */
+const scratch = new DataView(new ArrayBuffer(8192));
 
+/** Positions in 1/512 m, which reaches 64 m from the middle. */
+const at = (m: number): number => Math.max(-32767, Math.min(32767, Math.round(m * 512)));
 const mm = (m: number): number => Math.max(-32767, Math.min(32767, Math.round(m * 1000)));
 const u8 = (n: number): number => Math.max(0, Math.min(255, Math.round(n)));
 /** Anything unknown is the knife, which can do the least from afar. */
@@ -270,6 +359,7 @@ function putYou(c: Cursor, p: PlayerState): void {
   c.pu16(p.slow);
   c.pu16(p.shotNumber);
   c.pu8(p.life);
+  c.pu16(p.use);
 }
 
 function getYou(c: Cursor): PlayerState {
@@ -287,18 +377,62 @@ function getYou(c: Cursor): PlayerState {
   const [slow, shotNumber] = [c.u16(), c.u16()];
   return {
     x, y, z, vx, vy, vz, crouch, slow, hp, armour, mags, spare, action, actionTicks, aim, cooldown, recoil, bloom,
-    flinchUp, flinchRight, shotNumber, life: c.u8(),
+    flinchUp, flinchRight, shotNumber, life: c.u8(), use: c.u16(),
     grounded: (f & 1) !== 0, jumpHeld: (f & 2) !== 0, triggerUsed: (f & 4) !== 0, helmet: (f & 8) !== 0, slot: slotOf(f >> 4),
   };
+}
+
+const putPlace = (c: Cursor, x: number, y: number, z: number): void => {
+  c.pi16(at(x));
+  c.pi16(at(y));
+  c.pi16(at(z));
+};
+const getPlace = (c: Cursor): [number, number, number] => [c.i16() / 512, c.i16() / 512, c.i16() / 512];
+
+function putBody(c: Cursor, b: BodyState): void {
+  c.pu8(b.seat);
+  putPlace(c, b.x, b.y, b.z);
+  for (const n of [b.vx, b.vy, b.vz]) c.pi16(mm(n));
+  c.pu16(b.yaw);
+  c.pi16(b.pitch);
+  c.pu8(b.crouch);
+  c.pu8(bits(b.grounded, b.alive, b.helmet, b.busy) | (b.slot << 4));
+  c.pu8(u8(b.hp));
+}
+
+function getBody(c: Cursor): BodyState {
+  const seat = c.u8();
+  const [x, y, z] = getPlace(c);
+  const [vx, vy, vz] = [c.i16() / 1000, c.i16() / 1000, c.i16() / 1000];
+  const [yaw, pitch, crouch, f, hp] = [c.u16(), c.i16(), Math.min(BODY.crouchTicks, c.u8()), c.u8(), c.u8()];
+  return {
+    seat, x, y, z, vx, vy, vz, yaw, pitch, crouch, hp, slot: slotOf(f >> 4),
+    grounded: (f & 1) !== 0, alive: (f & 2) !== 0, helmet: (f & 4) !== 0, busy: (f & 8) !== 0,
+  };
+}
+
+function putBomb(c: Cursor, b: Bomb): void {
+  c.pu8(BOMB_STATES.indexOf(b.state) | ((b.zone ? ZONES.indexOf(b.zone) + 1 : 0) << 4));
+  c.pu8(b.seat ?? NOBODY);
+  putPlace(c, b.x, b.y, b.z);
+  c.pu32(b.endTick);
+}
+
+function getBomb(c: Cursor): Bomb {
+  const [f, seat] = [c.u8(), c.u8()];
+  const [x, y, z] = getPlace(c);
+  return { state: BOMB_STATES[f & 15] ?? 'carried', zone: ZONES[(f >> 4) - 1] ?? null, seat: seat === NOBODY ? null : seat, x, y, z, endTick: c.u32() };
 }
 
 function putEvent(c: Cursor, e: GameEvent): void {
   c.pu8(EVENT_IDS[e.t]);
   switch (e.t) {
     case 'shot':
-      c.pu8(e.seat | (e.slot << 1) | (TARGETS.indexOf(e.target) << 3));
+      c.pu8(e.seat);
+      c.pu8(e.slot | (TARGETS.indexOf(e.target) << 2));
       c.pu16(e.number);
-      for (const n of [e.x, e.y, e.z]) c.pi16(mm(n));
+      putPlace(c, ...e.from);
+      putPlace(c, ...e.to);
       break;
     case 'hit':
       c.pu8(PARTS.indexOf(e.part));
@@ -311,46 +445,49 @@ function putEvent(c: Cursor, e: GameEvent): void {
       c.pu16(e.fromYaw);
       break;
     case 'kill':
-      c.pu8(e.seat);
-      c.pu8(e.slot);
-      c.pu8(bits(e.headshot));
+      c.pu8((e.seat ?? NOBODY) | (e.victim << 4));
+      c.pu8((e.weapon === 'bomb' ? BOMB_WEAPON : e.weapon) | (e.headshot ? 4 : 0));
       break;
     case 'noise':
-      c.pu8(NOISES.indexOf(e.noise));
-      for (const n of [e.x, e.y, e.z]) c.pi16(mm(n));
+      c.pu8(e.seat | (NOISES.indexOf(e.noise) << 4));
+      putPlace(c, e.x, e.y, e.z);
   }
 }
 
 function getEvent(c: Cursor): GameEvent | null {
-  const id = c.u8();
-  if (id === EVENT_IDS.shot) {
-    const f = c.u8();
-    const number = c.u16();
-    const [x, y, z] = [c.i16() / 1000, c.i16() / 1000, c.i16() / 1000];
-    return { t: 'shot', seat: f & 1, slot: slotOf((f >> 1) & 3), number, x, y, z, target: TARGETS[f >> 3] ?? 'none' };
+  switch (c.u8()) {
+    case EVENT_IDS.shot: {
+      const [seat, f, number] = [c.u8(), c.u8(), c.u16()];
+      return { t: 'shot', seat, slot: slotOf(f & 3), number, from: getPlace(c), to: getPlace(c), target: TARGETS[f >> 2] ?? 'none' };
+    }
+    case EVENT_IDS.hit: {
+      const [part, damage, f] = [PARTS[c.u8()], c.u8(), c.u8()];
+      return part ? { t: 'hit', part, damage, armoured: (f & 1) !== 0, kill: (f & 2) !== 0 } : null;
+    }
+    case EVENT_IDS.damaged: {
+      const [part, damage, fromYaw] = [PARTS[c.u8()], c.u8(), c.u16()];
+      return part ? { t: 'damaged', part, damage, fromYaw } : null;
+    }
+    case EVENT_IDS.kill: {
+      const [who, f] = [c.u8(), c.u8()];
+      const seat = who & 15;
+      return { t: 'kill', seat: seat === NOBODY ? null : seat, victim: who >> 4, weapon: (f & 3) === BOMB_WEAPON ? 'bomb' : slotOf(f & 3), headshot: (f & 4) !== 0 };
+    }
+    case EVENT_IDS.noise: {
+      const f = c.u8();
+      const noise = NOISES[f >> 4];
+      const [x, y, z] = getPlace(c);
+      return noise ? { t: 'noise', seat: f & 15, noise, x, y, z } : null;
+    }
+    default:
+      return null;
   }
-  if (id === EVENT_IDS.kill) return { t: 'kill', seat: c.u8() & 1, slot: slotOf(c.u8()), headshot: c.u8() !== 0 };
-  if (id === EVENT_IDS.noise) {
-    const noise = NOISES[c.u8()];
-    const [x, y, z] = [c.i16() / 1000, c.i16() / 1000, c.i16() / 1000];
-    return noise ? { t: 'noise', noise, x, y, z } : null;
-  }
-  if (id !== EVENT_IDS.hit && id !== EVENT_IDS.damaged) return null;
-  const part = PARTS[c.u8()];
-  const damage = c.u8();
-  if (!part) return null;
-  if (id === EVENT_IDS.damaged) return { t: 'damaged', part, damage, fromYaw: c.u16() };
-  const f = c.u8();
-  return { t: 'hit', part, damage, armoured: (f & 1) !== 0, kill: (f & 2) !== 0 };
 }
 
 export function encodeSnapshot(s: Snapshot): ArrayBuffer {
-  const events = s.events.slice(0, MAX_EVENTS);
-  const size = events.reduce((n, e) => n + EVENT_BYTES[e.t], 1);
-  const buf = new ArrayBuffer(SNAP_HEADER + YOU_BYTES + (s.opponent ? OPP_BYTES : 0) + size);
-  const c = new Cursor(new DataView(buf));
+  const c = new Cursor(scratch);
   c.pu8(MSG_SNAPSHOT);
-  c.pu8(bits(s.opponent !== null, s.ping !== null));
+  c.pu8((s.ping ? FLAG.ping : 0) | (s.you ? FLAG.you : 0) | (s.eyes ? FLAG.eyes : 0) | (s.bomb ? FLAG.bomb : 0));
   c.pu32(s.tick);
   c.pu32(s.ackSeq);
   c.pu8(u8(s.queueDepth));
@@ -358,50 +495,57 @@ export function encodeSnapshot(s: Snapshot): ArrayBuffer {
   c.pu8(u8(s.ping?.heldMs ?? 0));
   c.pu8(PHASES.indexOf(s.phase));
   c.pu32(s.phaseEndTick);
-  putYou(c, s.you);
-  const e = s.opponent;
-  if (e) {
-    for (const n of [e.x, e.y, e.z, e.vx, e.vy, e.vz]) c.pi16(mm(n));
-    c.pu16(e.yaw);
-    c.pi16(e.pitch);
-    c.pu8(e.crouch);
-    c.pu8(bits(e.grounded, e.alive) | (e.slot << 2));
+  c.pu16(s.alive);
+  if (s.you) putYou(c, s.you);
+  if (s.eyes) {
+    c.pu8(s.eyes.seat);
+    putYou(c, s.eyes.state);
   }
+  if (s.bomb) putBomb(c, s.bomb);
+  c.pu8(s.bodies.length);
+  for (const b of s.bodies) putBody(c, b);
+  c.pu8(s.marks.length);
+  for (const m of s.marks) {
+    c.pu8(m.seat | (m.seen ? 128 : 0));
+    c.pi16(at(m.x));
+    c.pi16(at(m.z));
+    c.pu8(u8(m.age));
+  }
+  const events = s.events.slice(0, MAX_EVENTS);
   c.pu8(events.length);
-  for (const ev of events) putEvent(c, ev);
-  return buf;
+  for (const e of events) putEvent(c, e);
+  return scratch.buffer.slice(0, c.offset);
 }
 
+/** Null for anything that does not fit together. */
 export function decodeSnapshot(buf: ArrayBuffer): Snapshot | null {
-  if (buf.byteLength < SNAP_HEADER + YOU_BYTES + 1) return null;
-  const c = new Cursor(new DataView(buf));
-  if (c.u8() !== MSG_SNAPSHOT) return null;
-  const flags = c.u8();
-  const hasOpponent = (flags & FLAG_OPPONENT) !== 0;
-  if (buf.byteLength < SNAP_HEADER + YOU_BYTES + (hasOpponent ? OPP_BYTES : 0) + 1) return null;
-  const [tick, ackSeq, queueDepth, stamp, heldMs] = [c.u32(), c.u32(), c.u8(), c.u16(), c.u8()];
-  const phase = PHASES[c.u8()];
-  const phaseEndTick = c.u32();
-  if (!phase) return null;
-  const you = getYou(c);
-  let opponent: OpponentState | null = null;
-  if (hasOpponent) {
-    const [x, y, z, vx, vy, vz] = [c.i16(), c.i16(), c.i16(), c.i16(), c.i16(), c.i16()].map((n) => n / 1000) as [number, number, number, number, number, number];
-    const [yaw, pitch, crouch, f] = [c.u16(), c.i16(), Math.min(BODY.crouchTicks, c.u8()), c.u8()];
-    opponent = { x, y, z, vx, vy, vz, yaw, pitch, crouch, grounded: (f & 1) !== 0, alive: (f & 2) !== 0, slot: slotOf(f >> 2) };
-  }
-  const events: GameEvent[] = [];
   try {
+    const c = new Cursor(new DataView(buf));
+    if (c.u8() !== MSG_SNAPSHOT) return null;
+    const flags = c.u8();
+    const [tick, ackSeq, queueDepth, stamp, heldMs] = [c.u32(), c.u32(), c.u8(), c.u16(), c.u8()];
+    const phase = PHASES[c.u8()];
+    const [phaseEndTick, alive] = [c.u32(), c.u16()];
+    if (!phase) return null;
+    const you = flags & FLAG.you ? getYou(c) : null;
+    const eyes = flags & FLAG.eyes ? { seat: c.u8(), state: getYou(c) } : null;
+    const bomb = flags & FLAG.bomb ? getBomb(c) : null;
+    const bodies: BodyState[] = [];
+    for (let n = c.u8(); n > 0; n--) bodies.push(getBody(c));
+    const marks: Mark[] = [];
+    for (let n = c.u8(); n > 0; n--) {
+      const f = c.u8();
+      marks.push({ seat: f & 127, seen: (f & 128) !== 0, x: c.i16() / 512, z: c.i16() / 512, age: c.u8() });
+    }
+    const events: GameEvent[] = [];
     for (let n = c.u8(); n > 0; n--) {
       const e = getEvent(c);
       if (!e) return null;
       events.push(e);
     }
+    if (c.offset !== buf.byteLength) return null;
+    return { tick, ackSeq, queueDepth, ping: flags & FLAG.ping ? { stamp, heldMs } : null, phase, phaseEndTick, you, eyes, bodies, alive, marks, bomb, events };
   } catch {
     return null; // Ran past the end.
   }
-  if (c.offset !== buf.byteLength) return null;
-  return {
-    tick, ackSeq, queueDepth, ping: flags & FLAG_PING ? { stamp, heldMs } : null, phase, phaseEndTick, you, opponent, events,
-  };
 }

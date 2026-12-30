@@ -1,0 +1,76 @@
+import type { Plan } from './plan.ts';
+
+/** A container port. Drawn as its east half: the west half is the mirror picture. */
+export const plan: Plan = {
+  name: 'Harbour',
+  about: 'Container yards by the sea, three zones. For every team size.',
+  walls: { '#': { mat: 'store', height: 6.4 }, '=': { mat: 'stack', height: 5.2 } },
+  mirrored: true,
+  wallHeight: 6.4,
+  reflections: [6, 1.9, 12],
+  zones: [
+    { name: 'A', at: [-32, -20, -22, -10] },
+    { name: 'B', at: [22, -20, 32, -10] },
+    { name: 'C', at: [-5, 18.5, 5, 28.5] },
+  ],
+  places: [
+    { name: 'A', at: [-32, -20, -22, -10] },
+    { name: 'B', at: [22, -20, 32, -10] },
+    { name: 'C', at: [-5, 18.5, 5, 28.5] },
+    { name: 'Office yard', at: [-10, -32, 10, -28] },
+    { name: 'North A', at: [-22, -28, -4, -24] },
+    { name: 'North B', at: [4, -28, 22, -24] },
+    { name: 'A yard', at: [-34, -24, -16, -8] },
+    { name: 'B yard', at: [16, -24, 34, -8] },
+    { name: 'A alley', at: [-12, -24, -6, -6] },
+    { name: 'B alley', at: [6, -24, 12, -6] },
+    { name: 'A gate', at: [-16, -10, -6, -6] },
+    { name: 'B gate', at: [6, -10, 16, -6] },
+    { name: 'Hall', at: [-10, -6, 10, 8] },
+    { name: 'West ramp', at: [-34, -8, -18, 0] },
+    { name: 'East ramp', at: [18, -8, 34, 0] },
+    { name: 'West yard', at: [-34, 0, -10, 14] },
+    { name: 'East yard', at: [10, 0, 34, 14] },
+    { name: 'Hall doors', at: [-6, 8, 6, 14] },
+    { name: 'Quay west', at: [-24, 10, -10, 24] },
+    { name: 'Quay east', at: [10, 10, 24, 24] },
+    { name: 'Quay', at: [-18, 12, 18, 30] },
+  ],
+  areas: {
+    north: { yawDeg: 180, at: [[0, 0, -30.5], [-3, 0, -30.5], [3, 0, -30.5], [-6, 0, -30.5], [6, 0, -30.5]] },
+    a: { yawDeg: -90, at: [[-24.6, 0, -14.6], [-24.6, 0, -16.8], [-24.6, 0, -19], [-26.6, 0, -19.3], [-26.6, 0, -12.2]] },
+    b: { yawDeg: 90, at: [[24.6, 0, -14.6], [24.6, 0, -16.8], [24.6, 0, -19], [26.6, 0, -19.3], [26.6, 0, -12.2]] },
+    c: { yawDeg: 0, at: [[0, 0, 28.5], [-3, 0, 28.5], [3, 0, 28.5], [-1.5, 0, 26], [1.5, 0, 26]] },
+    east: { yawDeg: 90, at: [[30, 0, 9.5], [30, 0, 7.2], [26.6, 0, 9.6], [28, 0, 8.4], [28, 0, 10.8]] },
+    west: { yawDeg: -90, at: [[-30, 0, 9.5], [-30, 0, 7.2], [-26.6, 0, 9.6], [-28, 0, 8.4], [-28, 0, 10.8]] },
+  },
+  layouts: [
+    { attack: 'c', defend: 'north', closed: 'C' },
+    { attack: 'a', defend: 'east', closed: 'A' },
+    { attack: 'b', defend: 'west', closed: 'B' },
+  ],
+  things: [
+    // Zones A and B: a tall crate at the inner corner, low ones that somebody can kneel behind, a concrete barrier at the south edge.
+    { id: 'yard-tall', mat: 'cover', min: [22.4, 0, -13.4], max: [23.8, 1.45, -12], twin: true },
+    { id: 'yard-low', mat: 'cover', min: [29.6, 0, -18.9], max: [30.8, 1.1, -17.7], twin: true },
+    { id: 'yard-low-2', mat: 'cover', min: [29.6, 0, -12.4], max: [30.8, 1.1, -11.2], twin: true },
+    { id: 'yard-gate', mat: 'cover', min: [19, 0, -9.2], max: [20.2, 1.1, -8], twin: true },
+    // Zone C.
+    { id: 'quay-tall', mat: 'cover', min: [-0.8, 0, 21.4], max: [0.8, 1.45, 23] },
+    { id: 'quay-low', mat: 'cover', min: [3.3, 0, 25.6], max: [4.5, 1.1, 26.8], twin: true },
+    { id: 'quay-side', mat: 'cover', min: [9.6, 0, 18.2], max: [10.8, 1.1, 19.4], twin: true },
+    // The hall in the middle, its doors and the south yard.
+    { id: 'hall-low', mat: 'cover', min: [7.2, 0, -4.8], max: [8.4, 1.1, -3.6], twin: true },
+    { id: 'hall-tall', mat: 'cover', min: [5.2, 0, 7.6], max: [6.6, 1.45, 9], twin: true },
+    { id: 'south-tall', mat: 'cover', min: [10.4, 0, 3.8], max: [11.8, 1.85, 5.2], twin: true },
+    { id: 'south-low', mat: 'cover', min: [18.2, 0, 13.2], max: [19.4, 1.1, 14.4], twin: true },
+    { id: 'north-low', mat: 'cover', min: [16.6, 0, -25.4], max: [17.8, 1.1, -24.2], twin: true },
+    // Oil barrels in corners.
+    { id: 'barrels-yard', mat: 'prop', min: [32.15, 0, -23.95], max: [33.95, 0.92, -23.3], twin: true },
+    { id: 'barrels-hall', mat: 'prop', min: [9.3, 0, -3.4], max: [9.95, 0.92, -2.1], twin: true },
+    { id: 'barrels-quay', mat: 'prop', min: [16.1, 0, 25.3], max: [17.95, 0.92, 25.95], twin: true },
+    { id: 'barrels-north', mat: 'prop', min: [20.1, 0, -27.95], max: [21.95, 0.92, -27.3], twin: true },
+    { id: 'barrels-east', mat: 'prop', min: [30.1, 0, 4.05], max: [31.95, 0.92, 4.7], twin: true },
+    { id: 'hall-roof', mat: 'roof', min: [-10, 4.6, -6], max: [10, 4.9, 8] },
+  ],
+};

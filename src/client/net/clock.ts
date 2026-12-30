@@ -4,7 +4,7 @@ import { clamp, percentile } from '../../shared/math.ts';
 const WINDOW_MS = 3000;
 
 /**
- * Works out which server tick to show for the opponent. Network delay only ever adds time, so the
+ * Works out which server tick to show for the others. Network delay only ever adds time, so the
  * earliest arrivals of the last few seconds mark the true clock and the rest measure jitter.
  */
 export class ServerClock {

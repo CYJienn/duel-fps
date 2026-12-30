@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { NET, TICK_MS } from '../../src/shared/config.ts';
-import { MAP } from '../../src/shared/map.ts';
+import { HOME } from '../../src/shared/map.ts';
 import { packPitch, packYaw, unpackPitch, unpackYaw } from '../../src/shared/math.ts';
 import {
   cleanName, decodeInput, decodeSnapshot, encodeInput, encodeSnapshot, parseClientMessage,
-  type Command, type Snapshot,
+  type BodyState, type Command, type Snapshot,
 } from '../../src/shared/protocol.ts';
 import { ALL_BUTTONS, BTN } from '../../src/shared/movement.ts';
 import { freshPlayer } from '../../src/shared/player.ts';
@@ -22,41 +22,58 @@ describe('messages', () => {
     expect(decodeInput(buf)).toEqual(packet);
   });
 
-  it('snapshots survive a round trip, with and without an opponent', () => {
+  const body = (seat: number, over: Partial<BodyState> = {}): BodyState => ({
+    seat, x: -16.125, y: 1.0625, z: 4.5, vx: -5.46, vy: 0, vz: 2, yaw: 1, pitch: -20000, crouch: 9, grounded: false, alive: true, helmet: true, busy: false, slot: 1, hp: 63, ...over,
+  });
+  const you = {
+    ...freshPlayer(HOME.spawns[0]), x: 1.5, y: 0.25, z: -3, vx: 5, vy: 0, vz: -0.5, crouch: 4, grounded: true, jumpHeld: true,
+    hp: 41, armour: 73, helmet: false, slot: 1, mags: [3, 12], spare: [60, 39], action: 1, actionTicks: 126, cooldown: -1000,
+    recoil: 29_000, bloom: 65_535, triggerUsed: true, shotNumber: 65_000, flinchUp: 3000, flinchRight: -1000, slow: 550, life: 200, aim: 7, use: 190,
+  } as Snapshot['you'];
+
+  it('snapshots survive a round trip, for players, the dead and spectators', () => {
     const snap: Snapshot = {
-      tick: 1000, ackSeq: 55, queueDepth: 2, ping: { stamp: 4242, heldMs: 12 }, phase: 'live', phaseEndTick: 180,
-      you: {
-        ...freshPlayer(MAP.spawns[0]), x: 1.5, y: 0.25, z: -3, vx: 5, vy: 0, vz: -0.5, crouch: 4, grounded: true, jumpHeld: true,
-        hp: 41, armour: 73, helmet: false, slot: 1, mags: [3, 12], spare: [60, 39], action: 1, actionTicks: 126, cooldown: -1000,
-        recoil: 29_000, bloom: 65_535, triggerUsed: true, shotNumber: 65_000, flinchUp: 3000, flinchRight: -1000, slow: 550, life: 200, aim: 7,
-      },
-      opponent: { x: -16.123, y: 1.05, z: 4.5, vx: -5.46, vy: 0, vz: 2, yaw: 1, pitch: -20000, crouch: 9, grounded: false, alive: true, slot: 1 },
+      tick: 1000, ackSeq: 55, queueDepth: 2, ping: { stamp: 4242, heldMs: 12 }, phase: 'live', phaseEndTick: 180, you, eyes: null,
+      bodies: [body(1), body(5, { hp: 0, slot: 2, busy: true }), body(9, { alive: false, grounded: true, helmet: false, slot: 0, x: 63.5, z: -63.5, hp: 0 })],
+      alive: 0b10_0010_0011, marks: [{ seat: 7, seen: true, x: 12, z: -30, age: 0 }, { seat: 8, seen: false, x: -12, z: 30, age: 90 }],
+      bomb: { state: 'planted', seat: 1, x: 27, y: 0, z: -15.5, zone: 'B', endTick: 3400 },
       events: [
-        { t: 'shot', seat: 1, slot: 0, number: 65_535, x: -17.5, y: 1.25, z: 11.999, target: 'player' },
+        { t: 'shot', seat: 9, slot: 0, number: 65_535, from: [20, 1.5, -30], to: [-17.5, 1.25, 12], target: 'player' },
         { t: 'hit', part: 'head', damage: 100, armoured: true, kill: true },
         { t: 'damaged', part: 'legs', damage: 26, fromYaw: 40_000 },
-        { t: 'shot', seat: 0, slot: 2, number: 1, x: 1, y: 1.5, z: 2, target: 'none' },
-        { t: 'kill', seat: 0, slot: 1, headshot: true },
-        { t: 'kill', seat: 1, slot: 2, headshot: false },
-        { t: 'noise', noise: 'deploy', x: -15.25, y: 1.05, z: 10.5 },
+        { t: 'shot', seat: 0, slot: 2, number: 1, from: [1, 1.5, 3], to: [1, 1.5, 2], target: 'none' },
+        { t: 'kill', seat: 0, victim: 9, weapon: 1, headshot: true },
+        { t: 'kill', seat: null, victim: 3, weapon: 'bomb', headshot: false },
+        { t: 'noise', seat: 6, noise: 'bomb', x: -15.25, y: 1.0625, z: 10.5 },
       ],
     };
     expect(decodeSnapshot(encodeSnapshot(snap))).toEqual(snap);
-    expect(decodeSnapshot(encodeSnapshot({ ...snap, opponent: null, ping: null }))).toEqual({ ...snap, opponent: null, ping: null });
-    for (const slot of [0, 1, 2] as const) {
-      const other = { ...snap, you: { ...snap.you, slot }, opponent: { ...snap.opponent!, slot } };
-      expect(decodeSnapshot(encodeSnapshot(other))).toEqual(other);
-    }
+    const others: Partial<Snapshot>[] = [
+      { ping: null, bodies: [], marks: [], events: [], bomb: null },
+      { you: { ...you!, hp: 0 }, eyes: { seat: 3, state: { ...you!, slot: 0 } } },
+      { you: null, eyes: { seat: 9, state: you! }, bodies: Array.from({ length: 10 }, (_, i) => body(i)) },
+      ...(['carried', 'dropped', 'defused', 'exploded'] as const).map((state) => ({ bomb: { ...snap.bomb!, state, seat: state === 'dropped' ? null : 4, zone: state === 'carried' || state === 'dropped' ? null : 'C' } as Snapshot['bomb'] })),
+      ...([0, 1, 2] as const).map((slot) => ({ you: { ...you!, slot }, bodies: [body(5, { slot })] })),
+    ];
+    for (const o of others) expect(decodeSnapshot(encodeSnapshot({ ...snap, ...o }))).toEqual({ ...snap, ...o });
     // Every button has a place in the message.
     expect(Object.values(BTN).reduce((a, b) => a | b)).toBe(ALL_BUTTONS);
     expect(ALL_BUTTONS).toBeLessThanOrEqual(0xffff);
   });
 
+  it('a full 5 against 5 stays small enough to send 30 times a second', () => {
+    const size = encodeSnapshot({
+      tick: 1, ackSeq: 1, queueDepth: 0, ping: { stamp: 1, heldMs: 1 }, phase: 'live', phaseEndTick: 0, you, eyes: null,
+      bodies: Array.from({ length: 9 }, (_, i) => body(i + 1)), alive: 1023, marks: [], bomb: null, events: [],
+    }).byteLength;
+    expect(size).toBeLessThan(400);
+  });
+
   it('a cut or padded snapshot is refused, not half read', () => {
-    const p = freshPlayer(MAP.spawns[0]);
     const buf = encodeSnapshot({
-      tick: 1, ackSeq: 1, queueDepth: 0, ping: null, phase: 'live', phaseEndTick: 0, you: p, opponent: null,
-      events: [{ t: 'kill', seat: 0, slot: 0, headshot: false }, { t: 'noise', noise: 'step', x: 1, y: 0, z: 2 }],
+      tick: 1, ackSeq: 1, queueDepth: 0, ping: null, phase: 'live', phaseEndTick: 0, you, eyes: { seat: 2, state: you! }, bodies: [body(5)], alive: 33,
+      marks: [{ seat: 7, seen: true, x: 12, z: -30, age: 0 }], bomb: { state: 'dropped', seat: null, x: 1, y: 0, z: 1, zone: null, endTick: 0 },
+      events: [{ t: 'kill', seat: 0, victim: 5, weapon: 0, headshot: false }, { t: 'noise', seat: 5, noise: 'step', x: 1, y: 0, z: 2 }],
     });
     expect(decodeSnapshot(buf)).not.toBeNull();
     for (let n = 0; n < buf.byteLength; n++) expect(decodeSnapshot(buf.slice(0, n))).toBeNull();
@@ -87,7 +104,7 @@ describe('messages', () => {
       decodeSnapshot(b.buffer);
       parseClientMessage(String.fromCharCode(...b));
     }
-    for (const t of ['null', '[]', '1', '{"t":"join"}', '{"t":"ready","value":"yes"}', '{"t":"win"}']) {
+    for (const t of ['null', '[]', '1', '{"t":"join"}', '{"t":"ready","value":"yes"}', '{"t":"win"}', '{"t":"sit","seat":14}', '{"t":"sit","seat":-1}', '{"t":"setup","setup":{"size":6}}', '{"t":"watch"}']) {
       expect(parseClientMessage(t)).toBeNull();
     }
   });

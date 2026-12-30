@@ -1,8 +1,8 @@
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { accept, create, duel, look, newPlayer, openProxy, originOf, ready, test, walk } from './helpers.ts';
+import { accept, create, DUEL, duel, go, look, newPlayer, openProxy, originOf, test } from './helpers.ts';
 
-/** Notes every noise of the opponent, and how far it was from the opponent on screen. */
+/** Notes every noise of the opponent, and how far it was from the opponent on screen. Null: heard, but behind a wall. */
 const record = (page: Page): Promise<void> => page.evaluate(() => {
   const w = window as any;
   const { audio, game } = w.duel;
@@ -10,15 +10,16 @@ const record = (page: Page): Promise<void> => page.evaluate(() => {
   const noise = audio.noise.bind(audio);
   audio.noise = (what: string, slot: number, ground: string, at: number[] | null) => {
     const v = game.opponentView;
-    if (at) w.heard.push({ what, ground, off: Math.hypot(at[0]! - v.x, at[2]! - v.z), at: performance.now() });
+    if (at) w.heard.push({ what, ground, off: v ? Math.hypot(at[0]! - v.x, at[2]! - v.z) : null, at: performance.now() });
     noise(what, slot, ground, at);
   };
 });
-const heard = (page: Page): Promise<{ what: string; ground: string; off: number; at: number }[]> => page.evaluate(() => (window as any).heard);
+const heard = (page: Page): Promise<{ what: string; ground: string; off: number | null; at: number }[]> => page.evaluate(() => (window as any).heard);
 const clear = (page: Page): Promise<void> => page.evaluate(() => void ((window as any).heard.length = 0));
 
 for (const rtt of [0, 150]) {
   test(`+${rtt} ms: running is heard where the opponent is seen, walking is not heard`, async ({ browser }) => {
+    test.setTimeout(120_000);
     const proxy = await openProxy(rtt);
     const { a, b, errors } = await duel(browser, proxy);
     await record(a);
@@ -38,14 +39,11 @@ for (const rtt of [0, 150]) {
     expect(await heard(a)).toEqual([]);
 
     // Both run to the middle, where Ben stops 13 m away from Ann.
-    await Promise.all([
-      walk(a, [[-14.6, 9.5], [-11.7, 9.5], [-11.7, 0], [-1.8, 0]]),
-      walk(b, [[14.6, -9.5], [11.7, -9.5], [11.7, 0]]),
-    ]);
+    await Promise.all([go(a, -1.8, 0), go(b, 11.7, 0)]);
     await clear(a);
     await pace(2400);
     await a.waitForTimeout(rtt + 250);
-    const steps = (await heard(a)).filter((h) => h.what === 'step');
+    const steps = (await heard(a)).filter((h): h is typeof h & { off: number } => h.what === 'step' && h.off !== null);
     const where = [await look(a), await look(b)].map((v) => v.me!);
     const apart = Math.hypot(where[0]!.x - where[1]!.x, where[0]!.z - where[1]!.z);
     console.log(`[+${rtt} ms] ${steps.length} steps heard, at the end ${apart.toFixed(1)} m; furthest from the picture ${(Math.max(0, ...steps.map((s) => s.off)) * 100).toFixed(1)} cm`);
@@ -130,7 +128,7 @@ test('each ear gets the right sound, distance and walls included', async ({ brow
 
 test('settings are kept, and the start of the match closes them', async ({ browser }) => {
   const proxy = await openProxy(0);
-  const [{ page: a, errors }, { page: b }] = [await newPlayer(browser, proxy), await newPlayer(browser, proxy)];
+  const [{ page: a, errors }, { page: b }] = [await newPlayer(browser, proxy, [], { setup: DUEL }), await newPlayer(browser, proxy)];
   await a.goto(`${originOf(proxy)}/?test`);
   await a.getByRole('button', { name: 'Settings' }).click();
   await a.getByLabel('Exact mouse sensitivity').fill('1.37');
@@ -152,14 +150,16 @@ test('settings are kept, and the start of the match closes them', async ({ brows
   // Ben arriving does not close Ann's settings.
   await expect(a.getByRole('heading', { name: 'Settings' })).toBeVisible();
   await a.getByRole('button', { name: 'Back', exact: true }).click();
-  await ready(a);
-  await a.getByRole('button', { name: 'Settings' }).click();
-  await ready(b);
-  await expect(a.getByRole('heading', { name: 'Click to play' })).toBeVisible({ timeout: 10_000 });
-  await a.screenshot({ path: 'test-results/click-to-play.png' });
+  // The start of the match closes Ben's.
+  await expect(b.getByText('Ann starts the battle.')).toBeVisible({ timeout: 40_000 });
+  await b.getByRole('button', { name: 'Settings' }).click();
+  await expect(a.locator('#start')).toBeEnabled({ timeout: 40_000 });
+  await a.locator('#start').click();
+  await expect(b.getByRole('heading', { name: 'Click to play' })).toBeVisible({ timeout: 10_000 });
+  await b.screenshot({ path: 'test-results/click-to-play.png' });
   // The countdown is running, so the button must be in view without scrolling, even in a small window.
-  await expect(a.getByRole('button', { name: 'Play' })).toBeInViewport({ ratio: 1 });
-  await a.getByRole('button', { name: 'Play' }).click();
+  await expect(b.locator('#play')).toBeInViewport({ ratio: 1 });
+  await a.locator('#play').click();
   // Creating, joining and playing are clicks, so sound is running by now.
   await expect.poll(() => a.evaluate(() => (window as any).duel.audio.status)).toMatch(/^running, speakers/);
   expect(errors).toEqual([]);

@@ -1,15 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { AimKey } from '../../src/client/input/aimKey.ts';
 import { ACTION_LIST, buttonsByCode, changeKey, defaultKeys, keyName, readKeys, refused } from '../../src/client/input/keys.ts';
 import type { Keyboard } from '../../src/client/input/keyboard.ts';
 import type { Mouse } from '../../src/client/input/mouse.ts';
 import { accuracy, Practice, type PracticeFeedback } from '../../src/client/practice/practice.ts';
 import { Targets, type Kind } from '../../src/client/practice/targets.ts';
 import { DEMO, DEMO_SECONDS, demoText } from '../../src/client/ui/demo.ts';
-import { COMBAT, KNIFE, PRACTICE, TICK_MS, TICK_RATE, WEAPONS } from '../../src/shared/config.ts';
-import type { Vec3 } from '../../src/shared/map.ts';
+import { KNIFE, PRACTICE, TICK_MS, TICK_RATE, WEAPONS } from '../../src/shared/config.ts';
+import { HOME, type Vec3 } from '../../src/shared/map.ts';
 import { BTN } from '../../src/shared/movement.ts';
-import { clearView, groundAt } from '../../src/shared/nav.ts';
+import { navOf } from '../../src/shared/nav.ts';
 import { freshPlayer } from '../../src/shared/player.ts';
 import { demo } from '../../tools/demo/play.ts';
 
@@ -39,7 +38,7 @@ describe('keys', () => {
   });
 
   it('come back from the browser, and nonsense there does no harm', () => {
-    const mine = { ...defaultKeys(), jump: 'WheelDown', forward: 'KeyE' };
+    const mine = { ...defaultKeys(), jump: 'WheelDown', forward: 'KeyT' };
     expect(readKeys(JSON.stringify(mine))).toEqual(mine);
     expect(readKeys(JSON.stringify({ jump: 'KeyV' }))).toEqual({ ...defaultKeys(), jump: 'KeyV' });
     for (const bad of [null, '', '{', '[]', '7', '{"jump":5}', '{"jump":"ControlLeft"}', '{"jump":"KeyW"}']) expect(readKeys(bad), String(bad)).toEqual(defaultKeys());
@@ -65,45 +64,12 @@ describe('keys', () => {
   });
 });
 
-describe('right mouse button', () => {
-  const me = (over: object = {}) => ({ slot: 0 as 0 | 1 | 2, action: 0, hp: 100, ...over });
-  /** Presses the button in the steps marked with x and says in which steps the player aims. */
-  const press = (key: AimKey, steps: string, state = me()): string =>
-    [...steps].map((s) => (key.read(s === 'x' ? BTN.aim : 0, state) & BTN.aim ? 'x' : '.')).join('');
-
-  it('aims while it is held', () => {
-    const long = 'x'.repeat(COMBAT.aimClickTicks + 5);
-    expect(press(new AimKey(), `..${long}...`)).toBe(`..${long}...`);
-  });
-
-  it('keeps aiming after a short click, until the next one', () => {
-    expect(press(new AimKey(), '.x.....x...xx....x..')).toBe('.xxxxxx....xxxxxx...');
-  });
-
-  it('lets go for a reload, another weapon and a new round', () => {
-    for (const other of [{ action: 1 }, { slot: 1 }, { hp: 0 }]) {
-      const key = new AimKey();
-      expect(press(key, 'x..')).toBe('xxx');
-      expect(press(key, '..', me(other))).toBe('..');
-      expect(press(key, '..')).toBe('..');
-    }
-    const key = new AimKey();
-    press(key, 'x.');
-    key.reset();
-    expect(press(key, '..')).toBe('..');
-  });
-
-  it('slices once with a knife instead of holding on', () => {
-    expect(press(new AimKey(), 'x...', me({ slot: KNIFE }))).toBe('x...');
-  });
-});
-
 describe('practice bots', () => {
   const me = freshPlayer(PRACTICE.start);
   const eye: Vec3 = [me.x, me.y + 1.63, me.z];
 
   it('give the player a place to stand', () => {
-    expect(groundAt(me.x, me.z)).toBe(0);
+    expect(navOf(HOME).groundAt(me.x, me.z)).toBe(0);
   });
 
   for (const kind of ['still', 'moving', 'both'] as const) {
@@ -117,7 +83,7 @@ describe('practice bots', () => {
           const far = Math.hypot(s.x - me.x, s.z - me.z);
           expect(far).toBeGreaterThanOrEqual(PRACTICE.near);
           expect(far).toBeLessThanOrEqual(PRACTICE.far);
-          for (const up of [0.45, 1.3, 1.68]) expect(clearView(eye, [s.x, s.y + up, s.z])).toBe(true);
+          for (const up of [0.45, 1.3, 1.68]) expect(navOf(HOME).clearView(eye, [s.x, s.y + up, s.z])).toBe(true);
           for (const o of at) if (o !== s) expect(Math.hypot(o.x - s.x, o.z - s.z)).toBeGreaterThanOrEqual(PRACTICE.apartM);
         }
         expect(t.list.filter((x) => x.track).length).toBe(kind === 'still' ? 0 : kind === 'moving' ? 4 : 2);
@@ -159,7 +125,7 @@ describe('practice bots', () => {
     t.start('still', me, PRACTICE.start.yaw);
     const there = { ...freshPlayer({ x: 16.5, y: 0, z: 0, yaw: Math.PI / 2 }) };
     for (let i = 0; i < 5 * TICK_RATE; i++) t.step(there, Math.PI / 2);
-    for (const { state: s } of t.list) expect(clearView([16.5, 1.63, 0], [s.x, s.y + 1.3, s.z])).toBe(true);
+    for (const { state: s } of t.list) expect(navOf(HOME).clearView([16.5, 1.63, 0], [s.x, s.y + 1.3, s.z])).toBe(true);
   });
 });
 
@@ -171,7 +137,7 @@ function round(kind: Kind, timed: boolean) {
   const keyboard = { take: () => buttons } as unknown as Keyboard;
   const feedback: PracticeFeedback = {
     fired: () => log.push('fired'), stepped: () => undefined, spawned: () => undefined,
-    event: (e) => log.push(e.t === 'hit' ? `${e.part}${e.kill ? ' kill' : ''}` : e.t === 'kill' ? `weapon ${e.slot + 1}${e.headshot ? ' headshot' : ''}` : e.t), scored: (n) => log.push(String(n)),
+    event: (e) => log.push(e.t === 'hit' ? `${e.part}${e.kill ? ' kill' : ''}` : e.t === 'kill' ? `weapon ${e.weapon === 'bomb' ? 'bomb' : e.weapon + 1}${e.headshot ? ' headshot' : ''}` : e.t), scored: (n) => log.push(String(n)),
   };
   let over = 0;
   const p = new Practice(mouse, keyboard, feedback, () => over++, dice(3));
@@ -207,7 +173,7 @@ describe('practice round', () => {
     expect([accuracy(p.score), accuracy({ ...p.score, shots: 0 })]).toEqual([50, 0]);
   });
 
-  it('the knife kills with one slice, but only from close by', () => {
+  it('the knife kills with two slices, but only from close by', () => {
     const { p, log, run, aim } = round('still', true);
     run(1, BTN.slot3);
     run(Math.round(WEAPONS[KNIFE].deploySeconds * TICK_RATE));
@@ -221,8 +187,11 @@ describe('practice round', () => {
     run(40);
     aim(0, 1.3);
     run(1, BTN.fire);
-    expect(log.slice(1)).toEqual(['fired', 'chest kill', 'weapon 3', `${PRACTICE.points.kill}`]);
-    expect(p.score).toMatchObject({ shots: 2, hits: 1, kills: 1, heads: 0 });
+    expect(log.slice(1)).toEqual(['fired', 'chest']);
+    run(40);
+    run(1, BTN.fire);
+    expect(log.slice(3)).toEqual(['fired', 'chest kill', 'weapon 3', `${PRACTICE.points.kill}`]);
+    expect(p.score).toMatchObject({ shots: 3, hits: 2, kills: 1, heads: 0 });
   });
 
   it('takes as many bullets to the body as a match, and pays more for a moving bot', () => {
@@ -283,14 +252,15 @@ describe('demo video', () => {
     const events: [number, string][] = [];
     while (film.seconds < DEMO_SECONDS - 1e-6) {
       film.step();
-      for (const e of film.sim.players[0].events.splice(0)) if (e.t === 'kill' || e.t === 'damaged' || e.t === 'hit') events.push([film.seconds, e.t === 'kill' ? `${e.t} by ${e.seat}` : e.t]);
+      for (const e of film.sim.players[0]!.events.splice(0)) if (e.t === 'kill' || e.t === 'damaged' || e.t === 'hit') events.push([film.seconds, e.t === 'kill' ? `${e.t} by ${e.seat}` : e.t]);
     }
     const win = DEMO_SECONDS - DEMO.at(-1)!.seconds;
     const kill = events.find(([, e]) => e === 'kill by 0')!;
     expect(kill[0]).toBeGreaterThan(win - 0.5);
     expect(kill[0]).toBeLessThanOrEqual(win);
     expect(events.filter(([, e]) => e === 'hit').length).toBe(3);
-    expect(film.sim.match.score).toEqual([7, 4]);
+    expect(film.sim.match.score).toEqual([4, 1]);
+    expect(film.sim.match.bomb).toMatchObject({ state: 'planted', zone: 'B' });
   });
 
   it('names the keys that the player has chosen', () => {
@@ -298,6 +268,6 @@ describe('demo video', () => {
     const at = (id: string): number => DEMO.slice(0, DEMO.findIndex((s) => s.id === id)).reduce((sum, s) => sum + s.seconds, 0.1);
     expect(demoText(at('reload'), keys)).toContain('Q reloads');
     expect(demoText(at('spray'), keys)).toContain('Right click fires');
-    expect(demoText(999, keys)).toContain('wins the duel');
+    expect(demoText(999, keys)).toContain('wins the match');
   });
 });

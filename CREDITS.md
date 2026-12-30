@@ -1,10 +1,10 @@
 # Credits
 
-Every asset needs an entry here before it is added to the game. The game shows the same list under Credits on its first page (`src/client/ui/credits.ts`).
+Every asset needs an entry here before it is added to the game. `node tools/licences.mjs` turns this list into `public/licences.txt`, the page behind the link at the bottom of the settings. That page must stay reachable for every player, because the licences below ask for it. The main page of the game does not show it.
 
 ## Our own work
 
-The map layout and building, the knife, the red dot sight on the rifle, the weapon and headshot symbols, the glove fabric, bullet marks, muzzle flash, smoke, chips, sparks, shell cases, page icon, the four signal tones, the deep thump in shots and slices, the air behind the knife and the echo of the hall are made by our own code (`tools/bake/`, `tools/audio/`, `src/client/`). The letters on the walls were made with Blender's built-in font.
+The three maps with their layouts and buildings, the sky pictures, the textures `own_setts`, `own_slabs`, `own_blocks` and `own_tiles` (`tools/bake/patterns.py`), the bomb, the soldiers' team colours, the small map, the knife, the red dot sight on the rifle, the weapon and headshot symbols, the glove fabric, bullet marks, muzzle flash, smoke, chips, sparks, shell cases, page icon, the signal tones, all sounds of the bomb, the deep thump in shots and slices, the air behind the knife and the echo of the hall are made by our own code (`tools/bake/`, `tools/audio/`, `src/client/`). The letters on the walls were made with Blender's built-in font.
 
 The demo video (`public/assets/demo.mp4`) is our own recording of this game, made with `tools/demo/`. It shows the assets listed below and has no sound.
 
@@ -42,7 +42,7 @@ Downloaded in December 2026 by the same script. The game only contains `sounds.f
 | What | Files in the project | Source | Author | Licence | Used for |
 |---|---|---|---|---|---|
 | The Free Firearm Sound Library | `assets-src/audio/guns.7z` | https://opengameart.org/content/the-free-firearm-sound-library | Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney | CC0 1.0 | Shots of both guns, near and far |
-| Real Foley SFX, 20 recorded sounds | `assets-src/audio/dailysounds.zip` | https://opengameart.org/content/real-foley-sfx-20-recorded-sounds | Sound effects by DailySounds (https://dailysounds.org) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Bolt, clicks inside shots, falling shell cases, blade of the knife |
+| Real Foley SFX, 20 recorded sounds | `assets-src/audio/dailysounds.zip` | https://opengameart.org/content/real-foley-sfx-20-recorded-sounds | Sound effects by DailySounds (dailysounds.org) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Bolt, clicks inside shots, falling shell cases, blade of the knife |
 | Footsteps on different surfaces | `assets-src/audio/footsteps.zip` | https://opengameart.org/content/footsteps-on-different-surfaces | Pack by congusbongus. Concrete (https://freesound.org/people/swuing/sounds/38873/) and wood (https://freesound.org/people/swuing/sounds/38876/) by swuing, metal (https://freesound.org/people/Eelke/sounds/462598/) by Eelke | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Steps, jumps, landings, wood chips |
 | Gravel, from the same pack | `assets-src/audio/footsteps.zip` | https://freesound.org/people/Ali_6868/packs/21608/ | Ali_6868 | CC0 1.0 | Grit after a bullet hits stone |
 | Thwack sounds | `assets-src/audio/thwack.zip` | https://opengameart.org/content/thwack-sounds | Jordan Irwin | CC0 1.0 | Bullet impacts, hit sounds, slices, being hit |
@@ -56,7 +56,7 @@ Downloaded but not used: `assets-src/audio/reload/shotguncock.wav` and `click.mp
 
 ## Software shipped to players
 
-- [three.js](https://github.com/mrdoob/three.js) 0.187.0. Licence: MIT. Its loaders include [KTX-Parse and zstddec](https://github.com/donmccurdy/KTX-Parse) (Don McCurdy, MIT), [fflate](https://github.com/101arrowz/fflate) (Arjun Barrett, MIT) and the [meshoptimizer](https://github.com/zeux/meshoptimizer) decoder (Arseny Kapoulkine, MIT).
+- [three.js](https://github.com/mrdoob/three.js) 0.187.0. Licence: MIT. Its loaders include [KTX-Parse](https://github.com/donmccurdy/KTX-Parse) and [zstddec](https://github.com/donmccurdy/zstddec-wasm) (Don McCurdy, MIT, with Zstandard by Yann Collet and Facebook, BSD), parts of TinyEXR (Syoyo Fujita, BSD) and OpenEXR (Industrial Light & Magic, BSD), [fflate](https://github.com/101arrowz/fflate) (Arjun Barrett, MIT) and the [meshoptimizer](https://github.com/zeux/meshoptimizer) decoder (Arseny Kapoulkine, MIT).
 - [Basis Universal transcoder](https://github.com/BinomialLLC/basis_universal), the copy that comes with three.js. Licence: Apache 2.0.
 - [postprocessing](https://github.com/pmndrs/postprocessing) 6.39.6. Licence: Zlib.
 - [n8ao](https://github.com/N8python/n8ao) 2.1.2. Licence: CC0-1.0.

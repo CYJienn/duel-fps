@@ -2,8 +2,8 @@ import { env, runInDurableObject, SELF } from 'cloudflare:test';
 import { afterEach, expect } from 'vitest';
 import type { Simulation } from '../../src/server/simulation.ts';
 import { PROTOCOL_VERSION } from '../../src/shared/config.ts';
-import { MAP_HASH } from '../../src/shared/map.ts';
-import { decodeSnapshot, encodeInput, type RoomMessage, type SavedView, type ServerMessage, type Snapshot } from '../../src/shared/protocol.ts';
+import { MAPS_HASH } from '../../src/shared/map.ts';
+import { decodeSnapshot, encodeInput, type BodyState, type RoomMessage, type SavedView, type ServerMessage, type Snapshot } from '../../src/shared/protocol.ts';
 
 export const ORIGIN = 'https://duel.test';
 const open: Client[] = [];
@@ -27,6 +27,7 @@ export class Client {
         const m = JSON.parse(e.data) as ServerMessage;
         this.messages.push(m);
         if (m.t === 'welcome') [this.token, this.seat, this.view] = [m.reconnectToken, m.seat, m.view];
+        if (m.t === 'seat') this.seat = m.seat;
       } else {
         const s = decodeSnapshot(e.data as ArrayBuffer);
         if (s) this.snapshots.push(s);
@@ -46,7 +47,7 @@ export class Client {
 
   static async join(id: string, name: string, reconnectToken?: string, over: object = {}): Promise<Client> {
     const c = await Client.connect(id);
-    c.send({ t: 'join', protocol: PROTOCOL_VERSION, mapHash: MAP_HASH, name, reconnectToken, ...over });
+    c.send({ t: 'join', protocol: PROTOCOL_VERSION, mapHash: MAPS_HASH, name, reconnectToken, ...over });
     await until(() => c.messages.length > 0);
     return c;
   }
@@ -63,6 +64,11 @@ export class Client {
     }));
   }
 
+  /** What the newest snapshot says about somebody else. */
+  body(seat: number): BodyState | undefined {
+    return this.snapshots.at(-1)?.bodies.find((b) => b.seat === seat);
+  }
+
   room(): RoomMessage | undefined {
     return this.messages.filter((m) => m.t === 'room').at(-1) as RoomMessage | undefined;
   }
@@ -76,8 +82,9 @@ export async function until(cond: () => boolean, ms = 6000): Promise<void> {
   }
 }
 
-export async function createRoom(bot?: string): Promise<string> {
-  const r = await SELF.fetch(`${ORIGIN}/api/rooms${bot ? `?bot=${bot}` : ''}`, { method: 'POST', headers: { Origin: ORIGIN, 'CF-Connecting-IP': crypto.randomUUID() } });
+/** Without anything else it is a duel between two people on the first map. */
+export async function createRoom(query = 'size=1&bots=0'): Promise<string> {
+  const r = await SELF.fetch(`${ORIGIN}/api/rooms?map=depot&${query}`, { method: 'POST', headers: { Origin: ORIGIN, 'CF-Connecting-IP': crypto.randomUUID() } });
   expect(r.status).toBe(201);
   return ((await r.json()) as { id: string }).id;
 }
@@ -99,20 +106,23 @@ export const inSim = <T>(id: string, f: (sim: Simulation) => T): Promise<T> =>
   runInDurableObject(stubOf(id), (o) => f((o as unknown as { sim: Simulation }).sim));
 /** Lets the current part of the round end now. */
 export const skip = (id: string): Promise<void> => inSim(id, (sim) => void (sim.match.phaseEndTick = 0));
-/** Seat 0 or 1 wins the current round, starting from its freeze. */
-export async function winRound(id: string, c: Client, seat: 0 | 1): Promise<void> {
+/** Everybody in the other team falls, starting from the freeze. */
+export async function winRound(id: string, c: Client, team: 0 | 1): Promise<void> {
   await until(() => c.room()?.phase === 'freeze');
   await skip(id);
   await until(() => c.room()?.phase === 'live');
-  await inSim(id, (sim) => void (sim.players[1 - seat]!.state.hp = 0));
+  // Without anybody looking round, the match would end after three rounds.
+  await inSim(id, (sim) => void (sim.match.idleRounds = 0));
+  await inSim(id, (sim) => sim.alive((1 - team) as 0 | 1).forEach((s) => void (sim.players[s]!.state.hp = 0)));
   await until(() => c.room()?.phase === 'roundEnd');
 }
 
+/** Two people against each other, in seats 0 and 5. */
 export async function startMatch(id: string): Promise<[Client, Client]> {
   const a = await Client.join(id, 'Ann');
   const b = await Client.join(id, 'Ben');
-  a.send({ t: 'ready', value: true });
-  b.send({ t: 'ready', value: true });
+  await until(() => a.room()?.seats[5]?.name === 'Ben');
+  a.send({ t: 'start' });
   await until(() => a.snapshots.length > 0 && b.snapshots.length > 0);
   return [a, b];
 }

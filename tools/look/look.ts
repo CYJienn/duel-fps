@@ -2,7 +2,11 @@
 import * as THREE from 'three';
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
 import { trace } from '../../src/shared/collision.ts';
-import { MAP } from '../../src/shared/map.ts';
+import { MAPS, type MapId } from '../../src/shared/map.ts';
+import { navOf } from '../../src/shared/nav.ts';
+import type { Look } from '../../src/shared/look.ts';
+import type { Team } from '../../src/shared/config.ts';
+import type { BodyView } from '../../src/client/net/interpolation.ts';
 import { clamp } from '../../src/shared/math.ts';
 import { freshPlayer } from '../../src/shared/player.ts';
 import { Renderer } from '../../src/client/render/renderer.ts';
@@ -11,7 +15,14 @@ import { KNIFE, VIEW, WEAPONS, type Quality, type Slot } from '../../src/shared/
 
 const params = new URLSearchParams(location.search);
 const r = new Renderer(document.querySelector('canvas')!, (params.get('quality') ?? 'medium') as Quality);
+const mapId = (params.get('map') ?? 'depot') as MapId;
+const MAP = MAPS[mapId];
 const p = freshPlayer(MAP.spawns[0]);
+/** The soldier in the pictures sits in this place. */
+let dress: { team: Team; look: Look } = { team: 1, look: { body: 'male', skin: 3 } };
+const SEAT = 5;
+const person = (view: Partial<BodyView> | null, seconds: number): void => r.people(new Map(view ? [[SEAT, { seat: SEAT, hp: 100, busy: false, ...view } as BodyView]] : []), () => dress, seconds);
+const soldier = () => r.bodyOf(SEAT)!;
 export interface Shot {
   at: [number, number, number];
   yaw: number;
@@ -31,11 +42,14 @@ export interface Shot {
   slice?: number;
   /** Bullets that hit the map: where from and where to. */
   hits?: [[number, number, number], [number, number, number]][];
+  /** A planted bomb. blast: milliseconds since it has gone off. */
+  bomb?: [number, number, number];
+  blast?: number;
   /** Seconds after the last hit. */
   after?: number;
   /** Looks at our own gun from another place: position and target, seen from the eye. */
   from?: [[number, number, number], [number, number, number]];
-  foe?: { x: number; y: number; z: number; yaw: number; pitch?: number; crouch?: number; slot?: Slot; alive?: boolean; vx?: number; vz?: number; seconds?: number; reload?: number; slice?: number };
+  foe?: { x: number; y: number; z: number; yaw: number; pitch?: number; crouch?: number; slot?: Slot; alive?: boolean; vx?: number; vz?: number; seconds?: number; reload?: number; slice?: number; bare?: boolean; busy?: boolean; team?: Team; look?: Look };
 }
 const actions = { reload: 1, ticks: [150, 126, 1] } as const;
 const overlay = new THREE.Group();
@@ -54,16 +68,16 @@ function drawBoxes(pose: Pose): void {
 function measure(): { low: number; high: number; head: number[] } {
   const v = new THREE.Vector3();
   let [low, high] = [9, -9];
-  r.opponent.root.traverse((o) => {
-    if (!(o instanceof THREE.SkinnedMesh)) return;
+  soldier().root.traverse((o) => {
+    if (!(o instanceof THREE.SkinnedMesh) || !o.visible) return;
     for (let i = 0; i < o.geometry.attributes.position!.count; i++) {
       o.getVertexPosition(i, v).applyMatrix4(o.matrixWorld);
       low = Math.min(low, v.y);
       high = Math.max(high, v.y);
     }
   });
-  const head = r.opponent.root.getObjectByName('Bip01_Head')!.getWorldPosition(v);
-  return { low, high, head: r.opponent.root.worldToLocal(head).toArray() };
+  const head = soldier().root.getObjectByName('Bip01_Head')!.getWorldPosition(v);
+  return { low, high, head: soldier().root.worldToLocal(head).toArray() };
 }
 /** What the soldier shows at a point of its skin. Helmet and face are the head; the collar and the neck are not. */
 const SHOWN = ['air', 'head', 'neck', 'body'] as const;
@@ -72,9 +86,9 @@ function skin(): { corners: Float32Array; shown: number[] } {
   const corners: number[] = [];
   const shown: number[] = [];
   const v = new THREE.Vector3();
-  r.opponent.root.updateMatrixWorld(true);
-  r.opponent.root.traverse((o) => {
-    if (!(o instanceof THREE.SkinnedMesh)) return;
+  soldier().root.updateMatrixWorld(true);
+  soldier().root.traverse((o) => {
+    if (!(o instanceof THREE.SkinnedMesh) || !o.visible) return;
     const { index, attributes } = o.geometry as THREE.BufferGeometry;
     const [joint, weight] = [attributes.skinIndex!, attributes.skinWeight!];
     const names = o.skeleton.bones.map((b: THREE.Bone) => b.name);
@@ -100,22 +114,22 @@ function skin(): { corners: Float32Array; shown: number[] } {
 export interface HeadCheck { foe: NonNullable<Shot['foe']>; from: [number, number, number][] }
 const HALF = 26;
 function heads({ foe: f, from }: HeadCheck): { centre: number[]; size: number[]; views: { aim: number[]; cells: string }[] } {
-  r.opponent.update(null, 0);
+  person(null, 0);
   const steps = Math.round((f.seconds ?? 1) * 60);
-  const view = { y: f.y, yaw: f.yaw, pitch: f.pitch ?? 0, crouch: f.crouch ?? 0, slot: f.slot ?? 0, alive: true, tick: 0, x: 0, z: 0 };
+  const view = { y: f.y, yaw: f.yaw, pitch: f.pitch ?? 0, crouch: f.crouch ?? 0, slot: f.slot ?? 0, alive: true, helmet: !f.bare, tick: 0, x: 0, z: 0 };
   for (let i = -60; i <= steps; i++) {
     const t = (i - steps) / 60;
     Object.assign(view, { x: f.x + (f.vx ?? 0) * t, z: f.z + (f.vz ?? 0) * t });
-    if (f.reload !== undefined && i === steps - Math.round(f.reload * actions.ticks[f.slot ?? 0]!)) r.opponent.reload();
-    r.opponent.update(view, 1 / 60);
+    if (f.reload !== undefined && i === steps - Math.round(f.reload * actions.ticks[f.slot ?? 0]!)) soldier().reload();
+    person(view, 1 / 60);
   }
   const { corners: c, shown } = skin();
   // The head in the player's own space: middle and size of the box around it.
   const box = new THREE.Box3();
   const v = new THREE.Vector3();
-  shown.forEach((x, i) => { if (x === 1) for (let k = 0; k < 9; k += 3) box.expandByPoint(r.opponent.root.worldToLocal(v.fromArray(c, i * 9 + k))); });
+  shown.forEach((x, i) => { if (x === 1) for (let k = 0; k < 9; k += 3) box.expandByPoint(soldier().root.worldToLocal(v.fromArray(c, i * 9 + k))); });
   const centre = box.getCenter(new THREE.Vector3());
-  const aim = r.opponent.root.localToWorld(centre.clone());
+  const aim = soldier().root.localToWorld(centre.clone());
   const wide = 2 * HALF + 1;
   const views = from.map((eye) => {
     const dir = aim.clone().sub(v.fromArray(eye));
@@ -189,22 +203,23 @@ function look(s: Shot): void {
   }
   if (s.noGun) r.viewmodel.scene.visible = false;
   const f = s.foe;
-  r.opponent.update(null, 0);
+  if (f) dress = { team: f.team ?? 1, look: f.look ?? { body: 'male', skin: 3 } };
+  person(null, 0);
   if (f) {
     // A reload starts that long ago, so the picture shows the wanted share of it.
     const steps = Math.round((f.seconds ?? 1) * 60);
     const since = f.reload === undefined ? null : steps - Math.round(f.reload * actions.ticks[f.slot ?? 0]!);
-    const view = { y: f.y, yaw: f.yaw, pitch: f.pitch ?? 0, crouch: f.crouch ?? 0, slot: f.slot ?? 0, alive: true, tick: 0, x: 0, z: 0 };
+    const view = { y: f.y, yaw: f.yaw, pitch: f.pitch ?? 0, crouch: f.crouch ?? 0, slot: f.slot ?? 0, alive: true, helmet: !f.bare, busy: f.busy ?? false, tick: 0, x: 0, z: 0 };
     for (let i = -60; i <= steps; i++) {
       const t = (i - steps) / 60;
       Object.assign(view, { x: f.x + (f.vx ?? 0) * t, z: f.z + (f.vz ?? 0) * t, alive: f.alive !== false || i < 0 });
-      if (i === since) r.opponent.reload();
-      if (f.slice !== undefined && i === steps - Math.round(f.slice * 0.06)) r.opponent.fired(KNIFE);
-      r.opponent.update(view, 1 / 60);
-      r.world.light(view, 1 / 60);
+      if (i === since) soldier().reload();
+      if (f.slice !== undefined && i === steps - Math.round(f.slice * 0.06)) soldier().fired(KNIFE);
+      person(view, 1 / 60);
+      r.world.light(view, r.camera.position, 1 / 60);
     }
     if (s.boxes) drawBoxes(view);
-  } else r.world.light(null, 0);
+  } else r.world.light(null, r.camera.position, 0);
   if (s.hits) {
     r.effects.clearDecals();
     for (const [from, to] of s.hits) {
@@ -214,7 +229,13 @@ function look(s: Shot): void {
     }
     for (let i = 0; i < (s.after ?? 0) * 60; i++) r.effects.update(1 / 60);
   }
-  if (s.fire && s.foe) r.effects.muzzleFlash(r.opponent.muzzle);
+  if (s.fire && s.foe) r.effects.muzzleFlash(soldier().muzzle);
+  const [x, y, z] = s.bomb ?? [0, 0, 0];
+  r.bomb.update(s.bomb && s.blast === undefined ? { state: 'planted', seat: null, x, y, z, zone: null, endTick: 0 } : null, null, 1 / 60);
+  if (s.bomb && s.blast !== undefined) {
+    r.effects.explosion(s.bomb);
+    for (let ms = 0; ms < s.blast; ms += 1000 / 60) r.effects.update(1 / 60);
+  }
   r.effects.update(0.001);
   r.draw();
 }
@@ -248,8 +269,8 @@ async function compare(url: string, eye: [number, number, number], at: [number, 
   cam.position.set(...eye);
   cam.lookAt(...at);
   const target = new THREE.WebGLRenderTarget(w, h, { type: THREE.FloatType, samples: 4 });
-  r.world.light(null, 0);
-  r.opponent.update(null, 0);
+  r.world.light(null, cam.position, 0);
+  person(null, 0);
   r.effects.clearDecals();
   r.gl.setRenderTarget(target);
   r.gl.clear();
@@ -307,6 +328,83 @@ function pictures(): number {
   }
   return bytes / 1e6;
 }
+/**
+ * Looks from many places in all directions and compares the picture with the walls that stop players and bullets.
+ * Finds holes, walls that are drawn elsewhere, and things that look solid but are not. off is in metres.
+ */
+function gaps(looks: number, off: number): { compared: number; list: string[] } {
+  const places = navOf(MAP).reachable();
+  const meshes: THREE.Mesh[] = [];
+  // Only the finished map: no players, no light boxes, no paint.
+  r.world.scene.updateMatrixWorld(true);
+  r.world.scene.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh && (m.material as THREE.MeshStandardMaterial).lightMap) meshes.push(m);
+  });
+  // Triangles in columns of two metres, or every look would try all of them.
+  const CELL = 2;
+  const columns = new Map<string, number[]>();
+  const corners: number[] = [];
+  const v = new THREE.Vector3();
+  for (const m of meshes) {
+    const at = m.geometry.getAttribute('position');
+    const index = m.geometry.getIndex()!;
+    for (let i = 0; i < index.count; i += 3) {
+      const start = corners.length;
+      let [x0, x1, z0, z1] = [Infinity, -Infinity, Infinity, -Infinity];
+      for (let k = 0; k < 3; k++) {
+        v.fromBufferAttribute(at, index.getX(i + k)).applyMatrix4(m.matrixWorld);
+        corners.push(v.x, v.y, v.z);
+        [x0, x1, z0, z1] = [Math.min(x0, v.x), Math.max(x1, v.x), Math.min(z0, v.z), Math.max(z1, v.z)];
+      }
+      for (let x = Math.floor(x0 / CELL); x <= Math.floor(x1 / CELL); x++) for (let z = Math.floor(z0 / CELL); z <= Math.floor(z1 / CELL); z++) {
+        const key = `${x},${z}`;
+        (columns.get(key) ?? columns.set(key, []).get(key)!).push(start);
+      }
+    }
+  }
+  const [A, B, C, hit] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  const ray = new THREE.Ray();
+  const seen = (from: THREE.Vector3, dir: THREE.Vector3, far: number): number => {
+    ray.set(from, dir);
+    let best = far;
+    const tried = new Set<string>();
+    for (let t = 0; t <= Math.min(best + CELL, far); t += 0.05) {
+      const key = `${Math.floor((from.x + dir.x * t) / CELL)},${Math.floor((from.z + dir.z * t) / CELL)}`;
+      if (tried.has(key)) continue;
+      tried.add(key);
+      for (const c of columns.get(key) ?? []) {
+        // From the front only, as the graphics chip draws them.
+        if (ray.intersectTriangle(A.fromArray(corners, c), B.fromArray(corners, c + 3), C.fromArray(corners, c + 6), true, hit)) best = Math.min(best, hit.distanceTo(from));
+      }
+    }
+    return best;
+  };
+  let seed = 11;
+  const random = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const wrong = new Map<string, { n: number; solid: number; drawn: number; first: string }>();
+  const [from, dir] = [new THREE.Vector3(), new THREE.Vector3()];
+  const show = (p: number[]): string => p.map((n) => n.toFixed(2)).join(' ');
+  let compared = 0;
+  for (let i = 0; i < looks; i++) {
+    const [x, y, z] = places[Math.floor(random() * places.length)]!;
+    const turn = random() * 2 * Math.PI;
+    from.set(x, y + 0.4 + random() * 1.25, z);
+    dir.set(Math.cos(turn), random() * 0.24 - 0.12, Math.sin(turn)).normalize();
+    const solid = trace(MAP.solids, from.toArray(), dir.toArray());
+    if (!solid) continue;
+    compared++;
+    const drawn = seen(from, dir, solid.dist + 6);
+    if (Math.abs(drawn - solid.dist) <= off) continue;
+    const spot = from.clone().addScaledVector(dir, Math.min(drawn, solid.dist));
+    const key = `${solid.solid.id} near ${[spot.x, spot.z].map((n) => Math.round(n / 2) * 2).join(', ')}`;
+    const w = wrong.get(key) ?? wrong.set(key, { n: 0, solid: 0, drawn: 0, first: `${show(from.toArray())} to ${show(from.clone().addScaledVector(dir, solid.dist).toArray())}` }).get(key)!;
+    w.n++;
+    w.solid += solid.dist;
+    w.drawn += drawn;
+  }
+  return { compared, list: [...wrong].sort((a, b) => b[1].n - a[1].n).map(([k, w]) => `${w.n} x ${k}: ${w.drawn > w.solid ? 'drawn' : 'solid'} ${(Math.abs(w.drawn - w.solid) / w.n).toFixed(2)} m behind, first seen from ${w.first}`) };
+}
 /** For finding out where a difference comes from: leaves out dirt and small dark corners, or uses other light pictures. */
 async function plain(o: { ao?: number; map?: string; props?: string; reflections?: number }): Promise<void> {
   const load = (u?: string): Promise<THREE.Texture | null> => (u ? new EXRLoader().setDataType(THREE.HalfFloatType).loadAsync(u) : Promise.resolve(null));
@@ -329,4 +427,4 @@ async function plain(o: { ao?: number; map?: string; props?: string; reflections
     }
   });
 }
-Object.assign(window, { heads, SHOWN, plain, pictures, compare, bounce, measure, look, r, THREE, loading: r.load(() => {}) });
+Object.assign(window, { gaps, heads, SHOWN, plain, pictures, compare, bounce, measure, look, r, THREE, loading: r.want(mapId, () => {}) });

@@ -1,13 +1,14 @@
 import { runDurableObjectAlarm } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
-import { MAP } from '../../src/shared/map.ts';
 import { BTN } from '../../src/shared/movement.ts';
-import { Client, createRoom, expire, looping, startMatch, status, stubOf, until } from './helpers.ts';
+import { Client, createRoom, expire, looping, skip, startMatch, status, stubOf, until } from './helpers.ts';
 
 describe('reconnect', () => {
   it('a refresh pauses the match, then returns the same seat, view and position', async () => {
     const id = await createRoom();
     const [a, b] = await startMatch(id);
+    const { z } = a.snapshots[0]!.you!;
+    await skip(id);
     await until(() => a.snapshots.at(-1)!.phase === 'live');
     for (let i = 0; i < 10; i++) {
       a.input(BTN.forward, 1000);
@@ -17,17 +18,17 @@ describe('reconnect', () => {
     a.ws.close();
     await until(() => b.room()?.phase === 'paused');
     expect(await looping(id)).toBe(false);
-    expect(b.room()!.holdMs[0]).toBeGreaterThan(29_000);
+    expect(b.room()!.seats[0]!.holdMs).toBeGreaterThan(29_000);
 
-    const thief = await Client.join(id, 'Cat');
-    expect(thief.messages[0]).toEqual({ t: 'refused', code: 'full' });
+    // Nobody else gets the place meanwhile.
+    expect((await Client.join(id, 'Cat')).seat).toBe(10);
 
     const again = await Client.join(id, 'Ann', a.token);
     expect(again.seat).toBe(0);
     expect(again.view).toMatchObject({ yaw: 1000, life: 0 });
     await until(() => again.snapshots.length > 0);
     expect(again.snapshots[0]!.phase).toBe('freeze');
-    expect(again.snapshots[0]!.you.z).toBeLessThan(MAP.spawns[0].z - 0.2);
+    expect(again.snapshots[0]!.you!.z).toBeLessThan(z - 0.2);
     expect(await looping(id)).toBe(true);
   });
 
@@ -37,7 +38,7 @@ describe('reconnect', () => {
     const a2 = await Client.join(id, 'Ann', a.token);
     expect(a2.seat).toBe(0);
     await until(() => a.closeCode === 4001 && a2.room() !== undefined);
-    expect(a2.room()!.players[0]!.connected).toBe(true);
+    expect(a2.room()!.seats[0]!.connected).toBe(true);
   });
 
   it('forfeits after the hold time, and the room can be used again', async () => {
@@ -52,8 +53,11 @@ describe('reconnect', () => {
     expect(await status(id)).toBe('open');
     const c = await Client.join(id, 'Cat');
     expect(c.seat).toBe(0);
-    c.send({ t: 'ready', value: true });
-    b.send({ t: 'ready', value: true });
+    // The room now belongs to the one who stayed.
+    c.send({ t: 'start' });
+    await scheduler.wait(100);
+    expect(b.room()!.phase).toBe('ended');
+    b.send({ t: 'start' });
     await until(() => c.snapshots.length > 0);
     expect(await looping(id)).toBe(true);
   });

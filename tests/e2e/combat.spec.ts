@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { aim, duel, openProxy, phase, test, walk } from './helpers.ts';
+import { aim, duel, go, openProxy, phase, test } from './helpers.ts';
 
 interface CombatView {
   counts: { fired: number; hits: number; kills: number; hurt: number; enemyShots: number };
@@ -22,10 +22,7 @@ for (const rtt of [0, 150]) {
     const { a, b, errors } = await duel(browser, proxy);
 
     // Meet in the open space at the east end, 4 m apart.
-    await Promise.all([
-      walk(a, [[-14.6, 9.5], [-11.7, 9.5], [-11.7, 0], [-1.8, 0], [-0.9, 1.9], [0.9, 1.9], [1.8, 0], [7.5, 0]]),
-      walk(b, [[14.6, -9.5], [11.7, -9.5], [11.7, 0]]),
-    ]);
+    await Promise.all([go(a, 7.5, 0), go(b, 11.7, 0)]);
     await b.evaluate(() => ((window as any).duel.mouse.yaw = Math.PI / 2));
 
     // Ben strafes without stopping until the test ends.
@@ -93,6 +90,19 @@ for (const rtt of [0, 150]) {
     await a.evaluate(() => Object.assign((window as any).duel.mouse, { yaw: -Math.PI / 2, pitch: 0 }));
     await a.keyboard.press('Digit1');
     await a.waitForTimeout(900);
+    // How long the page stood still during the spray, and when each step of it was sent.
+    await a.evaluate(() => {
+      const w = window as any;
+      w.duel.game.stats.gaps.length = 0;
+      let last = performance.now();
+      w.still = 0;
+      const frame = (now: number): void => {
+        w.still = Math.max(w.still, now - last);
+        last = now;
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    });
     await a.mouse.down();
     await expect.poll(async () => (await combat(a)).mags[0], { timeout: 5000, intervals: [30] }).toBe(0);
     // Let go first: on a slow computer a picture takes longer than a reload, and the rifle would go on firing.
@@ -103,8 +113,13 @@ for (const rtt of [0, 150]) {
     expect(end.counts.fired - after.counts.fired).toBe(30);
     expect(end.shotErrors).toHaveLength(end.counts.fired);
     const worst = Math.max(...end.shotErrors);
+    const { still, gap, loop } = await a.evaluate(() => {
+      const { gaps, loop } = (window as any).duel.game.stats;
+      return { still: (window as any).still as number, gap: Math.max(...gaps), loop: (loop?.max ?? 0) as number };
+    });
+    const spray = `longest frame ${still.toFixed(0)} ms, worst snapshot gap ${gap.toFixed(0)} ms, worst server timer ${loop.toFixed(0)} ms`;
     console.log(`[+${rtt} ms] 2 m ahead: 0 of 8 hit; on target: ${after.counts.hits} of ${fired} hit; ` +
-      `${end.counts.fired} bullets, furthest from the server's ${(worst * 100).toFixed(1)} cm; ${health}`);
+      `${end.counts.fired} bullets, furthest from the server's ${(worst * 100).toFixed(1)} cm (more than 1 cm: ${end.shotErrors.map((e, i) => (e > 0.01 ? `shot ${i + 1} ${(e * 100).toFixed(1)}` : '')).filter(Boolean).join(', ') || 'none'}); ${health}; spray: ${spray}`);
     expect(worst).toBeLessThan(0.05);
     expect(errors).toEqual([]);
     proxy.close();

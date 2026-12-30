@@ -1,5 +1,6 @@
 import { NET } from '../../shared/config.ts';
-import { MAP } from '../../shared/map.ts';
+import { taskFor, type Stage } from '../../shared/bomb.ts';
+import { HOME, type GameMap } from '../../shared/map.ts';
 import { buttonsIn } from '../../shared/match.ts';
 import { lerp } from '../../shared/math.ts';
 import { eyeHeight } from '../../shared/movement.ts';
@@ -17,6 +18,9 @@ export class Prediction {
   /** Both come from the server and decide each bullet's random spread. */
   seed = 0;
   seat = 0;
+  map: GameMap = HOME;
+  /** What the use key can do at the moment. Null in practice. */
+  stage: Stage | null = null;
   private pending: Command[] = [];
   /** Difference between where we were drawn and where the server put us, eased out over time. */
   private error = { x: 0, y: 0, z: 0 };
@@ -65,7 +69,7 @@ export class Prediction {
   }
 
   private run(p: PlayerState, c: Command): Shot | null {
-    return stepPlayer(MAP, p, c.buttons, c.yaw, c.pitch, this.seed, this.seat);
+    return stepPlayer(this.map, p, c.buttons, c.yaw, c.pitch, this.seed, this.seat, this.stage ? taskFor(this.stage, p, this.seat) : 'none');
   }
 
   onSnapshot(server: PlayerState, ackSeq: number): void {

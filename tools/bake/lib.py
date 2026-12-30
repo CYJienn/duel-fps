@@ -3,6 +3,7 @@
 Game coordinates are x, y up, z. Blender is x, y, z up. The glTF exporter turns Blender's back into the game's,
 so a game point (x, y, z) is placed at (x, -z, y) here.
 """
+import hashlib
 import math
 import os
 import tempfile
@@ -55,12 +56,21 @@ def image(path, colour):
     return img
 
 
+# Raise this number after changing how graded() works.
+GRADE = 1
+
+
 def graded(folder, name, colour, saturation, contrast):
     """A copy of the photograph with a chosen average colour (linear light), so all surfaces share one palette."""
     out = os.path.join(tempfile.gettempdir(), 'duel-textures')
     os.makedirs(out, exist_ok=True)
-    path = os.path.join(out, f'{name}.jpg')
-    src = bpy.data.images.load(os.path.join(TEXTURES, folder, 'Diffuse.jpg'))
+    photo = os.path.join(TEXTURES, folder, 'Diffuse.jpg')
+    # The same photograph with the same wishes gives the same picture, so it is made only once.
+    wish = hashlib.sha1(repr((GRADE, folder, os.path.getmtime(photo), colour, saturation, contrast)).encode()).hexdigest()[:12]
+    path = os.path.join(out, f'{name}-{wish}.jpg')
+    if os.path.exists(path):
+        return path
+    src = bpy.data.images.load(photo)
     src.colorspace_settings.name = 'Non-Color'
     w, h = src.size
     px = np.empty(w * h * 4, np.float32)
@@ -79,9 +89,11 @@ def graded(folder, name, colour, saturation, contrast):
     img = bpy.data.images.new(f'{name}-graded', w, h)
     img.colorspace_settings.name = 'Non-Color'
     img.pixels.foreach_set(out_px)
-    img.filepath_raw, img.file_format = path, 'JPEG'
+    # Under another name first, so that a run that is stopped here leaves no half picture behind.
+    img.filepath_raw, img.file_format = path + '.part', 'JPEG'
     img.save(quality=92)
     bpy.data.images.remove(img)
+    os.replace(path + '.part', path)
     return path
 
 
@@ -188,6 +200,28 @@ def world_uv(ob, metres):
             uv.data[li].uv = (u / metres, v / metres)
 
 
+def islands(me, uv):
+    """For every face the number of its first neighbour in the same piece of the light picture. Blender's own function takes minutes for this."""
+    m, n = len(me.polygons), len(me.loops)
+    corner, counts = np.empty(n, np.int32), np.empty(m, np.int32)
+    me.loops.foreach_get('vertex_index', corner)
+    me.polygons.foreach_get('loop_total', counts)
+    face = np.repeat(np.arange(m), counts)
+    # Faces hang together where they share a corner of the mesh at the same place of the picture.
+    keys = np.stack([corner.astype(np.int64), *np.round(uv * 1e5).astype(np.int64).T], 1)
+    _, shared = np.unique(keys, axis=0, return_inverse=True)
+    shared = shared.ravel()
+    label = np.arange(m)
+    while True:
+        first = np.full(shared.max() + 1, m)
+        np.minimum.at(first, shared, label[face])
+        now = label.copy()
+        np.minimum.at(now, face, first[shared])
+        if (now == label).all():
+            return label
+        label = now
+
+
 def pack_lightmap(objects, size, texels_per_metre=40, padding=4):
     """Joins everything and gives it a second set of texture coordinates without overlaps."""
     start = time.time()
@@ -226,6 +260,18 @@ def pack_lightmap(objects, size, texels_per_metre=40, padding=4):
     uv = uv.reshape(-1, 2)
     used, real = uv_area(ob)
     uv *= (np.repeat(density, counts) * texels_per_metre / size / math.sqrt(used / real))[:, None]
+    # A strip thinner than a pixel would get no light at all and turn black. So nothing is thinner than this.
+    least = 3.2 / size
+    label = islands(me, uv)
+    count = len(np.unique(label))
+    island = label[np.repeat(np.arange(m), counts)]
+    lo, hi = np.full((island.max() + 1, 2), np.inf, np.float32), np.full((island.max() + 1, 2), -np.inf, np.float32)
+    np.minimum.at(lo, island, uv)
+    np.maximum.at(hi, island, uv)
+    wide = hi - lo
+    grow = np.where((wide > 1e-7) & (wide < least), least / np.maximum(wide, 1e-7), 1.0).astype(np.float32)
+    middle = (lo + hi) / 2
+    uv = middle[island] + (uv - middle[island]) * grow[island]
     layer.foreach_set('uv', uv.ravel())
     me.attributes.remove(me.attributes['density'])
     bpy.ops.object.mode_set(mode='EDIT')
@@ -233,8 +279,7 @@ def pack_lightmap(objects, size, texels_per_metre=40, padding=4):
     bpy.ops.uv.select_all(action='SELECT')
     bpy.ops.uv.pack_islands(rotate=True, rotate_method='AXIS_ALIGNED', scale=True, margin_method='FRACTION', margin=padding / size, shape_method='AABB')
     bpy.ops.object.mode_set(mode='OBJECT')
-    from bpy_extras import mesh_utils
-    log(len(mesh_utils.mesh_linked_uv_islands(ob.data)), 'islands')
+    log(count, 'islands')
     used, real = uv_area(ob)
     log(f'packed in {time.time() - start:.0f} s: {used * 100:.0f}% of the lightmap used, {math.sqrt(used / real) * size:.0f} pixels per metre on average')
     return ob

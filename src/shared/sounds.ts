@@ -5,16 +5,17 @@ import type { PlayerState } from './player.ts';
 import { ACTION } from './weapons.ts';
 
 /** Sounds a player makes by moving and handling a gun. Shots are events of their own. */
-export const NOISES = ['step', 'jump', 'land', 'reload', 'deploy'] as const;
+export const NOISES = ['step', 'jump', 'land', 'reload', 'deploy', 'bomb'] as const;
 export type Noise = (typeof NOISES)[number];
 
 export type Surface = 'stone' | 'metal' | 'wood';
-export const surfaceOf = (id: string): Surface => (/lane-block|barrels|shelf/.test(id) ? 'metal' : /crate|boxes/.test(id) ? 'wood' : 'stone');
+export const surfaceOf = ({ id, mat }: Pick<Solid, 'id' | 'mat'>): Surface =>
+  mat === 'stack' || /lane-block|barrels|shelf/.test(id) ? 'metal' : mat === 'cover' || /boxes/.test(id) ? 'wood' : 'stone';
 
 /** What somebody standing here has under their feet. */
 export function groundAt(solids: readonly Solid[], x: number, y: number, z: number): Surface {
   const hit = trace(solids, [x, y + 0.1, z], [0, -1, 0], 0.6);
-  return hit ? surfaceOf(hit.solid.id) : 'stone';
+  return hit ? surfaceOf(hit.solid) : 'stone';
 }
 
 /**
@@ -22,12 +23,12 @@ export function groundAt(solids: readonly Solid[], x: number, y: number, z: numb
  * its own steps, the server for the opponent's. Call it after every step.
  */
 export class NoiseMaker {
-  private last: { life: number; grounded: boolean; vy: number; action: number; slot: number } | null = null;
+  private last: { life: number; grounded: boolean; vy: number; action: number; slot: number; use: number } | null = null;
   private walked = 0;
 
   after(p: PlayerState): Noise[] {
     const was = this.last;
-    this.last = { life: p.life, grounded: p.grounded, vy: p.vy, action: p.action, slot: p.slot };
+    this.last = { life: p.life, grounded: p.grounded, vy: p.vy, action: p.action, slot: p.slot, use: p.use };
     if (!was || was.life !== p.life) {
       this.walked = SOUND.strideM / 2;
       return [];
@@ -47,6 +48,8 @@ export class NoiseMaker {
     }
     if (p.action === ACTION.reload && was.action !== ACTION.reload) out.push('reload');
     else if (p.slot !== was.slot) out.push('deploy');
+    // Hands at the bomb. Whoever hears it knows that somebody plants or defuses.
+    if (p.use > 0 && was.use === 0) out.push('bomb');
     return out;
   }
 }

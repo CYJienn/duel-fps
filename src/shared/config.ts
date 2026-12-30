@@ -1,6 +1,6 @@
 // Every tuning value lives here. Units: metres, seconds, radians unless the name says otherwise.
 
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
@@ -29,6 +29,8 @@ export const NET = {
   queueMax: 8,
   /** Ticks saved while a player's commands were late, so a pause up to 267 ms loses no shots. */
   commandBudgetMax: 16,
+  /** Without a snapshot for this long during play, the browser takes the connection for dead and makes a new one. */
+  deadAfterMs: 5000,
   /** After this many ticks without commands the server lets the player fall and stop. */
   starvedTicksBeforeIdle: 15,
 
@@ -37,10 +39,28 @@ export const NET = {
   historyTicks: 60,
 
   maxMessageBytes: 256,
+  /** Lobby messages also carry the look of a player. */
+  maxTextBytes: 1024,
   messagesPerSecond: 40,
   messageBurst: 90,
-  maxSocketsPerRoom: 8,
+  /** Everybody who fits in a room, and spare places for people who come back before their old connection has ended. */
+  maxSocketsPerRoom: 24,
 } as const;
+
+/** Seats 0 to 4 are the first team, 5 to 9 the second, and the rest only watch. */
+export const TEAM = {
+  size: 5,
+  players: 10,
+  spectators: 4,
+  sizes: [1, 2, 3, 4, 5],
+  names: ['Team Teal', 'Team Orange'],
+} as const;
+export type Team = 0 | 1;
+export type TeamSize = (typeof TEAM.sizes)[number];
+export const SEATS = TEAM.players + TEAM.spectators;
+export const teamOf = (seat: number): Team | null => (seat < TEAM.size ? 0 : seat < TEAM.players ? 1 : null);
+/** Place 0 to 4 within a team. */
+export const placeOf = (seat: number): number => seat % TEAM.size;
 
 export const ROOM = {
   seatHoldMs: 30_000,
@@ -137,8 +157,8 @@ export const WEAPONS: readonly [WeaponSpec, WeaponSpec, WeaponSpec] = [
     aim: { zoom: 1.3, cone: 0.7, speed: 0.8 },
   },
   {
-    // One slice kills, wherever it lands. rpm is the time between two slices.
-    name: 'Knife', damage: 200, armourRatio: 1, rangeKeep: 1, rpm: 120, auto: true,
+    // Two slices kill, wherever they land and whatever the armour. rpm is the time between two slices.
+    name: 'Knife', damage: 50, armourRatio: 1, rangeKeep: 1, rpm: 120, auto: true,
     magazine: 0, spare: 0, reloadSeconds: 0, deploySeconds: 0.45, runSpeed: 6.35,
     cone: { crouch: 0, stand: 0, run: 0, jump: 0 },
     conePerShot: 0, coneRecovery: 0.3, coneLanding: 0, tagSpeed: 0.55,
@@ -160,8 +180,6 @@ export const COMBAT = {
   knifeWidthM: 0.2,
   /** Steps from the hip to the eye. */
   aimTicks: 11,
-  /** A right click no longer than this keeps the gun at the eye. A longer one aims only while it is held. */
-  aimClickTicks: 14,
   /** Below this share of run speed a moving player shoots as if standing still. */
   accurateSpeed: 0.34,
   /** After firing stops the spray position falls by this share per tick, and by at least recoilMinStep shots. */
@@ -176,16 +194,49 @@ export const COMBAT = {
 
 export const MATCH = {
   roundsToWin: 7,
-  /** Players stand still at the start of a round, and again after a pause. */
-  freezeMs: 3000,
-  roundMs: 60_000,
-  resultMs: 3000,
-  /** After this long both players see where the other one is. */
-  revealAfterMs: 45_000,
+  /** The sides are changed after this many rounds. When both teams have won as many, the match gets longer. */
+  halfRounds: 6,
+  longRoundsToWin: 8,
+  /** Players stand still at the start of a round. Longer when the sides have just changed. */
+  freezeMs: 5000,
+  switchFreezeMs: 8000,
+  /** Time to plant the bomb, for 1 to 5 players a team. */
+  roundMs: [75_000, 75_000, 90_000, 100_000, 100_000],
+  resultMs: 4000,
   /** Pistol only, without helmets. */
   pistolRounds: [1, 7] as readonly number[],
-  /** After this many replays in a row without any input the match ends, so the server can stop. */
-  idleReplays: 3,
+  /** After this many rounds in a row without any input the match ends, so the server can stop. */
+  idleRounds: 3,
+} as const;
+
+export const BOMB = {
+  plantMs: 3200,
+  fuseMs: 40_000,
+  defuseMs: 7000,
+  /** How close somebody must come to pick it up, and to defuse it. */
+  pickupM: 1,
+  defuseM: 1.5,
+  /** Whoever dropped it cannot take it back for this long. */
+  dropBlockMs: 900,
+  /** Everybody this close dies. Further away the blast gets weaker, and walls stop it. */
+  lethalM: 7,
+  radiusM: 19,
+  damage: 500,
+  /** Seconds between two beeps: this much, and this much more while all the time is left. */
+  beep: { least: 0.15, more: 0.85 },
+} as const;
+
+/** What the server tells a browser about the others. Whoever cannot be seen is left out, so nobody can look through walls. */
+export const SIGHT = {
+  /** Both people are also tried where they will be this many seconds later, so nobody appears out of nothing. */
+  aheadSeconds: 0.2,
+  /** Somebody who was in sight stays in the messages this much longer. */
+  holdMs: 500,
+  /** The small map shows an enemy whom a team-mate really sees: inside this angle, checked this often. */
+  spotDeg: 106,
+  spotEveryTicks: 6,
+  /** How long the last known place stays on the small map. */
+  markMs: 3000,
 } as const;
 
 export const BOT_LEVELS = ['easy', 'medium', 'hard', 'expert'] as const;
@@ -233,32 +284,56 @@ export interface BotSpec {
   push: number;
   /** How often it walks silently for the last metres. */
   sneak: number;
-  /** Takes cover to reload, takes out the pistol when the rifle is empty, and waits out the clock when ahead. */
+  /** Takes cover to reload and takes out the pistol when the rifle is empty. */
   clever: boolean;
+  /** From this share of planting or defusing on it finishes, even with an enemy in sight. */
+  commit: number;
 }
 
 export const BOT: Readonly<Record<BotLevel, BotSpec>> = {
   easy: {
     name: 'Easy bot', reactionMs: 620, trackMs: 240, aimErrorDeg: 2.5, flickError: 0.2, settleMs: 480, turnGain: 0.08, turnDegPerS: 220,
     headShare: 0, recoilControl: 0.3, patienceM: 0.8, triggerM: 0.85, burst: [6, 4, 3], pauseMs: [450, 900], clickMs: 310,
-    strafe: 0.15, counterStrafe: false, crouch: 0.05, hearing: 0.35, hearError: 0.35, memoryMs: 5000, push: 0.5, sneak: 0, clever: false,
+    strafe: 0.15, counterStrafe: false, crouch: 0.05, hearing: 0.35, hearError: 0.35, memoryMs: 5000, push: 0.5, sneak: 0, clever: false, commit: 0.2,
   },
   medium: {
     name: 'Medium bot', reactionMs: 430, trackMs: 170, aimErrorDeg: 1.35, flickError: 0.13, settleMs: 340, turnGain: 0.11, turnDegPerS: 320,
     headShare: 0.12, recoilControl: 0.6, patienceM: 0.45, triggerM: 0.45, burst: [10, 5, 3], pauseMs: [300, 600], clickMs: 245,
-    strafe: 0.5, counterStrafe: false, crouch: 0.15, hearing: 0.75, hearError: 0.2, memoryMs: 8000, push: 0.6, sneak: 0.15, clever: false,
+    strafe: 0.5, counterStrafe: false, crouch: 0.15, hearing: 0.75, hearError: 0.2, memoryMs: 8000, push: 0.6, sneak: 0.15, clever: false, commit: 0.45,
   },
   hard: {
     name: 'Hard bot', reactionMs: 290, trackMs: 110, aimErrorDeg: 0.75, flickError: 0.08, settleMs: 220, turnGain: 0.17, turnDegPerS: 520,
     headShare: 0.35, recoilControl: 0.82, patienceM: 0.3, triggerM: 0.25, burst: [14, 6, 3], pauseMs: [200, 400], clickMs: 215,
-    strafe: 0.8, counterStrafe: true, crouch: 0.25, hearing: 1, hearError: 0.11, memoryMs: 12_000, push: 0.55, sneak: 0.35, clever: true,
+    strafe: 0.8, counterStrafe: true, crouch: 0.25, hearing: 1, hearError: 0.11, memoryMs: 12_000, push: 0.55, sneak: 0.35, clever: true, commit: 0.65,
   },
   expert: {
     name: 'Expert bot', reactionMs: 200, trackMs: 70, aimErrorDeg: 0.42, flickError: 0.05, settleMs: 140, turnGain: 0.25, turnDegPerS: 760,
     headShare: 0.65, recoilControl: 0.94, patienceM: 0.24, triggerM: 0.2, burst: [18, 7, 3], pauseMs: [130, 280], clickMs: 175,
-    strafe: 0.95, counterStrafe: true, crouch: 0.3, hearing: 1, hearError: 0.06, memoryMs: 16_000, push: 0.5, sneak: 0.5, clever: true,
+    strafe: 0.95, counterStrafe: true, crouch: 0.3, hearing: 1, hearError: 0.06, memoryMs: 16_000, push: 0.5, sneak: 0.5, clever: true, commit: 0.75,
   },
 };
+
+/** How bots play as a team. */
+export const TEAM_BOT = {
+  /** Until a team-mate has said what they see, and how long the others count on it. */
+  callMs: 900,
+  reportMs: 7000,
+  /** Reports this close to a zone count for it, and this many enemies bring the others over. */
+  nearM: 15,
+  rotateAt: 2,
+  /** How often attackers run in at once, wait for long, come from two sides, or send one alone. */
+  rush: 0.17,
+  slow: 0.15,
+  split: 0.35,
+  lone: 0.35,
+  /** With less time than this they go in, whatever the plan was. */
+  lastCallMs: 38_000,
+  /** A defender keeps a post at least this long. */
+  keepPostMs: 14_000,
+  /** How far from its post a defender goes after somebody. */
+  leashM: 12,
+  names: ['Ada', 'Bruno', 'Cleo', 'Dario', 'Esme', 'Felix', 'Greta', 'Hugo', 'Iris', 'Jonas'],
+} as const;
 
 /** The same for every level. */
 export const BOT_BODY = {
@@ -272,8 +347,8 @@ export const BOT_BODY = {
   calmMs: 1200,
   /** How long it watches a corner. */
   holdMs: [1200, 3800],
-  /** After the positions are shown, it looks at them this often. */
-  revealMs: 700,
+  /** Shots from further away than this are somebody else's fight. */
+  shotRangeM: 28,
 } as const;
 
 export const SOUND = {
@@ -284,7 +359,7 @@ export const SOUND = {
   /** Falling slower than this is silent, in m/s. */
   landSpeed: 3,
   /** Furthest away each noise can be heard. Shots are heard everywhere. */
-  range: { step: 24, jump: 14, land: 26, reload: 16, deploy: 10, slice: 12 },
+  range: { step: 24, jump: 14, land: 26, reload: 16, deploy: 10, slice: 12, bomb: 22, beep: 45 },
   /** Share of the range that is left behind a wall. */
   wallRangeShare: 0.75,
   /** Height of a player's noises above the feet, and how far beside them we listen for a gap in a wall. */
@@ -305,9 +380,9 @@ export const SOUND = {
   roomSeconds: 0.9,
   /** Volume of each kind, 0 to 1, for the player's own sounds and for the opponent's. */
   level: {
-    own: { crack: 0.5, body: 0.72, mech: 0.28, tail: 0.2, step: 0.2, jump: 0.14, land: 0.26, reload: 0.22, deploy: 0.2, shell: 0.1, slice: 0.4 },
-    other: { crack: 0.9, body: 1, tail: 0.36, step: 0.95, jump: 0.5, land: 1, reload: 0.7, deploy: 0.55, slice: 0.9 },
-    impact: 0.9, hit: 0.6, kill: 0.4, hurt: 0.5, signal: 0.22,
+    own: { crack: 0.5, body: 0.72, mech: 0.28, tail: 0.2, step: 0.2, jump: 0.14, land: 0.26, reload: 0.22, deploy: 0.2, bomb: 0.3, shell: 0.1, slice: 0.4 },
+    other: { crack: 0.9, body: 1, tail: 0.36, step: 0.95, jump: 0.5, land: 1, reload: 0.7, deploy: 0.55, bomb: 0.9, slice: 0.9 },
+    impact: 0.9, hit: 0.6, kill: 0.4, hurt: 0.5, signal: 0.22, beep: 0.5, blast: 1.3,
   },
   /** Share of each sound that also goes into the room echo. */
   send: { own: 0.16, shot: 0.32, noise: 0.1 },
@@ -326,29 +401,51 @@ export const RELOAD_SOUNDS: readonly [readonly (readonly [number, string])[], re
 
 /** How the map's light reaches players and guns. The map itself is baked: see tools/bake. */
 export const LIGHT = {
-  /** Samples of bounced light along x, y and z, about two metres apart. */
-  probes: [18, 2, 12],
+  /** Samples of bounced light: metres between two of them, and layers one above the other. */
+  probeM: 2,
+  probeLayers: 2,
+  /** No map gets many more samples than this, and none above this height. */
+  probesMost: 800,
+  probeTopM: 4.4,
   lampRangeM: 14,
+  /** Nothing further away than this keeps the sun off a player. */
+  sunReachM: 60,
+  /** The brightest shade outdoors, as a share of the sun. Players' shadows are never darker. */
+  sunShade: 0.3,
+  /** How much brighter the picture is outdoors, like an eye that gets used to the shade. Players must be easy to see there. */
+  sunExposure: 1.45,
   /** Seconds for the light on the gun to follow a change. */
   adaptSeconds: 0.12,
-  /** Where the reflections are captured, and how bright that place is. */
-  reflectionPoint: [-2.2, 1.9, 0],
-  reflectionBounce: 1.2, gunFill: 0.15,
+  /** How bright the place is where the reflections are captured. */
+  reflectionBounce: 1.2,
+  gunFill: 0.15,
   /** Darkness of a player's shadow on the floor, 0 to 1. */
   shadowStrength: 0.75,
-  /** In practice one shadow picture covers everybody: metres from the middle of the map to its edge. */
-  groupM: 19.5,
+  /** With several people around, one shadow picture covers everybody this close to the camera. */
+  groupM: 15,
+} as const;
+
+/** Playing with the fingers. Distances are in CSS pixels. */
+export const TOUCH = {
+  /** Radians for one pixel of dragging, at normal speed. */
+  turn: 0.0052,
+  speed: { min: 0.3, max: 3 },
+  /** The stick appears under the thumb. Its reach, the still middle, and the push below which we walk silently. */
+  stickPx: 58,
+  stickDead: 0.16,
+  stickWalk: 0.62,
+  /** A shorter touch of the aim button keeps the gun at the eye. A longer one lasts as long as the finger stays. */
+  aimTapMs: 220,
 } as const;
 
 /** Graphics levels. Low has no corner shading and no moving shadows. */
 export const QUALITY = {
-  low: { renderScale: 0.7, maxPixelRatio: 1, shadowMap: 0 },
-  medium: { renderScale: 1, maxPixelRatio: 1, shadowMap: 1024 },
-  high: { renderScale: 1, maxPixelRatio: 1.5, shadowMap: 2048 },
+  low: { renderScale: 0.7, maxPixelRatio: 1, phonePixelRatio: 1.1, shadowMap: 0 },
+  medium: { renderScale: 1, maxPixelRatio: 1, phonePixelRatio: 1.5, shadowMap: 1024 },
+  high: { renderScale: 1, maxPixelRatio: 1.5, phonePixelRatio: 2, shadowMap: 2048 },
 } as const;
 export type Quality = keyof typeof QUALITY;
 
-/** Looks only. Nothing here can change where a bullet goes. */
 /** Practice against targets that never shoot. It runs in the browser only, so nothing here changes a match. */
 export const PRACTICE = {
   /** A round is this long, and starts with the first shot. */
@@ -373,6 +470,7 @@ export const PRACTICE = {
   track: { min: 3, max: 7 },
   turnMs: { min: 450, max: 1700 },
 } as const;
+/** Looks only. Nothing here can change where a bullet goes. */
 export const FX = {
   /** Share of the recoil shown by the camera, so later bullets land above the crosshair. */
   cameraRecoil: 0.45,
@@ -382,6 +480,9 @@ export const FX = {
   shakeMs: 100,
   flashMs: 40,
   flashLight: 15,
+  /** The explosion of the bomb. */
+  blastMs: 700,
+  blastLight: 900,
   kickBackM: 0.03,
   kickUpDeg: 2.2,
   kickPeakMs: 30,
@@ -410,4 +511,8 @@ export const FX = {
   /** How long a line about a kill stays at the top right, and how many there can be. */
   killLineMs: 5000,
   killLines: 5,
+  /** The small map: metres from side to side, and its share of the height of the screen. */
+  radarM: 38,
+  /** Names over team-mates get smaller with distance, down to this size. */
+  tagFarM: 40,
 } as const;

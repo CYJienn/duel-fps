@@ -1,24 +1,28 @@
 import * as THREE from 'three';
-import { FX, KNIFE, SOUND, TICK_RATE, VIEW, WEAPONS } from '../shared/config.ts';
+import { beepGap, onFloor, taskTicks } from '../shared/bomb.ts';
+import { FX, KNIFE, TEAM, teamOf, TICK_RATE, VIEW, WEAPONS, type Slot } from '../shared/config.ts';
 import { middleOf } from '../shared/hitboxes.ts';
-import { MAP, type Vec3 } from '../shared/map.ts';
-import { isRevealed } from '../shared/match.ts';
+import { DEFAULT_LOOK } from '../shared/look.ts';
+import { HOME, placeAt, type GameMap, type Vec3 } from '../shared/map.ts';
 import { lerp, unpackYaw } from '../shared/math.ts';
 import type { PlayerState } from '../shared/player.ts';
 import type { GameEvent } from '../shared/protocol.ts';
 import { groundAt, NoiseMaker, surfaceOf } from '../shared/sounds.ts';
-import { strike } from '../shared/strike.ts';
+import { strikeFirst } from '../shared/strike.ts';
 import { aimShare, recoilOffset, type Shot } from '../shared/weapons.ts';
 import type { AudioEngine } from './audio/engine.ts';
-import type { Game } from './game.ts';
+import type { Eye, Game } from './game.ts';
 import type { Mouse } from './input/mouse.ts';
-import type { OpponentView } from './net/interpolation.ts';
+import type { BodyView } from './net/interpolation.ts';
 import { accuracy, type Practice, type PracticeFeedback } from './practice/practice.ts';
-import type { Renderer } from './render/renderer.ts';
-import type { Hud } from './ui/hud.ts';
+import type { Dress, Renderer } from './render/renderer.ts';
+import type { Hud, Tag } from './ui/hud.ts';
+import { alone, Radar } from './ui/radar.ts';
 import { clockText, minutes, type RoundView } from './ui/roundText.ts';
 
 const RAD = Math.PI / 180;
+/** Bots to practise on wear the clothes of the other team. */
+const TARGET_DRESS: Dress = { team: 1, look: DEFAULT_LOOK };
 
 /** Turns shots and hits into flashes, sounds and camera movement. It never changes a bullet's path. */
 export class Combat implements PracticeFeedback {
@@ -29,6 +33,7 @@ export class Combat implements PracticeFeedback {
   practice: Practice | null = null;
   /** Counted for the automated tests. */
   readonly counts = { fired: 0, hits: 0, kills: 0, hurt: 0, enemyShots: 0 };
+  readonly radar = new Radar();
   private recoil = { up: 0, side: 0 };
   private shake = { pitch: 0, yaw: 0, roll: 0, left: 0 };
   private deadFor = 0;
@@ -36,9 +41,16 @@ export class Combat implements PracticeFeedback {
   private aimed = 0;
   private zoom = 1;
   private lastPhase = '';
-  private wasRevealed = false;
+  private lastRound = 0;
+  private lastBomb = '';
   /** What the clock showed when the round ended. */
   private lastLeft = 0;
+  /** The tick of the next beep. */
+  private nextBeep = 0;
+  /** Whom our own shot met on screen, by its number. */
+  private aimedAt: BodyView | null = null;
+  /** Through whose eyes the last picture was. */
+  private lastCamera = 0;
   private readonly renderer: Renderer;
   private readonly hud: Hud;
   private readonly audio: AudioEngine;
@@ -52,75 +64,91 @@ export class Combat implements PracticeFeedback {
     this.mouse = mouse;
   }
 
+  /** The body at the camera: our own, or of the player we watch. */
   private get me(): PlayerState | null {
-    return (this.game ?? this.practice)?.prediction.state ?? null;
+    return this.practice ? this.practice.prediction.state : (this.game?.body ?? null);
   }
 
-  /** Everybody who can be seen and hit: one opponent, or the bots of a practice round. */
-  private get foes(): readonly (OpponentView | null)[] {
-    return this.practice ? this.practice.views : [this.game?.opponentView ?? null];
+  private get map(): GameMap {
+    return this.game?.map ?? HOME;
+  }
+
+  /** Everybody a shot of ours can meet. */
+  private get foes(): readonly BodyView[] {
+    return this.practice ? this.practice.views.filter((v) => v.alive) : (this.game?.foes() ?? []);
   }
 
   // ---- What happened
 
-  fired(shot: Shot): void {
+  /** The flash, the shell and the kick of the gun in our own hands. */
+  private ownFlash(slot: Slot, number: number, yaw: number, feet: number, end: Vec3): void {
     const { effects, viewmodel } = this.renderer;
-    this.counts.fired++;
-    this.audio.ownShot(shot.slot);
-    viewmodel.fired(shot.slot);
-    const found = this.foes.map((foe) => strike(MAP.solids, shot, foe?.alive ? foe : null));
-    const { wall, reach } = found[0] ?? strike(MAP.solids, shot, null);
-    const bodies = found.flatMap(({ hit }) => hit?.dist ?? []);
-    const end = shot.origin.map((o, i) => o + shot.dir[i]! * Math.min(reach, ...bodies)) as unknown as Vec3;
-    if (shot.slot === KNIFE) {
-      // A scratch and some dust, no bullet hole.
-      if (wall && bodies.length === 0) {
-        effects.puff(new THREE.Vector3(...end), 0xb9b4ab, 0.14, FX.dustSeconds / 2, 0.3, 0.1);
-        this.audio.impact(surfaceOf(wall.solid.id), end);
-      }
-      return;
-    }
+    this.audio.ownShot(slot);
+    viewmodel.fired(slot);
+    if (slot === KNIFE) return;
     this.audio.shell();
     effects.light(0, viewmodel.muzzle);
     effects.puff(viewmodel.muzzle, 0xcfd3d6, 0.22, FX.smokeSeconds, 0.12, 0.35);
-    effects.shell(viewmodel.port, this.mouse.yaw, this.me?.y ?? 0);
+    effects.shell(viewmodel.port, yaw, feet);
     const sign = Math.random() < 0.5 ? -1 : 1;
     this.shake = { pitch: FX.shakeDeg * RAD, yaw: FX.shakeDeg * 0.5 * sign * RAD, roll: FX.shakeDeg * sign * RAD, left: FX.shakeMs };
+    if (slot === 0 && number % FX.tracerEvery === 0) effects.tracer(viewmodel.muzzle, end);
+  }
 
-    if (shot.slot === 0 && shot.number % FX.tracerEvery === 0) effects.tracer(viewmodel.muzzle, end);
+  fired(shot: Shot): void {
+    const { effects } = this.renderer;
+    const { foes } = this;
+    this.counts.fired++;
+    const { wall, reach, hit, who } = strikeFirst(this.map.solids, shot, foes);
+    this.aimedAt = foes[who] ?? null;
+    const end = shot.origin.map((o, i) => o + shot.dir[i]! * Math.min(reach, hit?.dist ?? Infinity)) as unknown as Vec3;
+    this.ownFlash(shot.slot, shot.number, this.mouse.yaw, this.me?.y ?? 0, end);
     // A bullet that seems to hit somebody leaves no mark until that is confirmed.
-    if (wall && bodies.length === 0) {
-      effects.impact(shot.origin, end);
-      this.audio.impact(surfaceOf(wall.solid.id), end);
-    }
+    if (!wall || hit) return;
+    // A blade leaves a scratch and some dust, no bullet hole.
+    if (shot.slot === KNIFE) effects.puff(new THREE.Vector3(...end), 0xb9b4ab, 0.14, FX.dustSeconds / 2, 0.3, 0.1);
+    else effects.impact(shot.origin, end);
+    this.audio.impact(surfaceOf(wall.solid), end);
   }
 
   stepped(me: PlayerState): void {
-    for (const noise of this.noises.after(me)) this.audio.noise(noise, me.slot, groundAt(MAP.solids, me.x, me.y, me.z), null);
+    for (const noise of this.noises.after(me)) this.audio.noise(noise, me.slot, groundAt(this.map.solids, me.x, me.y, me.z), null);
   }
 
-  event(e: GameEvent, hit?: OpponentView): void {
-    const { effects, opponent } = this.renderer;
+  event(e: GameEvent, hit?: BodyView): void {
+    const { renderer, game } = this;
+    const { effects } = renderer;
     switch (e.t) {
       case 'shot': {
-        this.counts.enemyShots++;
-        const { muzzle } = opponent;
+        // The player we watch: what they see and hear is what we see and hear.
+        if (game?.eyes?.seat === e.seat) {
+          this.ownFlash(e.slot, e.number, this.lastYaw, this.me?.y ?? 0, e.to);
+          if (e.target === 'world' && e.slot !== KNIFE) {
+            const wall = effects.impact(e.from, e.to);
+            if (wall) this.audio.impact(wall, e.to);
+          }
+          break;
+        }
+        if (game?.isFoe(e.seat)) this.counts.enemyShots++;
+        const body = renderer.bodyOf(e.seat);
+        const muzzle = body?.muzzle ?? new THREE.Vector3(...e.from);
         const from: Vec3 = [muzzle.x, muzzle.y, muzzle.z];
         this.audio.otherShot(e.slot, from);
-        opponent.fired(e.slot);
+        body?.fired(e.slot);
         if (e.slot === KNIFE) break;
-        effects.muzzleFlash(muzzle);
-        const end: Vec3 = [e.x, e.y, e.z];
-        if (e.slot === 0 && e.number % FX.tracerEvery === 0) effects.tracer(muzzle, end);
+        if (body) effects.muzzleFlash(muzzle);
+        if (e.slot === 0 && e.number % FX.tracerEvery === 0) effects.tracer(muzzle, e.to);
         if (e.target === 'world') {
-          const wall = effects.impact(from, end);
-          if (wall) this.audio.impact(wall, end);
+          const wall = effects.impact(from, e.to);
+          if (wall) this.audio.impact(wall, e.to);
         }
         break;
       }
       case 'noise': {
-        this.audio.noise(e.noise, this.game?.opponentView?.slot ?? 0, groundAt(MAP.solids, e.x, e.y, e.z), [e.x, e.y, e.z]);
-        if (e.noise === 'reload') opponent.reload();
+        const mine = game?.eyes?.seat === e.seat;
+        const slot = mine ? (this.me?.slot ?? 0) : (game?.views.get(e.seat)?.slot ?? 0);
+        this.audio.noise(e.noise, slot, groundAt(this.map.solids, e.x, e.y, e.z), mine ? null : [e.x, e.y, e.z], e.seat);
+        if (e.noise === 'reload') renderer.bodyOf(e.seat)?.reload();
         break;
       }
       case 'hit': {
@@ -132,8 +160,8 @@ export class Combat implements PracticeFeedback {
         if (this.me?.slot === KNIFE) this.audio.sliced();
         else this.audio.hit(e.part === 'head' ? 'head' : e.armoured ? 'armour' : 'body');
         this.hud.hit(e.kill ? 'kill' : e.part === 'head' ? 'head' : 'body');
-        const foe = hit ?? this.game?.opponentView;
-        if (foe) effects.puff([...middleOf(e.part, foe)], 0x8c1f16, 0.3, 0.35, 0.6, 0);
+        const at = hit ?? (this.aimedAt && game ? game.views.get(this.aimedAt.seat) : null) ?? this.aimedAt;
+        if (at) effects.puff([...middleOf(e.part, at)], 0x8c1f16, 0.3, 0.35, 0.6, 0);
         break;
       }
       case 'damaged':
@@ -142,12 +170,16 @@ export class Combat implements PracticeFeedback {
         this.hud.hurt(unpackYaw(e.fromYaw), e.damage);
         break;
       case 'kill': {
-        const mine = e.seat === (this.game?.seat ?? 0);
+        const camera = game?.camera ?? 0;
         // The dead do not go on reloading.
-        this.audio.stopHandling(mine);
-        const them = this.game ? this.game.room?.players[1 - this.game.seat]?.name ?? 'Opponent' : 'Bot';
-        this.hud.killed(mine ? 'You' : them, e.slot, e.headshot, mine ? them : 'You', mine);
-        if (mine) this.hud.message(e.headshot ? 'Headshot kill' : 'Kill', 1500);
+        this.audio.stopHandling(e.victim === camera ? null : e.victim);
+        const name = (seat: number | null): string => (seat === null ? '' : !game ? (seat === 0 ? 'You' : 'Bot') : seat === game.seat ? 'You' : game.nameOf(seat));
+        this.hud.killed({
+          killer: e.seat === e.victim ? '' : name(e.seat), victim: name(e.victim), weapon: e.weapon, headshot: e.headshot, ours: e.seat === camera || e.victim === camera,
+          teams: [e.seat === null ? null : teamOf(e.seat), game ? teamOf(e.victim) : 1],
+        });
+        if (e.seat === camera && e.victim !== camera) this.hud.message(e.headshot ? 'Headshot kill' : 'Kill', 1500);
+        else if (e.victim === game?.seat && e.seat !== null) this.hud.message(`${name(e.seat)} killed you`, 2500);
       }
     }
   }
@@ -159,41 +191,97 @@ export class Combat implements PracticeFeedback {
   /** Another match or another practice round: nothing from the last one is left on the screen. */
   fresh(): void {
     this.hud.clearKills();
+    this.lastPhase = this.lastBomb = '';
+    this.lastRound = 0;
     this.spawned();
   }
 
   spawned(): void {
     this.deadFor = 0;
     this.recoil = { up: 0, side: 0 };
+    this.aimedAt = null;
     this.renderer.effects.clearDecals();
-    this.audio.stopHandling(false);
-    this.audio.stopHandling(true);
+    this.audio.stopHandling('all');
   }
 
-  /** Clock, score, messages and the reveal near the end of a round. */
+  // ---- The round
+
+  /** Clock, score and messages. */
   private showRound(game: Game): void {
-    const { room, seat } = game;
+    const { room } = game;
     if (!room?.round) return;
+    const { phase } = game;
     const view: RoundView = {
-      phase: game.phase, round: room.round, score: room.score, seat,
-      opponent: room.players[1 - seat]?.name ?? 'Opponent', ticksLeft: game.ticksLeft,
+      phase, round: room.round, score: room.score, team: teamOf(game.camera), size: room.setup.size,
+      names: this.sides(game), ticksLeft: game.ticksLeft, bomb: game.bomb, zones: game.map.zones.map((z) => z.name), closed: game.layout?.closed ?? null,
+      carrier: game.bomb?.state === 'carried' && game.bomb.seat === game.camera,
     };
-    if (game.phase === 'live') this.lastLeft = game.ticksLeft;
-    const revealed = isRevealed(game.phase, game.ticksLeft);
-    if (game.phase !== this.lastPhase || revealed !== this.wasRevealed) {
-      if (game.phase === 'live' && this.lastPhase === 'freeze') this.audio.signal('start');
-      const winner = game.phase === 'roundEnd' && this.lastPhase === 'live' ? room.round.result?.winner : null;
-      if (winner != null) this.audio.signal(winner === seat ? 'won' : 'lost');
-      if (revealed) {
-        this.audio.signal('reveal');
-        this.hud.message('Positions revealed');
+    if (phase === 'live') this.lastLeft = game.ticksLeft;
+    if (phase !== this.lastPhase || room.round.number !== this.lastRound) {
+      if (phase === 'live' && this.lastPhase === 'freeze') this.audio.signal('start');
+      const { result } = room.round;
+      if (phase === 'roundEnd' && result && this.lastPhase === 'live') {
+        this.audio.signal(view.team === null || result.winner === view.team ? 'won' : 'lost');
       }
-      this.lastPhase = game.phase;
-      this.wasRevealed = revealed;
+      // The room's news about a result may come a moment after the picture.
+      if (phase !== 'roundEnd' || result) [this.lastPhase, this.lastRound] = [phase, room.round.number];
     }
-    this.hud.round(view, clockText(view, this.lastLeft), revealed);
-    const foe = revealed && game.opponentView?.alive ? game.opponentView : null;
-    this.hud.reveal(foe && this.onScreen(foe.x, foe.y + 2.05, foe.z));
+    // Always, because somebody may come back in the middle of a round.
+    this.renderer.world.marking.show(view.closed);
+    this.hud.round(view, clockText(view, this.lastLeft));
+    this.hud.teams([0, 1].map((team) => Array.from({ length: room.setup.size }, (_, i) => team * TEAM.size + i)
+      .filter((s) => room.seats[s]).map((s) => ({ alive: game.isAlive(s), me: s === game.camera }))));
+  }
+
+  /** What is written on both sides of the score. */
+  private sides({ room, seat }: Game): readonly [string, string] {
+    if (room!.setup.size > 1) return TEAM.names;
+    return [0, TEAM.size].map((s) => (s === seat ? 'You' : (room!.seats[s]?.name ?? ''))) as [string, string];
+  }
+
+  private showBomb(game: Game, seconds: number): void {
+    const { bomb } = game;
+    const { renderer, audio } = this;
+    const state = bomb?.state ?? '';
+    const at: Vec3 | null = bomb && [bomb.x, bomb.y + 0.1, bomb.z];
+    if (state !== this.lastBomb) {
+      if (state === 'planted' && this.lastBomb !== '') audio.signal('planted');
+      if (state === 'defused') audio.signal('defused');
+      if (state === 'exploded' && at) {
+        renderer.effects.explosion([bomb!.x, bomb!.y, bomb!.z]);
+        audio.explosion(at);
+        const far = Math.hypot(at[0] - renderer.camera.position.x, at[2] - renderer.camera.position.z);
+        this.shake = { pitch: 0, yaw: 0, roll: (far < 40 ? 3 : 1) * RAD, left: FX.shakeMs * 6 };
+      }
+      if (state === 'planted') this.nextBeep = game.tick;
+      this.lastBomb = state;
+    }
+    if (state === 'planted' && at && game.tick >= this.nextBeep) {
+      this.nextBeep = game.tick + beepGap(bomb!.endTick - game.tick) * TICK_RATE;
+      audio.beep(at);
+      renderer.bomb.beep();
+    }
+    const back = bomb?.state === 'carried' && bomb.seat !== null && bomb.seat !== game.camera ? (renderer.bodyOf(bomb.seat)?.pack ?? null) : null;
+    renderer.bomb.update(bomb, back, seconds);
+  }
+
+  private showTask(game: Game, p: PlayerState): void {
+    const { task } = game;
+    if (task === 'none' || p.hp <= 0) return this.hud.task(null);
+    this.hud.task({ task, share: Math.min(1, p.use / taskTicks(task)) });
+  }
+
+  /** The names over our team-mates, or over everybody for a spectator. */
+  private tags(game: Game): Tag[] {
+    const mine = teamOf(game.camera);
+    const out: Tag[] = [];
+    if (game.room!.setup.size === 1 && game.team !== null) return out;
+    for (const v of game.views.values()) {
+      if (!v.alive || v.seat === game.camera || (game.team !== null && teamOf(v.seat) !== mine)) continue;
+      const at = this.project(v.x, v.y + 2.08, v.z);
+      if (at) out.push({ seat: v.seat, name: game.nameOf(v.seat), team: teamOf(v.seat)!, hp: v.hp, bomb: game.bomb?.state === 'carried' && game.bomb.seat === v.seat, ...at });
+    }
+    return out;
   }
 
   private showPractice({ score, left }: Practice): void {
@@ -201,70 +289,104 @@ export class Combat implements PracticeFeedback {
       `${accuracy(score)}%`);
   }
 
-  /** Position from the screen centre, in half screens. Pulled to the edge when out of view. */
-  private onScreen(x: number, y: number, z: number): { x: number; y: number } {
+  /** Position from the screen centre, in half screens, and the distance. Null when out of view. */
+  private project(x: number, y: number, z: number): { x: number; y: number; far: number } | null {
     const { camera } = this.renderer;
-    const v = new THREE.Vector3(x, y, z).applyMatrix4(camera.matrixWorldInverse);
+    const v = this.v.set(x, y, z).applyMatrix4(camera.matrixWorldInverse);
+    if (v.z > -0.2) return null;
     const tan = Math.tan((camera.fov * Math.PI) / 360);
-    const depth = Math.max(Math.abs(v.z), 0.01);
-    let sx = v.x / (depth * tan * camera.aspect);
-    let sy = v.y / (depth * tan);
-    // Behind us: the arrow belongs on the edge of the side we would have to turn to.
-    if (v.z > 0) [sx, sy] = [Math.sign(sx || 1) * Math.max(1, Math.abs(sx)), Math.min(sy, 0)];
-    const over = Math.max(1, Math.abs(sx) / 0.94, Math.abs(sy) / 0.86);
-    return { x: sx / over, y: sy / over };
+    const at = { x: v.x / (-v.z * tan * camera.aspect), y: v.y / (-v.z * tan), far: v.length() };
+    return Math.abs(at.x) < 1.05 && Math.abs(at.y) < 1.05 ? at : null;
   }
+  private readonly v = new THREE.Vector3();
+  private lastYaw = 0;
 
   // ---- Every frame
 
-  update(eye: { x: number; y: number; z: number }, frameMs: number, showAim: boolean): void {
-    const { game, mouse, renderer, me: p, foes } = this;
-    if (!p) return;
+  update(eye: Eye, frameMs: number, showAim: boolean): void {
+    const { game, mouse, renderer, me: p } = this;
     const { camera, viewmodel, effects } = renderer;
+    const seconds = frameMs / 1000;
+    const [yaw, pitch] = eye.turned ? [eye.turned.yaw, eye.turned.pitch] : [mouse.yaw, mouse.pitch];
+    this.lastYaw = yaw;
     effects.calm = this.calm;
+    // Somebody else's eyes: nothing from the last picture may ease over into this one.
+    const seat = game?.camera ?? 0;
+    if (seat !== this.lastCamera) {
+      this.lastCamera = seat;
+      this.recoil = { up: 0, side: 0 };
+      this.aimed = 0;
+      this.zoom = 1;
+      this.deadFor = 0;
+    }
 
     // The camera follows part of the recoil: quickly up, slowly back.
-    const want = recoilOffset(p);
+    const want = p ? recoilOffset(p) : { up: 0, right: 0 };
     const ease = (now: number, target: number, back: number): number =>
       now + (target - now) * (1 - Math.exp(-frameMs / (Math.abs(target) > Math.abs(now) ? FX.recoilRiseMs : back)));
     this.recoil.up = ease(this.recoil.up, want.up * FX.cameraRecoil, FX.recoilReturnMs.up);
     this.recoil.side = ease(this.recoil.side, want.right * FX.cameraRecoil, FX.recoilReturnMs.side);
 
     this.shake.left = Math.max(0, this.shake.left - frameMs);
-    const shake = this.calm ? 0 : (this.shake.left / FX.shakeMs) ** 2;
-    this.deadFor = p.hp > 0 ? 0 : this.deadFor + frameMs;
+    const shake = this.calm ? 0 : Math.min(1, this.shake.left / FX.shakeMs) ** 2;
+    const alive = p !== null && p.hp > 0;
+    this.deadFor = alive || !p ? 0 : this.deadFor + frameMs;
     const fall = Math.min(1, this.deadFor / 350);
 
     // Aiming: everything comes closer, and the mouse slows down by the same share.
-    const { aim } = WEAPONS[p.slot];
-    const share = aim && p.hp > 0 ? aimShare(p) : 0;
+    const aim = p ? WEAPONS[p.slot].aim : null;
+    const share = aim && alive ? aimShare(p) : 0;
     const follow = 1 - Math.exp(-frameMs / FX.aimEaseMs);
     this.aimed += (share * share * (3 - 2 * share) - this.aimed) * follow;
     this.zoom += (lerp(1, aim?.zoom ?? 1, share * share * (3 - 2 * share)) - this.zoom) * follow;
-    mouse.zoom = this.zoom;
+    mouse.zoom = eye.turned ? 1 : this.zoom;
     const fov = (Math.atan(Math.tan((VIEW.fovVertical * RAD) / 2) / this.zoom) * 2) / RAD;
     if (Math.abs(camera.fov - fov) > 1e-3) {
       camera.fov = fov;
       camera.updateProjectionMatrix();
     }
 
-    camera.position.set(eye.x, eye.y - fall * Math.max(0, eye.y - p.y - 0.3), eye.z);
+    camera.position.set(eye.x, eye.y - fall * Math.max(0, eye.y - (p?.y ?? 0) - 0.3), eye.z);
     camera.rotation.set(
-      mouse.pitch + this.recoil.up + p.flinchUp / 1e5 + shake * this.shake.pitch,
-      mouse.yaw - this.recoil.side - p.flinchRight / 1e5 + shake * this.shake.yaw,
+      pitch + this.recoil.up + (p?.flinchUp ?? 0) / 1e5 + shake * this.shake.pitch,
+      yaw - this.recoil.side - (p?.flinchRight ?? 0) / 1e5 + shake * this.shake.yaw,
       shake * this.shake.roll + fall * 0.5,
     );
     camera.updateMatrixWorld(true);
-    renderer.bodies.forEach((b, i) => b.update(foes[i] ?? null, frameMs / 1000));
-    if (this.practice) renderer.world.lightAll(this.practice.views, frameMs / 1000);
-    else renderer.world.light(foes[0] ?? null, frameMs / 1000);
-    viewmodel.update(p, mouse.yaw, mouse.pitch, camera, frameMs, this.calm, this.aimed);
-    effects.update(frameMs / 1000);
-    const foe = game?.opponentView;
-    this.audio.update([eye.x, eye.y, eye.z], mouse.yaw, mouse.pitch, foe ? [foe.x, foe.y + SOUND.sourceHeight, foe.z] : null);
+
+    const views = this.practice ? new Map(this.practice.views.map((v) => [v.seat, v])) : new Map(game!.views);
+    // Whoever we look through has no body in front of the camera.
+    if (eye.turned) views.delete(seat);
+    renderer.people(views, (s) => (game ? { team: teamOf(s), look: game.room?.seats[s]?.look ?? DEFAULT_LOOK } : TARGET_DRESS), seconds);
+    if (views.size > 1 || (game && game.room!.setup.size > 1)) renderer.world.lightAll([...views.values()], eye, seconds);
+    else renderer.world.light([...views.values()][0] ?? null, eye, seconds);
+    if (game) this.showBomb(game, seconds);
+    else renderer.bomb.update(null, null, seconds);
+    if (p) viewmodel.update(p, yaw, pitch, camera, frameMs, this.calm, this.aimed);
+    else viewmodel.hide();
+    effects.update(seconds);
+    this.audio.solids = this.map.solids;
+    this.audio.update([eye.x, eye.y, eye.z], yaw, pitch, views);
     // The dot in the sight of the rifle takes the place of the crosshair.
-    this.hud.update(p, mouse.yaw, frameMs, showAim, p.slot === 0 && this.aimed > 0.5, camera.fov);
-    if (game) this.showRound(game);
-    else if (this.practice) this.showPractice(this.practice);
+    this.hud.update(p, yaw, frameMs, showAim, p?.slot === 0 && this.aimed > 0.5, camera.fov);
+    this.radar.update(game ?? alone(this.map, p), eye, yaw, seconds);
+    if (game) {
+      this.showRound(game);
+      this.hud.tags(this.tags(game));
+      if (p) this.showTask(game, p);
+      const other = game.eyes?.seat ?? null;
+      this.hud.watching(other === null ? null : { name: game.nameOf(other), team: teamOf(other)!, spectator: game.team === null });
+      this.hud.place(placeAt(this.map, eye.x, eye.z), onBomb(game));
+    } else if (this.practice) {
+      this.showPractice(this.practice);
+      this.hud.place(placeAt(this.map, eye.x, eye.z), '');
+    }
   }
+}
+
+/** What our team needs to know about a bomb that nobody carries. */
+function onBomb({ bomb, team, attackers }: Game): string {
+  if (!bomb || !onFloor(bomb)) return '';
+  if (bomb.state === 'planted') return `Bomb planted at ${bomb.zone}`;
+  return team === null || team === attackers ? 'The bomb lies on the ground' : '';
 }

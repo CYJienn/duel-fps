@@ -1,35 +1,55 @@
 import type { EffectComposer } from 'postprocessing';
 import * as THREE from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
-import { QUALITY, VIEW, type Quality } from '../../shared/config.ts';
-import { loadAssets } from './assets.ts';
+import { LIGHT, QUALITY, VIEW, type Quality, type Team } from '../../shared/config.ts';
+import { DEFAULT_LOOK, type Look } from '../../shared/look.ts';
+import { MAPS, type MapId } from '../../shared/map.ts';
+import type { BodyView } from '../net/interpolation.ts';
+import { loadAssets, loadMap, type Assets } from './assets.ts';
+import { BombModel } from './bomb.ts';
 import { Effects, flashTexture } from './effects.ts';
-import { breathe, patchShaders, shareProbes } from './lighting.ts';
+import { breathe, patchShaders, shareProbes, sunOf } from './lighting.ts';
 import { OpponentModel } from './opponent.ts';
 import { createPost } from './post.ts';
 import { ViewModel } from './viewmodel.ts';
 import { warmUp } from './warmup.ts';
+import { Wardrobe } from './wardrobe.ts';
 import { World } from './world.ts';
+
+/** How somebody is dressed. */
+export interface Dress {
+  team: Team | null;
+  look: Look;
+}
 
 export class Renderer {
   readonly gl: THREE.WebGLRenderer;
   readonly camera = new THREE.PerspectiveCamera(VIEW.fovVertical, 1, VIEW.near, VIEW.far);
-  readonly opponent = new OpponentModel();
-  /** Everybody who can be drawn. Practice adds more to the opponent. */
-  readonly bodies = [this.opponent];
+  /** Every body that has been made. They are given to whoever has to be drawn. */
+  readonly bodies: OpponentModel[] = [];
+  private readonly bySeat = new Map<number, OpponentModel>();
   readonly world = new World();
+  readonly bomb = new BombModel();
   readonly effects: Effects;
   readonly viewmodel: ViewModel;
   /** Name of the graphics chip the browser is really using. */
   readonly gpu: string;
   quality: Quality;
-  /** Everything is loaded, compiled and drawn once. */
-  ready = false;
+  /** Small screens get their own sharpness and no corner shading. */
+  private readonly phone: boolean;
+  /** The map that is loaded, compiled and drawn once. */
+  map: MapId | null = null;
   private post: EffectComposer | null = null;
+  private readonly wardrobe = new Wardrobe();
+  private common: Promise<Assets> | null = null;
+  /** The map that is wanted. A newer wish replaces one that has not begun yet. */
+  private wanted: MapId | null = null;
+  private working: Promise<void> | null = null;
   /** A soldier that has never moved, for making more of them. */
   private another: (() => OpponentModel) | null = null;
 
-  constructor(canvas: HTMLCanvasElement, quality: Quality | null) {
+  constructor(canvas: HTMLCanvasElement, quality: Quality | null, phone = false) {
+    this.phone = phone;
     patchShaders();
     // Edges are smoothed by a later step, so the canvas itself stays simple.
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' });
@@ -40,48 +60,118 @@ export class Renderer {
     this.gl.info.autoReset = false;
     this.camera.rotation.order = 'YXZ';
     this.gpu = readGpu(this.gl.getContext());
-    this.quality = quality ?? (looksIntegrated(this.gpu) ? 'low' : 'medium');
+    this.quality = quality ?? (phone || looksIntegrated(this.gpu) ? 'low' : 'medium');
     const flash = flashTexture();
     this.effects = new Effects(flash);
     this.viewmodel = new ViewModel(flash);
-    this.world.scene.add(this.opponent.root, this.effects.group);
+    this.world.scene.add(this.bomb.root, this.effects.group);
     addEventListener('resize', () => this.fit());
     this.fit();
   }
 
-  async load(onProgress: (share: number) => void): Promise<void> {
-    const assets = await loadAssets(this.gl, onProgress);
-    await this.world.build(this.gl, assets);
-    // The sleeves are copied before the opponent throws them away.
-    this.viewmodel.setModels(assets.soldier, assets, this.world.scene.environment, shareProbes(this.world.probes!));
-    await breathe();
+  /** Soldiers and guns only, while nobody has chosen a map yet. */
+  preload(onProgress: (share: number) => void): Promise<unknown> {
+    this.common ??= loadAssets(this.gl, onProgress);
+    this.common.catch(() => (this.common = null));
+    return this.common;
+  }
+
+  /** Loads this map, and the first time everything else as well. Resolves when the last map that was asked for is ready. */
+  want(map: MapId, onProgress: (share: number) => void): Promise<void> {
+    this.wanted = map;
+    this.working ??= this.work(onProgress).finally(() => (this.working = null));
+    return this.working;
+  }
+
+  private async work(onProgress: (share: number) => void): Promise<void> {
+    while (this.wanted && this.wanted !== this.map) {
+      const id = this.wanted;
+      const first = !this.another;
+      this.map = null;
+      const shares = [first ? 0 : 1, 0];
+      // The map is the larger half.
+      const tell = (i: number) => (share: number): void => {
+        shares[i] = share;
+        onProgress(first ? shares[0]! * 0.4 + shares[1]! * 0.6 : shares[1]!);
+      };
+      if (this.common) shares[0] = 1;
+      // After a failure everything is tried again.
+      this.common ??= loadAssets(this.gl, tell(0));
+      this.common.catch(() => (this.common = null));
+      const [assets, files] = await Promise.all([this.common, loadMap(this.gl, id, tell(1))]);
+      // Another map is wanted by now.
+      if (this.wanted !== id) continue;
+      await this.world.build(this.gl, MAPS[id], files);
+      this.gl.toneMappingExposure = sunOf(MAPS[id]) ? LIGHT.sunExposure : 1;
+      this.effects.map = MAPS[id];
+      this.effects.clearDecals();
+      if (first) await this.prepare(assets);
+      else this.setQuality(this.quality);
+      this.viewmodel.setPlace(this.world.scene.environment, shareProbes(this.world.probes!, MAPS[id]));
+      await breathe();
+      await warmUp(this.gl, this.post!, [[this.world.scene, this.camera], [this.viewmodel.scene, this.viewmodel.camera]], (on) => {
+        for (const b of this.bodies) b.show(on);
+        this.effects.show(on);
+        this.viewmodel.show(on);
+        this.bomb.root.visible = on;
+      });
+      this.map = id;
+    }
+  }
+
+  /** Soldiers, guns and hands, which every map uses. */
+  private async prepare(assets: Assets): Promise<void> {
     const { soldier } = assets;
+    this.viewmodel.setModels(soldier, assets);
+    await breathe();
     const still = clone(soldier.scene);
     this.another = () => {
       const body = new OpponentModel();
-      body.setModel({ ...soldier, scene: clone(still) as THREE.Group }, assets);
+      body.setModel({ ...soldier, scene: clone(still) as THREE.Group }, assets, this.wardrobe);
       this.world.scene.add(body.root);
+      this.bodies.push(body);
       return body;
     };
-    this.opponent.setModel(soldier, assets);
+    // One of each team, so that every material is ready before somebody is seen.
+    for (const team of [0, 1] as const) this.another().dress(team, DEFAULT_LOOK);
     await breathe();
     this.setQuality(this.quality);
-    await warmUp(this.gl, this.post!, [[this.world.scene, this.camera], [this.viewmodel.scene, this.viewmodel.camera]], (on) => {
-      this.opponent.show(on);
-      this.effects.show(on);
-      this.viewmodel.show(on);
-    });
-    this.ready = true;
   }
 
-  /** Makes sure that this many people can be drawn. They share their shapes and pictures. */
-  people(count: number): void {
-    while (this.another && this.bodies.length < count) this.bodies.push(this.another());
+  /** Everything that a map needs is there. */
+  has(map: MapId): boolean {
+    return this.map === map;
+  }
+
+  /** The body of this player on screen, if there is one. */
+  bodyOf(seat: number): OpponentModel | null {
+    return this.bySeat.get(seat) ?? null;
+  }
+
+  /** Draws exactly these people. The body of somebody who has gone out of sight is free for the next one. */
+  people(views: ReadonlyMap<number, BodyView>, dress: (seat: number) => Dress, seconds: number): void {
+    for (const [seat, body] of this.bySeat) {
+      if (views.has(seat)) continue;
+      body.update(null, seconds);
+      this.bySeat.delete(seat);
+    }
+    for (const [seat, view] of views) {
+      let body = this.bySeat.get(seat);
+      if (!body) {
+        const taken = new Set(this.bySeat.values());
+        const free = this.bodies.find((b) => !taken.has(b)) ?? this.another?.();
+        if (!free) continue;
+        this.bySeat.set(seat, (body = free));
+      }
+      const { team, look } = dress(seat);
+      body.dress(team, look);
+      body.update(view, seconds);
+    }
   }
 
   private fit(): void {
     const q = QUALITY[this.quality];
-    this.gl.setPixelRatio(Math.min(devicePixelRatio, q.maxPixelRatio) * q.renderScale);
+    this.gl.setPixelRatio(this.phone ? Math.min(devicePixelRatio, q.phonePixelRatio) : Math.min(devicePixelRatio, q.maxPixelRatio) * q.renderScale);
     this.gl.setSize(innerWidth, innerHeight, false);
     this.post?.setSize(innerWidth, innerHeight, false);
     for (const c of [this.camera, this.viewmodel.camera]) {
@@ -96,7 +186,7 @@ export class Renderer {
     const { key } = this.world;
     // Darkness instead of on and off: switching a shadow off would recompile every material.
     this.gl.shadowMap.autoUpdate = q.shadowMap > 0;
-    key.shadow.intensity = q.shadowMap > 0 ? key.shadow.intensity || 0.75 : 0;
+    key.shadow.intensity = q.shadowMap > 0 ? this.world.shade : 0;
     if (q.shadowMap > 0 && key.shadow.mapSize.x !== q.shadowMap) {
       key.shadow.mapSize.set(q.shadowMap, q.shadowMap);
       key.shadow.map?.dispose();
@@ -105,11 +195,11 @@ export class Renderer {
     this.post?.dispose();
     this.post = null;
     this.fit();
-    this.post = createPost(this.gl, { world: this.world.scene, camera: this.camera, gun: this.viewmodel.scene, gunCamera: this.viewmodel.camera }, quality);
+    this.post = createPost(this.gl, { world: this.world.scene, camera: this.camera, gun: this.viewmodel.scene, gunCamera: this.viewmodel.camera }, quality, this.phone);
   }
 
   draw(): void {
-    if (!this.ready) return;
+    if (!this.map || !this.post) return;
     this.gl.info.reset();
     this.post!.render();
   }

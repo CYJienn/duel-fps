@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { aim, duel, newPlayer, openProxy, originOf, test, walk } from './helpers.ts';
+import { aim, duel, go, newPlayer, openProxy, originOf, test } from './helpers.ts';
 
 /** The three weapons at the bottom right: [key, name, lit up, not to be had now]. */
 const list = (page: Page): Promise<unknown> => page.locator('.arm').evaluateAll((rows) =>
@@ -21,23 +21,21 @@ test('knife, zoom with the pistol, the weapon list and the kill message in a due
   expect(await list(a)).toEqual([['1', 'Rifle', false, true], ['2', 'Pistol', true, false], ['3', 'Knife', false, false]]);
   expect((await box(a, '#arms')).y + (await box(a, '#arms')).height).toBeLessThanOrEqual((await box(a, '#gun')).y);
 
-  // A click keeps the pistol at the eye until the next click. It has no sight, so the crosshair stays.
+  // The pistol is at the eye for as long as the button is held. It has no sight, so the crosshair stays.
   expect(await zoom(a)).toBeCloseTo(1, 2);
-  await a.mouse.click(400, 300, { button: 'right' });
+  await a.mouse.move(400, 300);
+  await a.mouse.down({ button: 'right' });
   await expect.poll(() => zoom(a)).toBeCloseTo(1.3, 2);
   expect(await crosshair(a)).toBe(true);
   await a.screenshot({ path: 'test-results/pistol-aim.png' });
-  await a.mouse.click(400, 300, { button: 'right' });
+  await a.mouse.up({ button: 'right' });
   await expect.poll(() => zoom(a)).toBeCloseTo(1, 2);
 
   await a.keyboard.press('Digit3');
   await expect.poll(() => list(a)).toEqual([['1', 'Rifle', false, true], ['2', 'Pistol', false, false], ['3', 'Knife', true, false]]);
   await expect(a.locator('#weapon')).toHaveText('Knife');
   await expect(a.locator('#ammo')).toBeHidden();
-  await Promise.all([
-    walk(a, [[-14.6, 9.5], [-11.7, 9.5], [-11.7, 0], [-1.8, 0], [-0.9, 1.9], [0.9, 1.9], [1.8, 0], [7.5, 0]]),
-    walk(b, [[14.6, -9.5], [11.7, -9.5], [11.7, 0]]),
-  ]);
+  await Promise.all([go(a, 7.5, 0), go(b, 11.7, 0)]);
   await b.evaluate(() => ((window as any).duel.mouse.yaw = Math.PI / 2));
   await aim(a, 0);
   const counts = (page: Page): Promise<any> => page.evaluate(() => ({ ...(window as any).duel.combat.counts }));
@@ -52,14 +50,20 @@ test('knife, zoom with the pistol, the weapon list and the kill message in a due
     return Math.hypot(game.prediction.state.x - game.opponentView.x, game.prediction.state.z - game.opponentView.z);
   }), { intervals: [15] }).toBeLessThan(1.5);
   await a.keyboard.up('KeyW');
+  // Let go first: on a slow computer a picture takes longer than a slice, and a held button slices again.
   await a.mouse.down();
+  await a.mouse.up();
   await a.waitForTimeout(70);
   await a.screenshot({ path: 'test-results/knife-slice.png' });
-  await a.mouse.up();
+  // One slice takes half of the health.
+  await expect.poll(async () => (await counts(a)).hits).toBe(1);
+  expect(await b.evaluate(() => (window as any).duel.game.prediction.state.hp)).toBe(50);
+  await a.waitForTimeout(600);
+  await a.mouse.click(400, 300);
   await expect.poll(() => kills(a)).toEqual(['You knife Ben']);
   await expect.poll(() => kills(b)).toEqual(['Ann knife You']);
   await a.screenshot({ path: 'test-results/knife-kill.png' });
-  expect(await counts(a)).toMatchObject({ hits: 1, kills: 1 });
+  expect(await counts(a)).toMatchObject({ hits: 2, kills: 1 });
   expect((await box(a, '#kills')).y).toBeGreaterThanOrEqual((await box(a, '#ping')).y + (await box(a, '#ping')).height);
   // The message leaves by itself.
   await expect.poll(() => kills(a), { timeout: 7000 }).toEqual([]);

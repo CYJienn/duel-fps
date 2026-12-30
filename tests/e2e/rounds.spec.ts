@@ -1,10 +1,15 @@
 import { expect, type Page } from '@playwright/test';
-import { aim, duel, look, openProxy, phase, test, walk } from './helpers.ts';
+import { aim, duel, go, look, meet, openProxy, phase, test, walk, zoneSpot } from './helpers.ts';
+import { MAPS } from '../../src/shared/map.ts';
+import { navOf } from '../../src/shared/nav.ts';
 
 interface RoundLook {
   round: number;
-  x: number;
-  facing: number;
+  attacking: boolean;
+  /** Radians between the view and the way out of the spawn. */
+  turned: number;
+  /** Metres from the spawn. */
+  off: number;
   slot: number;
   helmet: boolean;
   hp: number[];
@@ -12,30 +17,28 @@ interface RoundLook {
   detail: string;
   clock: string;
   score: string;
+  bomb: string;
 }
 const round = (page: Page): Promise<RoundLook> =>
   page.evaluate(() => {
     const { game, mouse } = (window as any).duel;
     const s = game.prediction.state;
     const text = (id: string): string => document.getElementById(id)!.textContent!;
+    const attacking = game.attackers === game.team;
+    // Any of the team's places in this layout: which one it is changes from round to round.
+    const far = (p: { x: number; z: number }): number => Math.hypot(s.x - p.x, s.z - p.z);
+    const spawn = [...(game.layout?.[attacking ? 'attack' : 'defend'] ?? [])].sort((p, q) => far(p) - far(q))[0];
+    const turn = mouse.yaw - (spawn?.yaw ?? 0);
     return {
-      round: game.room.round?.number, x: s.x, facing: -Math.sin(mouse.yaw), slot: s.slot, helmet: s.helmet, hp: [s.hp, s.armour],
-      title: text('banner'), detail: text('detail'), clock: text('clock'), score: `${text('our-score')}:${text('their-score')}`,
-    } as any;
+      round: game.room.round?.number, attacking, turned: Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))), off: spawn ? far(spawn) : -1,
+      slot: s.slot, helmet: s.helmet, hp: [s.hp, s.armour], title: text('banner'), detail: text('detail'), clock: text('clock'),
+      score: `${text('our-score')}:${text('their-score')}`, bomb: game.bomb?.state ?? '',
+    };
   });
 
-const turned = (points: [number, number][], side: number): [number, number][] => points.map(([x, z]) => [x * side, z * side]);
-/** Out of the spawn into one end of the middle lane, against its south wall. side is -1 for the west spawn. */
-const toLane = (side: number): [number, number][] =>
-  [...turned([[14.6, -9.8], [11.7, -9.8]], side), [11.7 * side, 1.5], [8.5 * side, 2.45]];
-
-/** Both walk into the middle lane, then the shooter fires at the other player's chest until the round is over. */
+/** Both walk until they see each other, then the shooter fires at the other player's chest until the round is over. */
 async function fight(shooter: Page, target: Page): Promise<void> {
-  const [s, t] = [Math.sign((await round(shooter)).x), Math.sign((await round(target)).x)];
-  await Promise.all([
-    walk(shooter, toLane(s)),
-    walk(target, toLane(t)),
-  ]);
+  await meet(shooter, target);
   await aim(shooter, 0, 1.25);
   await shooter.waitForTimeout(250);
   for (let i = 0; i < 45 && (await look(shooter)).phase === 'live'; i++) {
@@ -48,8 +51,8 @@ async function fight(shooter: Page, target: Page): Promise<void> {
 }
 
 for (const rtt of [0, 150]) {
-  test(`a full match to 7 and a rematch with ${rtt} ms added delay`, async ({ browser }) => {
-    test.setTimeout(300_000);
+  test(`a full match to 7 and a second one with ${rtt} ms added delay`, async ({ browser }) => {
+    test.setTimeout(400_000);
     const proxy = await openProxy(rtt);
     const { a, b, errors } = await duel(browser, proxy);
     const started = Date.now();
@@ -63,11 +66,15 @@ for (const rtt of [0, 150]) {
       for (const p of [a, b]) await expect.poll(async () => (await round(p)).title, { timeout: 500, intervals: [20] }).toBe('');
       const [va, vb] = [await round(a), await round(b)];
       const pistols = n === 1 || n === 7;
-      const west = n % 2 === 1;
-      expect(va, `round ${n}`).toMatchObject({ round: n, slot: pistols ? 1 : 0, helmet: !pistols, hp: [100, 100], title: '', score: score.join(':') });
-      expect([Math.sign(va.x), Math.sign(vb.x)], `sides in round ${n}`).toEqual(west ? [-1, 1] : [1, -1]);
-      // Nobody has touched the mouse yet: both must look out of their spawn, except in round 1 where Play was clicked.
-      if (n > 1) expect([va.facing, vb.facing].map(Math.round), `view in round ${n}`).toEqual(west ? [1, -1] : [-1, 1]);
+      const start = { round: n, slot: pistols ? 1 : 0, helmet: !pistols, hp: [100, 100], title: '' };
+      expect(va, `round ${n}`).toMatchObject({ ...start, attacking: n <= 6, score: score.join(':') });
+      expect(vb, `round ${n}`).toMatchObject({ ...start, attacking: n > 6, score: score.join(':') });
+      // Nobody has touched anything yet: both stand at their spawn and look out of it, except in round 1 where Play was clicked.
+      for (const v of [va, vb]) {
+        expect(v.off, `place in round ${n}`).toBeLessThan(0.1);
+        if (n > 1 && v.turned >= 0.01) for (const p of [a, b]) console.log(await p.evaluate(() => `now ${Math.round(performance.now())} ms, mouse: ${(window as any).moves.slice(-12).join(' | ')}`));
+        if (n > 1) expect(v.turned, `view in round ${n}`).toBeLessThan(0.01);
+      }
 
       await (winner === 0 ? fight(a, b) : fight(b, a));
       await Promise.all([phase(a, 'roundEnd', 2000), phase(b, 'roundEnd', 2000)]);
@@ -77,14 +84,16 @@ for (const rtt of [0, 150]) {
       const what = last ? 'match' : 'round';
       await expect.poll(async () => (await round(win)).title, { intervals: [50] }).toBe(`You win the ${what}`);
       await expect.poll(async () => (await round(lose)).title, { intervals: [50] }).toBe(`You lose the ${what}`);
-      expect((await round(a)).score).toBe(score.join(':'));
-      expect((await round(b)).score).toBe([...score].reverse().join(':'));
+      // Team Teal stands on the left for everybody.
+      for (const p of [a, b]) await expect.poll(async () => (await round(p)).score, { intervals: [50] }).toBe(score.join(':'));
       if (rtt === 0 && n === 2) {
         await b.screenshot({ path: 'test-results/round-won.png' });
         await a.screenshot({ path: 'test-results/round-lost.png' });
-        await phase(a, 'freeze');
-        await a.waitForTimeout(400);
-        await a.screenshot({ path: 'test-results/round-start.png' });
+      }
+      if (n === 6) {
+        await phase(b, 'freeze');
+        await expect.poll(async () => (await round(b)).detail).toContain('Sides changed. Pistols only, no helmets. You carry the bomb. Plant it at');
+        if (rtt === 0) await b.screenshot({ path: 'test-results/round-start.png' });
       }
     }
     console.log(`[+${rtt} ms] match to 7 took ${((Date.now() - started) / 1000).toFixed(0)} s, score ${score.join(' : ')}`);
@@ -92,63 +101,100 @@ for (const rtt of [0, 150]) {
     await expect(a.getByText('You win 7 : 2')).toBeVisible({ timeout: 6000 });
     await expect(b.getByText('You lose 2 : 7')).toBeVisible();
     expect((await look(a)).locked).toBe(false);
-    await a.getByRole('button', { name: 'Rematch', exact: true }).click();
-    await expect(b.getByText('wants a rematch')).toBeVisible();
     if (rtt === 0) await b.screenshot({ path: 'test-results/match-end.png' });
-    await b.getByRole('button', { name: 'Rematch', exact: true }).click();
-    for (const p of [a, b]) await p.getByRole('button', { name: 'Play' }).click();
+    await a.getByRole('button', { name: 'Play again', exact: true }).click();
+    for (const p of [a, b]) await p.locator('#play').click();
     await Promise.all([phase(a, 'live'), phase(b, 'live')]);
-    expect(await round(a)).toMatchObject({ round: 1, slot: 1, score: '0:0' });
-    expect(Math.sign((await round(a)).x)).toBe(-1);
+    expect(await round(a)).toMatchObject({ round: 1, slot: 1, score: '0:0', attacking: true });
     await fight(b, a);
-    await expect.poll(async () => (await round(b)).score, { intervals: [50] }).toBe('1:0');
+    await expect.poll(async () => (await round(b)).score, { intervals: [50] }).toBe('0:1');
     expect(errors).toEqual([]);
     proxy.close();
   });
 }
 
-test('a round without a kill shows both positions at 45 s and is decided by health at 60 s', async ({ browser }) => {
-  test.setTimeout(110_000);
+test('the bomb: planted and defused, then planted and gone off, then not planted in time', async ({ browser }) => {
+  test.setTimeout(330_000);
   const proxy = await openProxy(40);
   const { a, b, errors } = await duel(browser, proxy);
-  // Ben's screen has a marker from 45 s on. Before that there is none, also not in the page.
-  const marker = (p: Page): Promise<boolean> => p.evaluate(() => !document.getElementById('enemy')!.hidden);
-  await Promise.all([walk(a, toLane(-1)), walk(b, toLane(1))]);
-  await aim(a, 0, 1.25);
-  await a.waitForTimeout(300);
-  for (let i = 0; i < 12 && (await round(b)).hp[0] === 100; i++) {
-    await a.mouse.down();
-    await a.mouse.up();
-    await a.waitForTimeout(500);
-  }
-  await aim(a, null);
-  const hurt = (await round(b)).hp[0]!;
-  expect(hurt).toBeLessThan(100);
-  expect(hurt).toBeGreaterThan(0);
-  // Ben hides behind the spawn wall again and turns his back.
-  await walk(b, [[11.7, 1], [11.7, -9.8], [14.6, -9.8], [15.5, -4]]);
+  const plant = async (): Promise<[number, number]> => {
+    const { name, at } = await zoneSpot(a);
+    await go(a, ...at);
+    await expect(a.locator('#task')).toBeVisible();
+    await expect(a.locator('#task')).toContainText('Hold E to plant the bomb');
+    await a.keyboard.down('KeyE');
+    await expect(a.locator('#task')).toContainText('Planting the bomb');
+    await a.screenshot({ path: 'test-results/planting.png' });
+    await expect.poll(async () => (await round(a)).bomb, { timeout: 5000 }).toBe('planted');
+    await a.keyboard.up('KeyE');
+    // Everybody is told where it is, and nobody how long it takes.
+    for (const p of [a, b]) {
+      await expect(p.locator('#bomb')).toContainText(name);
+      await expect(p.locator('#clock')).toHaveText('Bomb');
+    }
+    return at;
+  };
 
-  let before = false;
-  let first = '';
-  await expect.poll(async () => {
-    const [seen, { clock }] = [await marker(a), await round(a)];
-    if (!seen && Number(clock.slice(2)) > 16) before = true;
-    if (seen && !first) first = clock;
-    return seen;
-  }, { timeout: 50_000, intervals: [100] }).toBe(true);
-  expect(before).toBe(true);
-  expect(['0:15', '0:14']).toContain(first);
-  expect(await marker(b)).toBe(true);
-  await a.screenshot({ path: 'test-results/reveal.png' });
-  await b.screenshot({ path: 'test-results/reveal-behind.png' });
+  const first = await plant();
+  await a.mouse.move(300, 300);
+  await go(b, ...first);
+  // A step back, still within reach, and a look at the floor.
+  await b.keyboard.down('KeyS');
+  await b.waitForFunction(() => {
+    const { bomb, prediction } = (window as any).duel.game;
+    return Math.hypot(bomb.x - prediction.state.x, bomb.z - prediction.state.z) > 0.55;
+  }, null, { polling: 'raf', timeout: 5000 });
+  await b.keyboard.up('KeyS');
+  await b.evaluate(() => {
+    const { game, mouse } = (window as any).duel;
+    const { x, y, z } = game.prediction.state;
+    const { bomb } = game;
+    mouse.yaw = Math.atan2(x - bomb.x, z - bomb.z);
+    mouse.pitch = Math.atan2(bomb.y - y - 1.6, Math.max(0.3, Math.hypot(bomb.x - x, bomb.z - z)));
+  });
+  await b.waitForTimeout(400);
+  await b.screenshot({ path: 'test-results/bomb.png' });
+  await expect(b.locator('#task')).toBeVisible();
+  await expect(b.locator('#task')).toContainText('Hold E to defuse the bomb');
+  // Letting go too early starts it from the beginning.
+  await b.keyboard.down('KeyE');
+  await b.waitForTimeout(3000);
+  await b.keyboard.up('KeyE');
+  await b.waitForTimeout(400);
+  const begun = Date.now();
+  await b.keyboard.down('KeyE');
+  await b.waitForTimeout(2500);
+  await b.screenshot({ path: 'test-results/defusing.png' });
+  await phase(b, 'roundEnd', 9000);
+  await b.keyboard.up('KeyE');
+  expect(Date.now() - begun).toBeGreaterThan(6500);
+  await expect.poll(async () => (await round(b)).title).toBe('You win the round');
+  expect((await round(a)).detail).toBe('The bomb was defused');
 
-  await Promise.all([phase(a, 'roundEnd', 20_000), phase(b, 'roundEnd', 20_000)]);
-  await expect.poll(async () => (await round(a)).title, { intervals: [50] }).toBe('You win the round');
-  expect((await round(a)).detail).toBe(`Time is up. Health 100 against ${hurt}`);
-  expect((await round(b)).detail).toBe(`Time is up. Health ${hurt} against 100`);
-  expect((await round(a)).clock).toBe('0:00');
-  expect(await marker(a)).toBe(false);
-  await a.screenshot({ path: 'test-results/time-up.png' });
+  await Promise.all([phase(a, 'live'), phase(b, 'live')]);
+  const second = await plant();
+  // As far away as Ann can get, and Ben close enough to die.
+  const { map, me } = await look(a);
+  const nav = navOf(MAPS[map]);
+  const away = nav.reachable().filter((p) => Math.hypot(p[0] - second[0], p[2] - second[1]) > 20)
+    .sort((p, q) => nav.walk([me!.x, me!.y, me!.z], p) - nav.walk([me!.x, me!.y, me!.z], q))[0]!;
+  await Promise.all([go(a, away[0], away[2]), go(b, ...second)]);
+  await phase(a, 'roundEnd', 45_000);
+  await a.screenshot({ path: 'test-results/explosion.png' });
+  await expect.poll(async () => (await round(a)).title).toBe('You win the round');
+  const [va, vb] = [await round(a), await round(b)];
+  expect(va.detail).toBe('The bomb has gone off');
+  expect([va.hp[0], vb.hp[0]]).toEqual([100, 0]);
+  await b.waitForTimeout(700);
+  await b.screenshot({ path: 'test-results/killed-by-the-bomb.png' });
+
+  await Promise.all([phase(a, 'live'), phase(b, 'live')]);
+  await walk(a, []);
+  await phase(a, 'roundEnd', 80_000);
+  await expect.poll(async () => (await round(b)).title).toBe('You win the round');
+  const late = await round(a);
+  expect([late.title, late.detail, late.clock]).toEqual(['You lose the round', 'The bomb was not planted in time', '0:00']);
+  expect(late.score).toBe('1:2');
   expect(errors).toEqual([]);
   proxy.close();
 });
