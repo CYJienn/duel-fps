@@ -338,7 +338,7 @@ All values for movement, weapons, rounds, bots, sound and light are in [src/shar
 src/client/       graphics, input, sound and menus
 src/server/       Worker, the MatchRoom Durable Object and the bots
 src/shared/       movement, collision, weapons, rules and messages, used by both sides
-public/assets/    the finished files the game loads. A player downloads 11 MB once, and 12 to 14 MB for each map
+public/assets/    the finished files the game loads. A player downloads 12 MB once, and 11 to 15 MB for each map
 assets-src/       original downloads. Keep this repo private because of them
 tests/            unit, room and two-browser tests
 tools/            art and sound pipeline, scripted players, delay simulator, picture tool

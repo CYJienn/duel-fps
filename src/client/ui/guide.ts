@@ -43,7 +43,7 @@ export function guideParts(keys: Keys, onEnd: (() => void) | null): HTMLElement[
     h('div', { cls: 'film' }, video, caption),
     h('div', { cls: 'rules' },
       list('How to win',
-        `One team attacks and has the bomb. It wins a round by planting it at A, B or C and letting it go off after ${BOMB.fuseMs / 1000} seconds.`,
+        `One team attacks. It wins a round by planting the bomb at A, B or C and letting it go off after ${BOMB.fuseMs / 1000} seconds.`,
         `The other team defends. It wins by stopping that until the time is up, or by defusing the bomb, which takes ${BOMB.defuseMs / 1000} seconds.`,
         'A team also wins when nobody of the other one is left. A bomb that ticks must still be defused.',
         'The bomb lies in front of the attackers. Whoever walks over it carries it. The zone where they start is closed for that round, and only they see that.',
