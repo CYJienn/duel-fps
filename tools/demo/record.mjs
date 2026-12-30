@@ -24,7 +24,7 @@ try {
   const end = Math.min(DEMO_SECONDS, +to);
   let n = 0;
   for (let i = 1; i <= Math.round(end * +rate); i++) {
-    await page.evaluate((t) => window.next(t), ticks);
+    await page.evaluate(([t, show]) => window.next(t, show), [ticks, i > from * rate]);
     if (i <= from * rate) continue;
     n++;
     await page.screenshot({ path: `${out}/${String(i).padStart(4, '0')}.jpg`, type: 'jpeg', quality: 96 });

@@ -114,6 +114,7 @@ html, body { margin: 0; height: 100%; background: #101316; color: var(--ink); ov
 #shop h2 { margin: 0; }
 #shop .cash { flex: 1; font-size: 20px; color: var(--good); }
 /* The words at the start of a round would lie under it. */
+#hud.handsoff::after { content: 'Click to aim'; position: absolute; left: 50%; top: 56%; translate: -50%; padding: 6px 14px; border-radius: 4px; background: #000b; color: var(--accent); font-size: 18px; font-weight: 600; }
 #hud.shopping #middle, #hud.shopping #task, #hud.shopping #note { visibility: hidden; }
 .good { display: grid; grid-template-columns: auto 74px 1fr auto; align-items: center; gap: 14px; width: 100%; margin-bottom: 6px; padding: 8px 14px; text-align: left; }
 .good kbd { min-width: 24px; padding: 1px 6px; border: 1px solid #ffffff2e; border-radius: 3px; font: inherit; text-align: center; }

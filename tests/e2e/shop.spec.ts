@@ -53,6 +53,16 @@ test('deathmatch: money, the shop, a gun that changes hands, crosses and the tab
   await expect(a.locator('#shop')).toBeHidden();
   await expect.poll(() => inGame(a, '[game.money, game.prediction.state.primary, game.prediction.state.armour, mouse.locked]')).toEqual([1300, 0, 100, true]);
   await expect(a.locator('.arm:visible')).toHaveCount(3);
+  // The shop is still open when buying ends. The match goes on without a page in front of it, and the next key takes the mouse.
+  await a.keyboard.press('KeyB');
+  await expect(a.locator('#shop')).toBeVisible();
+  await a.waitForFunction(() => !(window as any).duel.game.table.shop, null, { timeout: 40_000 });
+  await expect(a.locator('#shop')).toBeHidden();
+  await a.waitForTimeout(500);
+  await expect(a.getByText('Click to play')).toBeHidden();
+  await a.keyboard.press('KeyW');
+  await expect.poll(() => inGame(a, 'mouse.locked')).toBe(true);
+  await expect(a.locator('#hud')).not.toHaveClass(/handsoff/);
 
   // Ann throws the rifle away in the middle. Ben walks over it and has it.
   await Promise.all([phase(a, 'live'), phase(b, 'live')]);

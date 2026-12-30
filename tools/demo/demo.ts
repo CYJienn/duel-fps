@@ -65,10 +65,10 @@ function tick(): void {
 
 Object.assign(window, {
   loading: renderer.want('depot', () => undefined).then(() => combat.spawned()),
-  /** Goes on by one picture. */
-  next: (ticks: number) => {
+  /** Goes on by one picture. The match goes on without drawing when nobody wants to see this part. */
+  next: (ticks: number, show = true) => {
     for (let i = 0; i < ticks; i++) tick();
-    renderer.draw();
+    if (show) renderer.draw();
     return film.seconds;
   },
 });

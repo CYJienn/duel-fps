@@ -57,6 +57,8 @@ let game: Game | null = null;
 let looking = false;
 /** The shop is open. Its mouse is free, and the match goes on behind it. */
 let shopping = false;
+/** The shop has closed by itself, and the browser gives the mouse back only after a key or a click. */
+let handsOff = false;
 /** The table of players is held open, or shown for a moment after a round. */
 let tableHeld = false;
 let tableShown = false;
@@ -112,16 +114,35 @@ function openShop(): void {
 
 /** again: goes on playing, so the mouse is captured again. */
 function closeShop(again = true): void {
-  if (!keyboard.shopping) return;
+  if (!keyboard.shopping) {
+    // The player leaves before the mouse was captured again.
+    if (!again) shopping = handsOff = false;
+    return;
+  }
   keyboard.shopping = false;
   shop.show(null);
-  const done = (): void => {
-    shopping = false;
-    refresh();
-  };
-  if (again && !touch) void mouse.lock().then(done);
+  if (again && !touch) void takeMouse();
   else shopping = false;
 }
+
+/** After the shop. The match goes on, so a refusal must not bring up the page with the settings. */
+async function takeMouse(): Promise<void> {
+  const taken = await mouse.lock();
+  if (!shopping || keyboard.shopping) return;
+  handsOff = !taken;
+  if (taken) shopping = false;
+  refresh();
+}
+
+addEventListener('keydown', (e) => {
+  if (handsOff && e.code !== 'Escape') void takeMouse();
+}, true);
+addEventListener('mousedown', (e) => {
+  if (!handsOff) return;
+  // This click is for the mouse. It is not a shot.
+  e.stopPropagation();
+  void takeMouse();
+}, true);
 
 function showShop(): void {
   // Between closing it and the moment when the mouse is captured again, shopping is still true.
@@ -144,6 +165,7 @@ function showTable(): void {
   tableShown = show;
   hud.classList.toggle('results', show);
   hud.classList.toggle('shopping', keyboard.shopping);
+  hud.classList.toggle('handsoff', handsOff);
 }
 
 const failed = (e: unknown): void => {
@@ -363,7 +385,10 @@ keyboard.onPick = (n) => {
 // While the mouse is free, Esc does not reach the game by itself.
 addEventListener('keydown', (e) => {
   if (e.code !== 'Escape') return;
-  if (shopping) closeShop();
+  if (handsOff) {
+    closeShop(false);
+    refresh();
+  } else if (shopping) closeShop();
   else if (looking) {
     looking = false;
     refresh();

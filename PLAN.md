@@ -795,7 +795,7 @@ You asked for eleven things and answered four questions: Deathmatch has rounds w
 
 Bots have a rifle in about two thirds of the rounds, a pistol in 30%, and a sniper or machine gun in 5%. The four levels still rank as before.
 
-**Tests in the cloud, on the final code:** types are clean, 233 unit tests (24 new) and 46 server tests (6 new) pass, three times in a row. **All 34 browser tests (2 new) pass in one run of 24 minutes,** with no limit of the shooting or movement tests changed. As before they ran with `DUEL_NO_PICTURE=1`: the 3D scene is prepared but not drawn.
+**Tests in the cloud, on the final code:** types are clean, 233 unit tests (24 new) and 46 server tests (6 new) pass, three times in a row. **All 34 browser tests (2 new) pass in one run of 26 minutes,** with no limit of the shooting or movement tests changed. As before they ran with `DUEL_NO_PICTURE=1`: the 3D scene is prepared but not drawn.
 
 | | 0 ms added | 150 ms added |
 |---|---|---|
@@ -805,11 +805,12 @@ Bots have a rifle in about two thirds of the rounds, a pistol in 30%, and a snip
 | Shots aimed 2 m ahead that hit | 0 of 8 | 0 of 8 |
 | Furthest a drawn bullet hole was from the server's | 0.1 cm | 0.1 cm |
 
-Real pictures of the guns, the new Depot, the shop, the table and the phone buttons were looked at one by one.
+Real pictures of the guns, the new Depot, the shop, the table and the phone buttons were looked at one by one. **The demo video was filmed again** on the new Depot with the new rules: 29 s, 20 pictures per second, 1280 x 720, 3.3 MB.
 
 **Mistakes that the tests found, all corrected:**
 - After buying with a number key the shop could open again by itself.
 - B did nothing in the first tenth of a second of a round.
+- When the shop was still open at the end of the buying time, the page "Click to play" came up in the middle of the round. A browser gives the mouse back only after a key or a click. Now the match goes on, "Click to aim" stands under the crosshair, and the next key or click takes the mouse.
 - On a phone the scope covered the buttons, and the bar with the name covered the weapons.
 - Older than this update: somebody on the floor close to a tall crate was taken to be on top of it, and bots found no way from there. On Depot this was 2 of 100 places.
 - A test that took 16 seconds to calculate a way blocked its own network and looked like a broken connection. That was the test, not the game.
