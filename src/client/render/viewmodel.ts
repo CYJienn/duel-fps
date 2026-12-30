@@ -3,14 +3,16 @@ import type { LightProbeGridWebGL } from 'three/addons/lighting/LightProbeGridWe
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { FX, isGun, isPrimary, isThrown, KNIFE, LIGHT, PISTOL, SNIPER, SOUND, WEAPONS, type Slot } from '../../shared/config.ts';
+import { DEFAULT_LOOK, type Look } from '../../shared/look.ts';
 import { clamp, lerp } from '../../shared/math.ts';
 import type { PlayerState } from '../../shared/player.ts';
 import { ACTION, ammoOf, deployTicks, isWoundUp, reloadTicks } from '../../shared/weapons.ts';
-import { makeGuns, type Gun, type GunFiles, type Guns } from './gun.ts';
+import { makeGuns, paintGun, type Gun, type GunFiles, type Guns } from './gun.ts';
 import { curlFingers, Limb, readBones, setWorldRotation } from './ik.ts';
 import { easeKeyLight, lampLight, newKeyLight } from './lighting.ts';
 import { FIST, handOnGun, THUMB } from './opponent.ts';
 import { boltPose, reloadPose, slicePose, throwPose } from './reload.ts';
+import type { Wardrobe } from './wardrobe.ts';
 
 const RAD = Math.PI / 180;
 
@@ -58,6 +60,10 @@ export class ViewModel {
   private guns: Guns | null = null;
   private arms: { R: Limb; L: Limb } | null = null;
   private bones = new Map<string, THREE.Bone>();
+  private wardrobe: Wardrobe | null = null;
+  private look: Look | null = null;
+  private dressed = '';
+  private readonly sleeves: THREE.Mesh[] = [];
   private readonly flash: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private readonly flashLight = new THREE.PointLight(0xffc27a, 0, 3);
   private readonly key = new THREE.DirectionalLight(0xffffff, 1);
@@ -110,7 +116,19 @@ export class ViewModel {
     this.scene.add(probes);
   }
 
-  setModels(soldier: GLTF, files: GunFiles): void {
+  /** Sleeves, wristbands and guns of whoever we look through. */
+  dress(look: Look): void {
+    if (look === this.look || !this.wardrobe) return;
+    this.look = look;
+    const key = [look.shirt, look.bands, look.gun].join(' ');
+    if (key === this.dressed) return;
+    this.dressed = key;
+    for (const m of this.sleeves) m.material = this.wardrobe.material(m.material as THREE.Material, null, look);
+    for (const g of this.guns ?? []) paintGun(g, this.wardrobe, look);
+  }
+
+  setModels(soldier: GLTF, files: GunFiles, wardrobe: Wardrobe): void {
+    this.wardrobe = wardrobe;
     this.guns = makeGuns(files, true);
     this.holder.add(...this.guns.map((g) => g.root));
 
@@ -130,8 +148,11 @@ export class ViewModel {
     };
     this.arms = { R: limb('R'), L: limb('L') };
     body.traverse((o) => {
-      if (o instanceof THREE.Mesh) o.frustumCulled = false;
+      if (!(o instanceof THREE.Mesh)) return;
+      o.frustumCulled = false;
+      this.sleeves.push(o);
     });
+    this.dress(DEFAULT_LOOK);
   }
 
   show(on: boolean): void {

@@ -239,6 +239,7 @@ function openPractice(): void {
     refresh();
   });
   combat.practice = practice;
+  combat.look = loadLook();
   renderer.world.marking.show(null);
   combat.fresh();
   pingLabel.textContent = '';

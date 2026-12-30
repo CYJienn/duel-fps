@@ -8,6 +8,9 @@ import json, os, subprocess, sys, tempfile, zipfile
 import aud
 import numpy as np
 
+sys.path.insert(0, os.path.dirname(__file__))
+import voice
+
 ROOT, *REST = sys.argv[sys.argv.index('--') + 1:]
 SRC = os.path.join(ROOT, 'assets-src', 'audio')
 RATE = 48_000
@@ -269,6 +272,9 @@ def main():
 
     add('signal-planted', tone((392, 0, 1), (392, 0.17, 1), (294, 0.34, 1), length=0.6, bright=0.35), 0.16, down=0.15)
     add('signal-defused', tone((587, 0, 0.9), (740, 0.1, 0.9), (880, 0.2, 1), length=0.6, bright=0.15), 0.16, down=0.15)
+
+    # One player has taken down the whole other team.
+    add('voice-ace', voice.ace(), 0.2, down=0.1)
 
     # The bomb. The beep is made by us: a small hard speaker, so that the ear finds it easily.
     t = seconds(0.11)

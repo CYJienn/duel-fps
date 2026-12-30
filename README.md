@@ -1,6 +1,6 @@
 # Duel FPS
 
-A tactical shooter that runs in the browser: plant the bomb or stop it, or play Deathmatch with guns only, from one against one up to five against five. Win rounds, earn money and buy better guns. Send a link to your friends, and let bots with four levels fill the empty places. Three maps, spectators, your own character, and a practice mode that helps you find your sensitivity. On computers and phones. No account, no install.
+A tactical shooter that runs in the browser: plant the bomb or stop it, or play Deathmatch with guns only, from one against one up to five against five. Win rounds, earn money and buy better guns. Send a link to your friends, and add bots with four levels wherever you like. Three maps, spectators, your own character, and a practice mode that helps you find your sensitivity. On computers and phones. No account, no install.
 
 **Play it now: https://duel-fps.duel-fps.workers.dev**
 
@@ -31,10 +31,11 @@ You need a computer with a keyboard and mouse and a recent version of Chrome, or
 1. Open https://duel-fps.duel-fps.workers.dev, type your name and choose **1v1** to **5v5**.
 2. Click **Battle with friends**, then **Copy link**, and send it to your friends. They click **Join battle**.
 3. Everybody chooses a place: **Join** a free one, **Take over** a bot, **Ask to swap** with a person, or **Watch** as one of four spectators.
-4. The host chooses **Classic** (with the bomb) or **Deathmatch** (no bomb), the map (or **Random**), whether bots fill the empty places, and how good they are.
-5. The host clicks **Start**. Then everybody clicks **Play**. The mouse is captured until you press **Esc**.
+4. The host chooses **Classic** (with the bomb) or **Deathmatch** (no bomb), the map (or **Random**).
+5. Empty places stay empty. The host can put a bot on one of them with **Add bot**, or on all with **Fill with bots**. Each bot has its own level, in the list beside its name. **Easy** to **Expert** below **All bots** changes all of them at once.
+6. The host clicks **Start** as soon as somebody, a person or a bot, is in both teams. Then everybody clicks **Play**. The mouse is captured until you press **Esc**.
 
-If somebody loses the connection, their place is held for 30 seconds. A duel waits for them; in bigger battles a bot plays on until they are back. Refreshing the page brings you back to the same place. You can also join a battle that is running: you watch until the next round. A room closes after an hour without use.
+If somebody loses the connection, their place is held for 30 seconds. A duel waits for them; in bigger battles a bot plays on until they are back, or until the match ends. Then the place is empty again. Refreshing the page brings you back to the same place. You can also join a battle that is running: you get an empty place, or that of a bot, and play from the next round on. A room closes after an hour without use.
 
 ### Alone, against bots
 
@@ -53,7 +54,17 @@ The bots do not cheat. They press the same keys as you, with the same guns, reco
 
 ### Your character
 
-Click **Your character** on the first page or in the lobby. Choose the gender and one of ten skin colours, and turn the soldier with the mouse. The colour of the clothes shows the team. Looks change nothing about how you are hit.
+Click **Your character** on the first page or in the lobby. Turn the soldier with the mouse or a finger. Everybody sees your choices, and they stay in your browser.
+
+| Page | What you can change |
+|---|---|
+| Body | Gender, ten skin colours |
+| Hair | Eleven styles, twelve colours. Under a helmet only the ends of long hair show |
+| Face | Shape of eyes, nose and mouth, and the colour of the eyes |
+| Clothes | Colours of shirt, shoes and wristbands |
+| Guns | One colour for all your guns |
+
+Looks change nothing about how you are hit. The helmet and the bands round the upper arms always show the team.
 
 > **Stand-in:** "Female" still shows the male soldier. The model for it (`Military_Female_02` from Microsoft Rocketbox) has not been downloaded yet.
 
@@ -97,7 +108,7 @@ Run `npm run preview`, open http://localhost:4173 and play against bots.
 
 ### Controls
 
-These are the normal keys. You can change those marked with * in **Settings**, in practice and on the **Esc** screen: click an action, then press a key, a mouse button or turn the wheel. If the key was taken, the two actions swap. Ctrl, Alt, Tab and the F keys cannot be used, because the browser needs them.
+These are the normal keys. You can change those marked with * in **Settings**, in practice and on the **Esc** screen: click an action, then press a key, a mouse button or turn the wheel. If the key was taken, the two actions swap. Ctrl, Alt and the F keys cannot be used, because the browser needs them.
 
 | Key | Action |
 |---|---|
@@ -116,7 +127,7 @@ These are the normal keys. You can change those marked with * in **Settings**, i
 | G * | Drop your gun |
 | X * | Drop the bomb for a team-mate |
 | M * | Large map, and small again |
-| Tab | Hold for the results: kills, deaths and assists of everybody |
+| Tab * | Hold for the results: kills, deaths and assists of everybody |
 | A and D, or left and right arrow | While you watch: the player before, the next player |
 | Esc | Free the mouse, open the settings and change your place |
 | F3 | Ping, frame rate, network details and bullet cone |
@@ -131,7 +142,8 @@ These are the normal keys. You can change those marked with * in **Settings**, i
 - One team attacks. It wins a round by planting the bomb in zone **A, B or C** and letting it go off after 40 seconds.
 - **The bomb lies on the floor in front of the attackers.** Whoever walks over it carries it, and the team is told who that is. They can drop it for a team-mate.
 - The other team defends. It wins by stopping that until the time is up (75 to 100 seconds), or by defusing the bomb.
-- A team also wins when nobody of the other one is left. A bomb that ticks must still be defused.
+- A team also wins when nobody of the other one is left. **A planted bomb keeps the round going:** when all attackers are down, the defenders still have to defuse it before it goes off.
+- From the moment the bomb is planted, the clock at the top shows how long it still ticks.
 - Planting takes 3.2 seconds, defusing 7. Letting go starts it again.
 - **Where the teams start changes** from round to round. On Harbour and Old Town the attackers start in one of the zones. It is closed for that round. Only the attackers see that; the defenders have to find out.
 
@@ -203,18 +215,20 @@ Damage is multiplied by 4 for the head, 1.25 for the stomach and 0.75 for the le
 
 ### On the screen
 
-- **Top right:** the small map with you, your team, the zones, and enemies that somebody in your team sees. Below it are the name of the place and your ping, then every kill for 5 seconds. Crosses mark who has fallen: team-mates in their colour, enemies in red. Signs show what you hear and what flies:
+- **Top right:** the small map with you, your team, the zones, and enemies that somebody in your team sees. Below it are the name of the place and your ping, then every kill for 5 seconds: whoever killed stands at the left, whoever helped with at least 40 damage right after them with a +, then the weapon and who was killed. On a phone these lines are beside the map. Crosses mark who has fallen: team-mates in their colour, enemies in red. Signs show what you hear and what flies:
 
   | Sign | Meaning |
   |---|---|
   | Two feet | Steps of an enemy, close enough to be heard |
   | A gun | An enemy has fired there |
   | A round grenade or a tube | A grenade or a flashbang on its way: white from your team, red from the enemy, as soon as somebody could see or hear it |
+  | A bomb in a red circle | The bomb. Until it is planted only the attackers see it. Once it is planted it blinks for everybody |
   | A star, orange or white | A grenade or a flashbang has gone off there |
 - **Top middle:** the score, the time, and who is still alive.
 - **Bottom left:** your money, health and armour.
 - **Bottom right:** your weapons with their keys. The one in your hand glows. Your ammunition is below.
-- **The results** (hold Tab, before the start or during the round) show everybody's kills, deaths and assists. The gun and the money of a player are shown only to their own team.
+- **The results** (hold Tab or the key you chose, before the start or during the round) show everybody's kills, deaths and assists. The gun and the money of a player are shown only to their own team.
+- **ACE** in the colour of the team, with a shout, for one second on every screen: one player has taken down the whole other team in this round. Not in 1v1, where every kill would be one.
 - Team-mates have their name above them, also behind walls.
 
 ### Tips
@@ -414,7 +428,9 @@ Run these in Git Bash, from the project folder. `<work>` is the full path of an 
 | Knife and red dot sight | `blender -b --factory-startup -P tools/bake/build_gear.py -- <work>`, then `node tools/optimise-assets.mjs model <work>/gear.glb gear` |
 | Sniper and machine gun | `blender -b --factory-startup -P tools/bake/build_arms.py -- <work>`, then `node tools/optimise-assets.mjs model <work>/arms.glb arms` |
 | Soldier and arms | `blender -b --factory-startup -P tools/bake/build_soldier.py -- <copy of assets-src/opponent> <work>/soldier.glb`, then `node tools/optimise-assets.mjs model <work>/soldier.glb soldier` |
+| Hair | `blender -b --factory-startup -P tools/bake/build_hair.py -- <copy of assets-src/opponent> <work>/hair.glb`, then `node tools/optimise-assets.mjs model <work>/hair.glb hair` |
 | Sounds | `blender -b --factory-startup -P tools/audio/pack.py -- .` |
+| Only the ACE shout | `python tools/audio/voice.py .` (needs numpy and soundfile) |
 | Download the free originals again | `node tools/assets/download.mjs` (not the two guns, which need a Sketchfab account) |
 
 `assets-src/audio/guns.7z` is stored with Git LFS, because GitHub refuses files over 100 MiB. If it is only about 130 bytes, run `git lfs pull`.

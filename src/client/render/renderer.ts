@@ -10,6 +10,7 @@ import { BombModel } from './bomb.ts';
 import { Effects, flashTexture } from './effects.ts';
 import { FloorGuns } from './items.ts';
 import { FlyingNades } from './nade.ts';
+import { measure } from './tailor.ts';
 import { breathe, patchShaders, shareProbes, sunOf } from './lighting.ts';
 import { OpponentModel } from './opponent.ts';
 import { createPost } from './post.ts';
@@ -128,7 +129,9 @@ export class Renderer {
   /** Soldiers, guns and hands, which every map uses. */
   private async prepare(assets: Assets): Promise<void> {
     const { soldier } = assets;
-    this.viewmodel.setModels(soldier, assets);
+    measure(soldier.scene);
+    this.wardrobe.setHair(assets.hair);
+    this.viewmodel.setModels(soldier, assets, this.wardrobe);
     this.floor.setModels(assets);
     await breathe();
     const still = clone(soldier.scene);
@@ -139,8 +142,8 @@ export class Renderer {
       this.bodies.push(body);
       return body;
     };
-    // One of each team, so that every material is ready before somebody is seen.
-    for (const team of [0, 1] as const) this.another().dress(team, DEFAULT_LOOK);
+    // One of each team, so that every material is ready before somebody is seen. One of them has hair.
+    for (const team of [0, 1] as const) this.another().dress(team, { ...DEFAULT_LOOK, hair: 1 + team });
     await breathe();
     this.setQuality(this.quality);
   }
@@ -193,7 +196,7 @@ export class Renderer {
     const { key } = this.world;
     // Darkness instead of on and off: switching a shadow off would recompile every material.
     this.gl.shadowMap.autoUpdate = q.shadowMap > 0;
-    key.shadow.intensity = q.shadowMap > 0 ? this.world.shade : 0;
+    this.shadows(true);
     if (q.shadowMap > 0 && key.shadow.mapSize.x !== q.shadowMap) {
       key.shadow.mapSize.set(q.shadowMap, q.shadowMap);
       key.shadow.map?.dispose();
@@ -203,6 +206,11 @@ export class Renderer {
     this.post = null;
     this.fit();
     this.post = createPost(this.gl, { world: this.world.scene, camera: this.camera, gun: this.viewmodel.scene, gunCamera: this.viewmodel.camera }, quality, this.phone);
+  }
+
+  /** Close to a face the shadow of an arm is too coarse. */
+  shadows(on: boolean): void {
+    this.world.key.shadow.intensity = on && QUALITY[this.quality].shadowMap > 0 ? this.world.shade : 0;
   }
 
   draw(): void {

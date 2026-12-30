@@ -1,11 +1,11 @@
-# Handover, 30 December 2026
+# Handover, 31 December 2026
 
 What is still open. The results of the last update are at the end of section 7 in `PLAN.md`.
 
 ## Where things stand
 
-- **The live site** https://duel-fps.duel-fps.workers.dev: commit `584aba6`, with grenades, a flashbang, sprint, signs on the small map and stronger helmets. Network protocol version 10. Online since 31 December, 01:10. Checked: the files on the site are the new ones. Nobody has looked at the frame rate there.
-- **Branch `feat/cheaper-sniper`:** the sniper for 2,500 $ and the machine gun for 3,000 $. It waits for the user to approve the pull request, and then it has to be put online.
+- **The live site** https://duel-fps.duel-fps.workers.dev: commit `8a78d54`, with the cheaper sniper and machine gun (pull request 5). Network protocol version 10.
+- **Branch `feat/characters-and-bots`:** bots only where the host wants them, each with its own level; hair, face and colours on the character page; the key for the table of players; a countdown, a blinking bomb on the small map, helpers in the kill messages, and ACE. Protocol version 11. It waits for the user to approve the pull request, and then it has to be put online.
 
 ## What is left to do
 
@@ -16,11 +16,12 @@ What is still open. The results of the last update are at the end of section 7 i
 
 ## Questions for the user
 
-1. **Female soldier.** "Female" still shows the male soldier, and says so. The model `Military_Female_02` from https://github.com/microsoft/Microsoft-Rocketbox (MIT licence, about 133 MB) has to be downloaded into `assets-src/opponent-female/`. Ask before the download.
+1. **Female soldier.** "Female" still shows the male soldier, and says so. The model `Military_Female_02` from https://github.com/microsoft/Microsoft-Rocketbox (MIT licence, about 133 MB) has to be downloaded into `assets-src/opponent-female/`. Asked on 31 December, no answer yet. Then: a variant of `tools/bake/build_soldier.py` with the prefix `sf004`, materials called `woman-…`, `tools/bake/build_hair.py` once more with both files in one folder (it makes styles for her head as well), a second body in `src/client/render/renderer.ts`, and the text in `BODY_TEXT` away. The research is in `reports/Female soldier and character options.md`.
 2. **Cloudflare plan.** With ten people in a match the free plan may last only minutes to about two hours a day (risk R1 in `PLAN.md`). The paid plan costs at least 5 US dollars a month. Ask before anything that costs money.
 3. **Spectators** see live through any player's eyes, so they could help a friend. A delay would prevent that.
 4. **Starting places.** On Harbour and Old Town the defenders can work out from their own start where the attackers are. More starts would prevent that.
-5. **Sounds of the two new guns** are the rifle's, played slower, and those of the grenades are the bomb's and the rifle's, played faster. For their own, `tools/audio/pack.py` has to run where `assets-src/audio/guns.7z` is complete (Git LFS).
+5. **The ACE shout** is made by the computer (`tools/audio/voice.py`). A real recording of two seconds would sound better. The user has a file to listen to.
+6. **Sounds of the two new guns** are the rifle's, played slower, and those of the grenades are the bomb's and the rifle's, played faster. For their own, `tools/audio/pack.py` has to run where `assets-src/audio/guns.7z` is complete (Git LFS).
 
 ## Known traps
 

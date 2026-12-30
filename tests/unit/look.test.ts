@@ -3,7 +3,12 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { Limb } from '../../src/client/render/ik.ts';
 import { FILES, MAP_FILES } from '../../src/client/render/assets.ts';
+import { faceOf } from '../../src/client/render/tailor.ts';
+import { TEAM_COLOURS } from '../../src/client/render/wardrobe.ts';
 import { LAMPS, lampLight, lightFrom, newKeyLight, sunOf } from '../../src/client/render/lighting.ts';
+import {
+  BANDS, botLook, DEFAULT_LOOK, EYE_COLOURS, EYES, GUN_COLOURS, HAIR_COLOURS, HAIRS, lookFrom, MOUTHS, NOSES, SHIRTS, SHOES, SKINS,
+} from '../../src/shared/look.ts';
 import { MAP_IDS, MAPS } from '../../src/shared/map.ts';
 // @ts-expect-error A plain script.
 import { licences } from '../../tools/licences.mjs';
@@ -46,6 +51,85 @@ describe('arms and legs', () => {
   });
 });
 
+describe('the look of a player', () => {
+  const all = { skin: SKINS, hair: HAIRS, hairColour: HAIR_COLOURS, eyes: EYES, eyeColour: EYE_COLOURS, nose: NOSES, mouth: MOUTHS, shirt: SHIRTS, shoes: SHOES, gun: GUN_COLOURS, bands: BANDS } as const;
+
+  it('is always one that exists, whatever a browser sends', () => {
+    expect(lookFrom(null)).toEqual(DEFAULT_LOOK);
+    // Somebody who chose before there was more than gender and skin.
+    expect(lookFrom({ body: 'female', skin: 7 })).toEqual({ ...DEFAULT_LOOK, body: 'female', skin: 7 });
+    const last = Object.fromEntries(Object.entries(all).map(([k, list]) => [k, list.length - 1]));
+    expect(lookFrom({ body: 'male', ...last })).toEqual({ body: 'male', ...last });
+    for (const bad of [-1, 0.5, 99, NaN, '1', null, [], {}]) {
+      expect(lookFrom({ body: bad, ...Object.fromEntries(Object.keys(all).map((k) => [k, bad])), extra: 'x'.repeat(1e4) }), String(bad)).toEqual(DEFAULT_LOOK);
+    }
+  });
+
+  it('exists for every bot, and bots differ', () => {
+    const looks = Array.from({ length: 10 }, (_, seat) => [1, 2, 3].map((match) => botLook(seat, match))).flat();
+    for (const look of looks) expect(lookFrom(look)).toEqual(look);
+    expect(new Set(looks.slice(0, 30).map((l) => JSON.stringify(l))).size).toBe(30);
+  });
+
+  it('has a hair style in the file for every choice, and what is left of long hair under a helmet', () => {
+    const file = readFileSync('public/assets/hair.glb');
+    const { nodes } = JSON.parse(file.toString('utf8', 20, 20 + file.readUInt32LE(12))) as { nodes: { name: string }[] };
+    const names = nodes.map((n) => n.name);
+    for (const style of HAIRS.filter((s) => s !== 'shaved' && s !== 'buzz')) expect(names).toContain(`hair-male-${style}`);
+    for (const style of ['bun', 'ponytail', 'bob', 'long']) expect(names).toContain(`hair-male-${style}-low`);
+  });
+
+  it('never makes somebody hard to see or look like the other team', () => {
+    for (const [name, hex] of SHIRTS) {
+      if (!hex) continue;
+      const c = new THREE.Color(hex);
+      const light = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+      expect(light, `${name} is not too dark`).toBeGreaterThan(0.05);
+      expect(light, `${name} is not too bright`).toBeLessThan(0.4);
+      const [a, b] = [c.getHSL({ h: 0, s: 0, l: 0 }), { h: 0, s: 0, l: 0 }];
+      for (const team of TEAM_COLOURS) {
+        new THREE.Color(team).getHSL(b);
+        const apart = Math.abs(((a.h - b.h + 1.5) % 1) - 0.5) * 360;
+        // Either another colour, or far less of it.
+        expect(apart > 15 || a.s < b.s * 0.5, `${name} is not ${team}`).toBe(true);
+      }
+    }
+  });
+
+  it('changes the face only around eyes, nose and mouth', () => {
+    // A flat face of 41 x 41 corners, 20 cm wide, with everything where it belongs.
+    const flat = new THREE.PlaneGeometry(0.2, 0.2, 40, 40);
+    flat.getAttribute('uv').needsUpdate = true;
+    const uv = flat.getAttribute('uv') as THREE.BufferAttribute;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.5, 0.3);
+    flat.userData.face = {
+      metres: new THREE.Matrix4(), eyes: [new THREE.Vector3(0.032, 0.03, -0.01), new THREE.Vector3(-0.032, 0.03, -0.01)], nose: new THREE.Vector3(0, 0, 0.02), mouth: new THREE.Vector3(0, -0.04, 0.01),
+    };
+    expect(faceOf(flat, DEFAULT_LOOK)).toBe(flat);
+    const at = flat.getAttribute('position');
+    for (const [part, count] of [['eyes', EYES.length], ['nose', NOSES.length], ['mouth', MOUTHS.length]] as const) {
+      for (let n = 1; n < count; n++) {
+        const made = faceOf(flat, { ...DEFAULT_LOOK, [part]: n });
+        expect(faceOf(flat, { ...DEFAULT_LOOK, [part]: n })).toBe(made);
+        const now = made.getAttribute('position');
+        let most = 0;
+        for (let i = 0; i < at.count; i++) {
+          const moved = Math.hypot(now.getX(i) - at.getX(i), now.getY(i) - at.getY(i), now.getZ(i) - at.getZ(i));
+          most = Math.max(most, moved);
+          // Ears, chin and forehead stay, so hair and helmet always fit.
+          if (Math.abs(at.getX(i)) > 0.075 || Math.abs(at.getY(i)) > 0.075) expect(moved).toBeLessThan(1e-6);
+          // The left half moves like the right half.
+          const other = i - (i % 41) + (40 - (i % 41));
+          expect(now.getX(i)).toBeCloseTo(-now.getX(other), 6);
+          expect(now.getY(i)).toBeCloseTo(now.getY(other), 6);
+        }
+        expect(most, `${part} ${n}`).toBeGreaterThan(0.001);
+        expect(most, `${part} ${n}`).toBeLessThan(0.012);
+      }
+    }
+  });
+});
+
 describe('art files', () => {
   it.each(MAP_IDS)('%s has lamps that hang free, or a sun above the horizon', (id) => {
     const { solids } = MAPS[id];
@@ -79,9 +163,9 @@ describe('art files', () => {
     const common = [...Object.values(FILES).map(([f]) => f), 'sounds.flac'].map(size);
     for (const id of MAP_IDS) {
       const all = [...common, ...Object.values(MAP_FILES[id]).map(([f]) => size(f))];
-      // Cloudflare refuses files above 25 MiB. docs/03 aims at 25 MB for one map with everything. Depot needs 2 MB more since it is twice as large. The program itself adds about 0.6 MB.
+      // Cloudflare refuses files above 25 MiB. docs/03 aims at 25 MB for one map with everything. Depot needs 2 MB more since it is twice as large, and hair and voice 1 MB. The program itself adds about 0.6 MB.
       expect(Math.max(...all)).toBeLessThan(25 * 1024 * 1024);
-      expect(all.reduce((a, b) => a + b), id).toBeLessThan(27.5e6);
+      expect(all.reduce((a, b) => a + b), id).toBeLessThan(28.3e6);
     }
     // The demo video comes on top, but only for those who open the guide.
     expect(size('demo.mp4')).toBeLessThan(4e6);

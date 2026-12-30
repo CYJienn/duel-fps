@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { beepGap, onFloor, taskTicks } from '../shared/bomb.ts';
 import { FLASHBANG, FX, HEAVY, isThrown, KNIFE, RIFLE, SNIPER, TEAM, teamOf, TICK_RATE, VIEW, WEAPONS, type Slot } from '../shared/config.ts';
 import { middleOf } from '../shared/hitboxes.ts';
-import { DEFAULT_LOOK } from '../shared/look.ts';
+import { DEFAULT_LOOK, type Look } from '../shared/look.ts';
 import { HOME, placeAt, type GameMap, type Vec3 } from '../shared/map.ts';
 import { lerp, unpackYaw } from '../shared/math.ts';
 import type { PlayerState } from '../shared/player.ts';
@@ -31,6 +31,8 @@ export class Combat implements PracticeFeedback {
   /** Less shake, flash and weapon movement, for players who need it. */
   calm = false;
   game: Game | null = null;
+  /** Our own look, for the hands in practice. In a battle the room knows it. */
+  look: Look = DEFAULT_LOOK;
   /** Set instead of game while practising. */
   practice: Practice | null = null;
   /** Counted for the automated tests. */
@@ -224,12 +226,16 @@ export class Combat implements PracticeFeedback {
         this.audio.stopHandling(e.victim === camera ? null : e.victim);
         const name = (seat: number | null): string => (seat === null ? '' : !game ? (seat === 0 ? 'You' : 'Bot') : seat === game.seat ? 'You' : game.nameOf(seat));
         this.hud.killed({
-          killer: e.seat === e.victim ? '' : name(e.seat), victim: name(e.victim), weapon: e.weapon, headshot: e.headshot, ours: e.seat === camera || e.victim === camera,
+          killer: e.seat === e.victim ? '' : name(e.seat), helpers: e.helpers.map(name), victim: name(e.victim), weapon: e.weapon, headshot: e.headshot, ours: e.seat === camera || e.victim === camera,
           teams: [e.seat === null ? null : teamOf(e.seat), game ? teamOf(e.victim) : 1],
         });
         if (e.seat === camera && e.victim !== camera) this.hud.message(e.headshot ? 'Headshot kill' : 'Kill', 1500);
         else if (e.victim === game?.seat && e.seat !== null) this.hud.message(`${name(e.seat)} killed you`, 2500);
+        break;
       }
+      case 'ace':
+        this.audio.ace();
+        if (game) this.hud.ace(game.nameOf(e.seat), teamOf(e.seat)!, e.seat === game.seat, this.calm);
     }
   }
 
@@ -425,6 +431,7 @@ export class Combat implements PracticeFeedback {
     else renderer.bomb.update(null, null, seconds);
     // Behind a scope there is only the picture in it.
     const scoped = p !== null && alive && WEAPONS[p.slot].scope && this.aimed > 0.7;
+    viewmodel.dress(game ? game.room?.seats[seat]?.look ?? DEFAULT_LOOK : this.look);
     if (p && !scoped) viewmodel.update(p, yaw, pitch, camera, frameMs, this.calm, this.aimed);
     else viewmodel.hide();
     renderer.floor.show(game?.floor.items ?? []);
@@ -453,8 +460,13 @@ export class Combat implements PracticeFeedback {
 }
 
 /** What our team needs to know about a bomb that nobody carries. */
-function onBomb({ bomb, team, attackers, phase }: Game): string {
+function onBomb(game: Game): string {
+  const { bomb, team, attackers, phase, room } = game;
   if (!bomb || !onFloor(bomb) || phase === 'freeze') return '';
-  if (bomb.state === 'planted') return `Bomb planted at ${bomb.zone}`;
+  if (bomb.state === 'planted') {
+    // The round goes on without them, until somebody has defused it or it goes off.
+    const down = room!.seats.every((p, s) => !p || teamOf(s) !== attackers || !game.isAlive(s));
+    return down && team !== null && team !== attackers ? `Nobody guards the bomb any more. Defuse it at ${bomb.zone}` : `Bomb planted at ${bomb.zone}`;
+  }
   return team === null || team === attackers ? 'The bomb lies on the ground' : '';
 }

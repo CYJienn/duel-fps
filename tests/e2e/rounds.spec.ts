@@ -128,10 +128,11 @@ test('the bomb: planted and defused, then planted and gone off, then not planted
     await a.screenshot({ path: 'test-results/planting.png' });
     await expect.poll(async () => (await round(a)).bomb, { timeout: 5000 }).toBe('planted');
     await a.keyboard.up('KeyE');
-    // Everybody is told where it is, and nobody how long it takes.
+    // Everybody is told where it is, and how long it still ticks.
     for (const p of [a, b]) {
       await expect(p.locator('#bomb')).toContainText(name);
-      await expect(p.locator('#clock')).toHaveText('Bomb');
+      await expect(p.locator('#clock')).toHaveText(/^0:(40|3\d)$/);
+      await expect(p.locator('#score .fuse')).toBeVisible();
     }
     return at;
   };

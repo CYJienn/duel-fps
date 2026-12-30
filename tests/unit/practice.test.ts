@@ -51,11 +51,18 @@ describe('keys', () => {
     const keys = readKeys(JSON.stringify({ ...old, jump: 'Mouse2', reload: 'Digit3' }));
     expect([keys.jump, keys.reload, keys.walk]).toEqual(['Mouse2', 'Digit3', 'KeyC']);
     expect(new Set(Object.values(keys)).size).toBe(ACTION_LIST.length);
+    // The table of players was always on Tab. Now it can go somewhere else, and comes back.
+    const { table: _table, ...before } = defaultKeys();
+    const now = readKeys(JSON.stringify(before));
+    expect(now.table).toBe('Tab');
+    expect(changeKey(now, 'table', 'KeyQ')).toBe(null);
+    expect(readKeys(JSON.stringify(now)).table).toBe('KeyQ');
+    expect(buttonsByCode(now).has('Tab')).toBe(false);
   });
 
   it('refuse those that belong to the browser', () => {
-    for (const code of ['ControlLeft', 'AltRight', 'MetaLeft', 'F5', 'Tab', 'Escape', '']) expect(refused(code), code).toBeTruthy();
-    for (const code of ['KeyQ', 'Mouse1', 'Mouse4', 'WheelUp', 'CapsLock', 'Numpad0', 'Backspace']) expect(refused(code), code).toBe(null);
+    for (const code of ['ControlLeft', 'AltRight', 'MetaLeft', 'F5', 'Escape', '']) expect(refused(code), code).toBeTruthy();
+    for (const code of ['KeyQ', 'Tab', 'Mouse1', 'Mouse4', 'WheelUp', 'CapsLock', 'Numpad0', 'Backspace']) expect(refused(code), code).toBe(null);
   });
 
   it('have readable names', () => {

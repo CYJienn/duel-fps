@@ -3,16 +3,23 @@ import { clamp } from '../shared/math.ts';
 import type { BodyView } from './net/interpolation.ts';
 import type { Renderer } from './render/renderer.ts';
 import { byId } from './ui/dom.ts';
-import { loadLook } from './ui/settings.ts';
+import { loadLook, lookPart, type Part } from './ui/settings.ts';
 
-/** Metres from the camera to the soldier. */
-const FAR = 3;
+/** Metres from the camera to the soldier and up from the floor, the slope of the look, and how the soldier stands, for every page. */
+const SHOTS: Readonly<Record<Part, readonly [far: number, up: number, down: number, turn: number]>> = {
+  body: [3, 1.12, -0.06, 0.45], hair: [0.95, 1.66, -0.02, 1.05], face: [0.85, 1.63, 0, 0.3], clothes: [2.7, 1.0, -0.04, 0.45], gun: [1.7, 1.42, -0.06, 0.45],
+};
 const FOV = 42;
 
 /** The character page: our own soldier in the real light of the map, turning when it is dragged. */
 export class Fitting {
-  private turn = 0.45;
+  private turn = SHOTS[lookPart()][3];
   private swing = 0;
+  /** Where the camera is now. It glides to the next page. */
+  private readonly shot = [...SHOTS[lookPart()]] as [number, number, number, number];
+  private part = lookPart();
+  /** Seconds left of turning to the side that the new page is about. */
+  private turning = 0;
   private readonly renderer: Renderer;
   private readonly stop = new AbortController();
 
@@ -24,6 +31,7 @@ export class Fitting {
     screen.addEventListener('pointerdown', (e) => {
       if (e.target !== screen) return;
       from = e.clientX;
+      this.turning = 0;
       screen.setPointerCapture(e.pointerId);
     }, { signal });
     screen.addEventListener('pointermove', (e) => {
@@ -48,8 +56,20 @@ export class Fitting {
     // In front of the soldier, looking back. The panel covers the left of a wide screen and the bottom of a narrow one.
     const wide = innerWidth > innerHeight;
     camera.fov = FOV;
-    camera.position.set(at.x - Math.sin(at.yaw) * FAR, at.y + 1.12, at.z - Math.cos(at.yaw) * FAR);
-    camera.rotation.set(-0.06, at.yaw + Math.PI, 0);
+    const part = lookPart();
+    if (part !== this.part) {
+      this.part = part;
+      this.turning = 0.7;
+    }
+    if (this.turning > 0) {
+      this.turning -= seconds;
+      const way = SHOTS[part][3] - this.turn;
+      this.turn += Math.atan2(Math.sin(way), Math.cos(way)) * (1 - Math.exp(-seconds / 0.12));
+    }
+    for (const i of [0, 1, 2] as const) this.shot[i] += (SHOTS[part][i] - this.shot[i]) * (1 - Math.exp(-seconds / 0.12));
+    const [far, up, down] = this.shot;
+    camera.position.set(at.x - Math.sin(at.yaw) * far, at.y + up, at.z - Math.cos(at.yaw) * far);
+    camera.rotation.set(down, at.yaw + Math.PI, 0);
     const [w, h] = [innerWidth, innerHeight];
     camera.setViewOffset(w, h, wide ? -w * clamp(0.5 * (460 / w), 0.1, 0.25) : 0, wide ? 0 : h * 0.2, w, h);
     camera.updateMatrixWorld(true);
@@ -57,6 +77,7 @@ export class Fitting {
     world.light(view, camera.position, seconds);
     bomb.update(null, null, seconds);
     viewmodel.hide();
+    renderer.shadows(part !== 'face' && part !== 'hair');
     renderer.draw();
   }
 
@@ -64,6 +85,7 @@ export class Fitting {
     this.stop.abort();
     const { renderer } = this;
     renderer.camera.clearViewOffset();
+    renderer.shadows(true);
     renderer.people(new Map(), () => ({ team: 0, look: loadLook() }), 0);
   }
 }

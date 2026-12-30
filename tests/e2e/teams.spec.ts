@@ -225,21 +225,97 @@ test('a phone: every button is in reach, two thumbs move, turn and shoot', async
   proxy.close();
 });
 
-test('the character page changes the soldier, and the choice stays', async ({ browser }) => {
-  const proxy = await openProxy(0);
-  const { page, errors } = await newPlayer(browser, proxy);
-  await page.goto(`${originOf(proxy)}/?test`);
-  await page.getByRole('button', { name: 'Your character' }).click();
-  await expect.poll(() => inGame<boolean>(page, 'renderer.map !== null'), { timeout: 40_000 }).toBe(true);
-  await page.locator('label:has(input[name=skin])').nth(7).click();
-  await page.locator('label:has(input[name=body][value=female])').click();
-  await page.waitForTimeout(500);
-  await page.screenshot({ path: 'test-results/character.png' });
-  await page.getByRole('button', { name: 'Done' }).click();
-  await page.reload();
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('duel:look')!))).toEqual({ body: 'female', skin: 7 });
-  await page.getByRole('button', { name: 'Your character' }).click();
-  await expect(page.locator('input[name=skin]').nth(7)).toBeChecked();
-  expect(errors).toEqual([]);
-  proxy.close();
-});
+for (const phone of [false, true]) {
+  test(`the character page${phone ? ' on a phone' : ''}: every part changes the soldier, and the choices stay`, async ({ browser }) => {
+    test.setTimeout(120_000);
+    const proxy = await openProxy(0);
+    const { page, errors } = await newPlayer(browser, proxy, [], { phone });
+    await page.goto(`${originOf(proxy)}/?test`);
+    await page.getByRole('button', { name: 'Your character' }).click();
+    await expect.poll(() => inGame<boolean>(page, 'renderer.map !== null'), { timeout: 60_000 }).toBe(true);
+    /** One page of choices. Whatever does not fit scrolls, and the buttons below stay in reach. */
+    const open = async (part: string): Promise<void> => {
+      await page.locator(`label:has(input[name=part][value=${part}])`).click();
+      await expect(page.getByRole('button', { name: 'Done' })).toBeInViewport({ ratio: 1 });
+      expect(await page.evaluate(() => document.querySelector('.page')!.scrollWidth <= document.querySelector('.page')!.clientWidth)).toBe(true);
+    };
+    const pick = (what: string, value: number | string): Promise<void> => page.locator(`label:has(input[name=${what}][value="${value}"])`).click();
+    const photo = async (part: string): Promise<void> => {
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: `test-results/character-${phone ? 'phone-' : ''}${part}.png` });
+    };
+    const soldier = <T>(what: string): Promise<T> => inGame<T>(page, `renderer.bodyOf(0).${what}`);
+    await page.locator('label:has(input[name=body][value=female])').click();
+    await pick('skin', 7);
+    await photo('body');
+    await open('hair');
+    await pick('hair', 8);
+    await pick('hairColour', 7);
+    await photo('hair');
+    // The ponytail hangs on the head now.
+    await expect.poll(() => soldier('hair.visible')).toBe(true);
+    await open('face');
+    const plain = await soldier<string>('meshes.find((m) => m.geometry.userData.face).geometry.uuid');
+    for (const [what, value] of [['eyes', 1], ['eyeColour', 4], ['nose', 2], ['mouth', 1]] as const) await pick(what, value);
+    await photo('face');
+    await expect.poll(() => soldier('meshes.find((m) => m.geometry.userData.face).geometry.uuid')).not.toBe(plain);
+    await open('clothes');
+    for (const [what, value] of [['shirt', 6], ['shoes', 5], ['bands', 8]] as const) await pick(what, value);
+    await photo('clothes');
+    await open('gun');
+    await pick('gun', 7);
+    await photo('gun');
+    await page.getByRole('button', { name: 'Done' }).click();
+    await page.reload();
+    const chosen = { body: 'female', skin: 7, hair: 8, hairColour: 7, eyes: 1, eyeColour: 4, nose: 2, mouth: 1, shirt: 6, shoes: 5, gun: 7, bands: 8 };
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('duel:look')!))).toEqual(chosen);
+    await page.getByRole('button', { name: 'Your character' }).click();
+    await expect(page.locator('input[name=skin]').nth(7)).toBeChecked();
+    // Everybody in the room gets the same choices from the server.
+    await page.getByRole('button', { name: 'Done' }).click();
+    await page.getByRole('button', { name: 'Battle with friends' }).click();
+    await expect.poll(() => inGame(page, 'game?.room?.seats[0]?.look')).toEqual(chosen);
+    expect(errors).toEqual([]);
+    proxy.close();
+  });
+}
+
+for (const phone of [false, true]) {
+  test(`news about kills and an ACE${phone ? ' on a phone, beside the buttons for the thumbs' : ''}`, async ({ browser }) => {
+    test.setTimeout(120_000);
+    const proxy = await openProxy(0);
+    const { page, errors } = await newPlayer(browser, proxy, [], { phone, setup: { size: 5, mode: 'classic', map: 'depot' } });
+    await page.goto(`${originOf(proxy)}/?test`);
+    await page.getByRole('button', { name: 'Play against bots' }).click();
+    await expect(page.locator('#start')).toBeEnabled({ timeout: 40_000 });
+    await page.locator('#start').click();
+    await page.locator('#play').click();
+    await phase(page, 'live');
+    // The same messages that the server sends. Who has helped comes right after the killer.
+    const event = (e: object): Promise<void> => page.evaluate((e) => (window as any).duel.combat.event(e), e);
+    await event({ t: 'kill', seat: 6, victim: 1, weapon: 3, headshot: true, helpers: [5, 7, 8] });
+    await event({ t: 'kill', seat: 0, victim: 6, weapon: 0, headshot: false, helpers: [2] });
+    const lines = page.locator('.killed');
+    await expect(lines).toHaveCount(2);
+    const name = (seat: number): Promise<string> => inGame<string>(page, `game.nameOf(${seat})`);
+    expect(await lines.nth(1).locator('span').allTextContents()).toEqual(['You', await name(2), await name(6)]);
+    expect(await lines.nth(0).locator('span').allTextContents()).toEqual(await Promise.all([6, 5, 7, 8, 1].map(name)));
+    const { width } = page.viewportSize()!;
+    const boxes = await Promise.all((await lines.all()).map((l) => l.boundingBox()));
+    for (const b of boxes) expect(b!.x >= 0 && b!.x + b!.width <= width).toBe(true);
+    if (phone) for (const button of await page.locator('#touch button:visible').all()) {
+      const t = (await button.boundingBox())!;
+      for (const b of boxes) expect(t.x >= b!.x + b!.width || b!.x >= t.x + t.width || t.y >= b!.y + b!.height || b!.y >= t.y + t.height, `${await button.getAttribute('aria-label')} is free`).toBe(true);
+    }
+    // One second, in the colour of the team, with a shout.
+    await event({ t: 'ace', seat: 6 });
+    await expect(page.locator('#ace')).toHaveClass('team1');
+    await expect(page.locator('#ace')).toContainText(`${await name(6)} took down the whole team`);
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `test-results/ace${phone ? '-phone' : ''}.png` });
+    await expect(page.locator('#ace')).toBeHidden({ timeout: 2000 });
+    expect(await inGame(page, 'combat.audio.counts.ace')).toBeTruthy();
+    expect(errors).toEqual([]);
+    proxy.close();
+  });
+}

@@ -2,7 +2,7 @@ import { MATCH, placeOf, TEAM, teamOf, WEAPONS, type BotLevel, type Team } from 
 import { MAPS } from '../../shared/map.ts';
 import type { PlayerInfo, Setup } from '../../shared/protocol.ts';
 import type { Game, Link } from '../game.ts';
-import type { Keys } from '../input/keys.ts';
+import { keyName, type Keys } from '../input/keys.ts';
 import { accuracy, type Practice } from '../practice/practice.ts';
 import { keysLine } from './keysControl.ts';
 import { byId, h } from './dom.ts';
@@ -95,8 +95,8 @@ export function home(create: Create, ways: Ways): void {
 }
 
 /** The soldier stands beside this page and changes at once. */
-export const character = (change: () => void, back: () => void): void => void show('aside', '',
-  h('h2', {}, 'Your character'), h('p', {}, 'Looks only: everybody is hit in the same places. The colour of the clothes shows the team.'),
+export const character = (change: () => void, back: () => void): void => void show('aside', 'wear',
+  h('h2', {}, 'Your character'), h('p', {}, 'Looks only: everybody is hit in the same places. Helmet and armbands always show the team.'),
   ...lookControls(change), h('p', { cls: 'keys' }, 'Drag the soldier to turn them round.'),
   h('div', { cls: 'row' }, h('button', { cls: 'primary grow', onclick: back }, 'Done')));
 
@@ -374,7 +374,7 @@ export function clickToPlay(game: Game, v: PauseView): void {
     h('div', { cls: 'settings' }, ...v.settings),
     ...v.hints.map((t) => t !== null && h('p', { cls: 'keys bad' }, t)),
     !v.touch && keysLine(v.keys),
-    !v.touch && h('p', { cls: 'keys' }, 'Hold Tab for the table of players · F3 network details and bullet cone · F4 graphics level')));
+    !v.touch && h('p', { cls: 'keys' }, `Hold ${keyName(v.keys.table)} for the table of players · F3 network details and bullet cone · F4 graphics level`)));
   // A click beside the panel, on the game itself, plays as well.
   screen.onclick = (e) => {
     if (e.target === screen) v.play();

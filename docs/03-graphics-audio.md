@@ -42,7 +42,7 @@ If Blender is not available in the session, say so and ask the user. Do not sile
 ### The larger Depot (built 30 December 2026)
 
 - `sh tools/bake/bake.sh depot <work folder> 96`. The walls and floors have a light picture of 2560², trims and props one of 2048², about 22 pixels per metre. With the denoiser 96 samples are enough. On two processor cores without a graphics chip this takes 80 minutes.
-- **Size:** 14.9 MB instead of 14.1 MB, although the floor is twice as large. The light is packed at quality 60 (1% average error on walls), the pictures of floor and concrete have 1536 pixels, those of small props 512. With everything else a first start on Depot downloads 27.3 MB, 2 MB more than the aim above.
+- **Size:** 14.9 MB instead of 14.1 MB, although the floor is twice as large. The light is packed at quality 60 (1% average error on walls), the pictures of floor and concrete have 1536 pixels, those of small props 512. With everything else a first start on Depot downloads 28 MB, 3 MB more than the aim above. Hair is 0.7 MB of it.
 - After the bake one letter on each side was moved 0.8 m by hand, because a shutter hid half of it, and the light behind its old place was painted over. The script has the new place, so the next bake needs no such repair.
 
 ### The two outdoor maps (built 30 December 2026)

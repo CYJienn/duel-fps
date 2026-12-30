@@ -209,7 +209,7 @@ describe('the bomb', () => {
     expect(sim.players[0]!.state.hp).toBe(0);
     // The other one is still at their spawn, behind walls.
     expect(sim.players[5]!.state.hp).toBe(100);
-    expect(sim.players[5]!.events).toContainEqual({ t: 'kill', seat: null, victim: 0, weapon: 'bomb', headshot: false });
+    expect(sim.players[5]!.events).toContainEqual({ t: 'kill', seat: null, victim: 0, weapon: 'bomb', headshot: false, helpers: [] });
   });
 
   it('waits for a player whose connection stands still, and does not start again from the beginning', () => {
@@ -245,6 +245,22 @@ describe('the bomb', () => {
     expect(sim.match.bomb.state).toBe('planted');
     hold(sim, 5, 8);
     expect(sim.match).toMatchObject({ phase: 'roundEnd', result: { winner: 1, reason: 'defused' }, score: [0, 1] });
+  });
+
+  it('keeps the round going when all attackers are down, until it is defused or goes off', () => {
+    for (const defused of [true, false]) {
+      const sim = planting(HOME, 'B');
+      hold(sim, 0, PLANT_TICKS + 4);
+      const { x, z, endTick } = sim.match.bomb;
+      put(sim, 5, [x + 0.6, z]);
+      sim.players[0]!.state.hp = 0;
+      for (let i = 0; i < 5 * TICK_RATE; i++) sim.step();
+      expect(sim.match).toMatchObject({ phase: 'live', result: null, phaseEndTick: endTick });
+      if (defused) hold(sim, 5, DEFUSE_TICKS + 2);
+      else run(sim, 'roundEnd');
+      expect(sim.match).toMatchObject({ phase: 'roundEnd', result: defused ? { winner: 1, reason: 'defused' } : { winner: 0, reason: 'exploded' } });
+      expect(sim.tick <= endTick).toBe(true);
+    }
   });
 
   it('cannot be planted outside the zones, nor in the zone where the attackers started', () => {
@@ -376,11 +392,52 @@ describe('rounds in the simulation', () => {
     Object.assign(sim.players[5]!.state, { armour: 100, helmet: true });
     slice(1.3);
     expect(sim.players[5]!.state).toMatchObject({ hp: 0 });
-    const kill = { t: 'kill', seat: 0, victim: 5, weapon: KNIFE, headshot: false };
+    const kill = { t: 'kill', seat: 0, victim: 5, weapon: KNIFE, headshot: false, helpers: [] };
     expect(sim.players[0]!.events).toContainEqual(kill);
     expect(sim.players[5]!.events).toContainEqual(kill);
     expect(sim.match.phase).toBe('roundEnd');
     expect(WEAPONS[KNIFE].magazine).toBe(0);
+  });
+
+  it('tells everybody who has helped with a kill, and when one player takes down the whole other team', () => {
+    const fight = (size: TeamSize, mode: 'classic' | 'deathmatch' = 'classic') => {
+      const sim = new Simulation({ seed: 1, map: HOME, size, mode });
+      run(sim, 'live');
+      for (const s of sim.seats) sim.players[s]!.events = [];
+      // Straight to the damage: who, whom, how much.
+      const hit = (by: number, victim: number, hp: number): void =>
+        (sim as unknown as { hurt(victim: number, by: number, slot: number, part: string, d: object, from: number[], blast: boolean): void }).hurt(victim, by, 0, 'chest', { hp, armour: 0, armoured: false }, [0, 0, 0], false);
+      const heard = (seat: number, t: string) => sim.players[seat]!.events.filter((e) => e.t === t);
+      return { sim, hit, heard };
+    };
+    const { sim, hit, heard } = fight(3);
+    // 1 and 2 help with the first one, but 2 only scratches them. A team-mate is never an enemy's helper.
+    hit(1, 5, 45);
+    hit(2, 5, 39);
+    hit(0, 5, 100);
+    for (const s of sim.seats) expect(heard(s, 'kill')).toEqual([{ t: 'kill', seat: 0, victim: 5, weapon: 0, headshot: false, helpers: [1] }]);
+    expect([0, 1, 2].map((s) => sim.players[s]!.tally)).toEqual([{ kills: 1, deaths: 0, assists: 0 }, { kills: 0, deaths: 0, assists: 1 }, { kills: 0, deaths: 0, assists: 0 }]);
+    hit(0, 6, 100);
+    expect(heard(6, 'ace')).toEqual([]);
+    hit(0, 7, 100);
+    for (const s of sim.seats) expect(heard(s, 'ace')).toEqual([{ t: 'ace', seat: 0 }]);
+    // In the next round it starts from nothing.
+    run(sim, 'freeze');
+    run(sim, 'live');
+    for (const s of sim.seats) sim.players[s]!.events = [];
+    hit(6, 0, 100);
+    hit(6, 1, 100);
+    hit(5, 2, 100);
+    expect(heard(0, 'ace')).toEqual([]);
+
+    // Also without a bomb. In a duel every kill would be one, so there nobody shouts.
+    const team = fight(2, 'deathmatch');
+    team.hit(5, 0, 100);
+    team.hit(5, 1, 100);
+    expect(team.heard(0, 'ace')).toEqual([{ t: 'ace', seat: 5 }]);
+    const duel = fight(1);
+    duel.hit(0, 5, 100);
+    expect(duel.heard(5, 'ace')).toEqual([]);
   });
 
   it('somebody killed in the air falls to the floor and stays down there', () => {
@@ -487,7 +544,10 @@ describe('what the screen says', () => {
     expect(clockText(view({ ticksLeft: 541 }), 0)).toBe('0:10');
     expect(clockText(view({ phase: 'roundEnd', ticksLeft: 100 }), 1500)).toBe('0:25');
     expect(clockText(view({ ticksLeft: 0 }), 0)).toBe('0:00');
-    expect(clockText(view({ bomb: { ...newBomb(0), state: 'planted' } }), 0)).toBe('Bomb');
+    // A planted bomb: the clock counts down until it goes off, and stops when it is defused.
+    expect(clockText(view({ ticksLeft: 1900, bomb: { ...newBomb(0), state: 'planted' } }), 0)).toBe('0:32');
+    expect(clockText(view({ phase: 'roundEnd', ticksLeft: 100, bomb: { ...newBomb(0), state: 'defused' } }), 700)).toBe('0:12');
+    expect(clockText(view({ phase: 'roundEnd', ticksLeft: 100, bomb: { ...newBomb(0), state: 'exploded' } }), 1)).toBe('0:00');
     // The last tick of play was still on screen when the time ran out.
     expect(clockText(view({ phase: 'roundEnd' }, { winner: 1, reason: 'time' }), 2)).toBe('0:00');
   });

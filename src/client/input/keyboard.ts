@@ -21,6 +21,7 @@ export class Keyboard {
   /** The forward key was pressed twice and has stayed down since. */
   sprinting = false;
   private forwardAt = -1e9;
+  private tabled = false;
   /** Buttons that are held on a touch screen. */
   extra = 0;
   /** Set by the game: keys count only while the mouse is captured. */
@@ -36,11 +37,8 @@ export class Keyboard {
 
   constructor() {
     addEventListener('keydown', (e) => {
-      if (e.code === 'Tab' && this.active) {
-        e.preventDefault();
-        if (!e.repeat) this.onTable(true);
-      } else if (e.code === this.keys.map && this.active && !e.repeat) this.onMap();
-      else if (e.code === this.keys.shop && this.active && !e.repeat) this.onShop();
+      // Also when it does nothing: the browser would jump to its next button and free the mouse.
+      if (e.code === 'Tab' && this.active) e.preventDefault();
       const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
       if (this.shopping && digit) {
         if (!e.repeat) this.onPick(Number(digit[1]));
@@ -49,18 +47,18 @@ export class Keyboard {
       this.down(e, e.code, e.repeat);
     });
     addEventListener('keyup', (e) => {
-      if (e.code === 'Tab') this.onTable(false);
-      this.held.delete(e.code);
+      this.up(e.code);
     });
     addEventListener('mousedown', (e) => this.down(e, `Mouse${e.button}`));
     addEventListener('mouseup', (e) => {
       // The side buttons would leave the page.
       if (this.active && e.button > 2) e.preventDefault();
-      this.held.delete(`Mouse${e.button}`);
+      this.up(`Mouse${e.button}`);
     });
     addEventListener('wheel', (e) => {
       // A turn of the wheel is a tap. It cannot be held.
       if (e.deltaY !== 0 && this.down(e, wheelCode(e))) this.held.delete(wheelCode(e));
+      // So the table comes with one turn and goes with the next.
     }, { passive: false });
     addEventListener('blur', () => this.clear());
     document.addEventListener('visibilitychange', () => this.clear());
@@ -73,12 +71,25 @@ export class Keyboard {
     this.held.add(code);
     if (!repeat) {
       this.tapped |= button;
+      if (code === this.keys.map) this.onMap();
+      else if (code === this.keys.shop) this.onShop();
+      else if (code === this.keys.table) this.table(!(this.tabled && /^Wheel/.test(code)));
       if (button === BTN.forward) {
         if (e.timeStamp - this.forwardAt < DOUBLE_TAP_MS) this.sprinting = true;
         this.forwardAt = e.timeStamp;
       }
     }
     return true;
+  }
+
+  private up(code: string): void {
+    this.held.delete(code);
+    if (code === this.keys.table) this.table(false);
+  }
+
+  private table(show: boolean): void {
+    this.tabled = show;
+    this.onTable(show);
   }
 
   /** Used from now on, and kept for the next visit. */
@@ -93,7 +104,7 @@ export class Keyboard {
     this.held.clear();
     this.tapped = 0;
     this.sprinting = false;
-    this.onTable(false);
+    this.table(false);
   }
 
   /** From a touch screen: held until extra loses these buttons again, or pressed once. */

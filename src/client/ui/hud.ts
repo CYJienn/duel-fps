@@ -31,6 +31,8 @@ export interface Tag {
 export interface KillLine {
   /** Empty when nobody did it. */
   killer: string;
+  /** Who hurt the victim before that. They get an assist. */
+  helpers: readonly string[];
   victim: string;
   weapon: Weapon;
   headshot: boolean;
@@ -83,6 +85,8 @@ export class Hud {
   private readonly marker = byId<HTMLElement>('hitmarker');
   private readonly arrow = byId<HTMLElement>('hurt');
   private readonly red = byId<HTMLElement>('red');
+  private readonly star = byId<HTMLElement>('ace');
+  private starLeft = 0;
   private readonly note = byId<HTMLElement>('note');
   private readonly crosshair = byId<HTMLElement>('crosshair');
   private readonly aim = byId<HTMLElement>('aim');
@@ -113,6 +117,7 @@ export class Hud {
         this.onWatch(step);
       };
     }
+    this.clock.before(icon('fuse'));
     byId<HTMLElement>('arms').replaceChildren(...this.arms.map((a) => a.row));
     this.weaponKeys(defaultKeys());
   }
@@ -125,15 +130,26 @@ export class Hud {
     this.arms.forEach(({ key }, i) => set(key, keyName(keys[(['slot1', 'slot2', 'slot3', 'slot4', 'slot5'] as const)[i]!])));
   }
 
-  killed({ killer, victim, weapon, headshot, ours, teams }: KillLine): void {
+  killed({ killer, helpers, victim, weapon, headshot, ours, teams }: KillLine): void {
     const what = weapon === 'bomb' ? 'bomb' : WEAPONS[weapon].name.toLowerCase();
     const who = (name: string, team: Team | null, cls: string): HTMLElement => h('span', { cls: `${cls} team${team ?? ''}` }, name);
-    const line = h('div', { cls: `killed${ours ? ' ours' : ''}`, ariaLabel: `${killer || 'Nobody'} killed ${victim}: ${what}${headshot ? ', headshot' : ''}` },
-      killer !== '' && who(killer, teams[0], 'killer'), icon(weapon === 'bomb' ? 'bomb' : WEAPON_ICONS[weapon]), headshot && icon('bullseye'), who(victim, teams[1], 'victim'));
+    const help = helpers.length > 0 ? ` with the help of ${helpers.join(' and ')}` : '';
+    const line = h('div', { cls: `killed${ours ? ' ours' : ''}`, ariaLabel: `${killer || 'Nobody'} killed ${victim}${help}: ${what}${headshot ? ', headshot' : ''}` },
+      killer !== '' && who(killer, teams[0], 'killer'),
+      ...helpers.map((name) => who(name, teams[1] === null ? null : ((1 - teams[1]) as Team), 'helper')),
+      icon(weapon === 'bomb' ? 'bomb' : WEAPON_ICONS[weapon]), headshot && icon('bullseye'), who(victim, teams[1], 'victim'));
     line.role = 'status';
     this.kills.append(line);
     this.killLines.push({ line, left: FX.killLineMs });
     if (this.killLines.length > FX.killLines) this.killLines.shift()!.line.remove();
+  }
+
+  /** One player has taken down the whole other team. One second, in the colour of their team. */
+  ace(name: string, team: Team, ours: boolean, calm: boolean): void {
+    this.star.className = `team${team}${calm ? ' calm' : ''}`;
+    this.star.replaceChildren(h('i', {}), h('b', {}, 'ACE'), h('span', {}, ours ? 'You took down the whole team' : `${name} took down the whole team`));
+    this.star.hidden = false;
+    this.starLeft = FX.aceMs;
   }
 
   clearKills(): void {
@@ -165,13 +181,15 @@ export class Hud {
   }
 
   round(v: RoundView, clock: string): void {
+    const ticking = v.bomb?.state === 'planted' && v.phase === 'live';
     const { title, detail, winner } = roundText(v);
     set(this.title, title);
     this.title.className = winner === undefined ? '' : `team${winner}`;
     set(this.detail, detail);
     set(this.clock, clock);
     this.board.classList.remove('wide');
-    this.clock.classList.toggle('low', clock === 'Bomb' || (v.phase === 'live' && v.ticksLeft <= 10 * TICK_RATE));
+    this.clock.classList.toggle('low', ticking || (v.phase === 'live' && v.ticksLeft <= 10 * TICK_RATE));
+    this.board.classList.toggle('fuse', ticking);
     set(this.us, v.names[0]);
     set(this.them, v.names[1]);
     set(this.ourScore, String(v.score[0]));
@@ -300,6 +318,8 @@ export class Hud {
     this.glare.hidden = white <= 0;
     if (white > 0) this.glare.style.opacity = white.toFixed(3);
 
+    this.starLeft -= frameMs;
+    if (this.starLeft <= 0) this.star.hidden = true;
     this.noteLeft -= frameMs;
     this.note.hidden = this.noteLeft <= 0;
 
