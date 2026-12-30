@@ -150,6 +150,8 @@ export class Hud {
     this.star.replaceChildren(h('i', {}), h('b', {}, 'ACE'), h('span', {}, ours ? 'You took down the whole team' : `${name} took down the whole team`));
     this.star.hidden = false;
     this.starLeft = FX.aceMs;
+    // "Kill" would stand behind it.
+    this.noteLeft = 0;
   }
 
   clearKills(): void {

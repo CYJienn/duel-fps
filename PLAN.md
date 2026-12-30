@@ -902,6 +902,10 @@ The test with friends and bots failed once meanwhile. It counted every body on t
 
 **Decided for you:** when somebody leaves in the middle of a match, a bot still finishes it for them, and then the place is empty. Somebody who comes late gets an empty place at the start of the next round, with the average money of the team. There is no ACE in 1v1, because every round would have one.
 
+**Tests in the cloud:** 269 unit tests and 49 server tests pass. **All 38 browser tests passed in one run of 26.5 minutes.** After small changes to ACE and the kill lines on phones, the 13 tests for lobby, phone, character page, rounds, bomb, practice and the new messages (2 of them new) passed again. They ran with `DUEL_NO_PICTURE=1`: the 3D scene is prepared but not drawn. Real pictures of every hair style, every face shape, every colour, the character page and the messages, on laptop and phone, were looked at one by one.
+
+**Not tested:** the frame rate on a real graphics chip with ten different people, a real phone, several real people in one match.
+
 **Found while testing:** with the table on another key, Tab made the browser jump to its next button and freed the mouse in the middle of a fight. Tab now stays in the game also when it does nothing.
 
 ---

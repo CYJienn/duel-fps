@@ -311,6 +311,7 @@ for (const phone of [false, true]) {
     await event({ t: 'ace', seat: 6 });
     await expect(page.locator('#ace')).toHaveClass('team1');
     await expect(page.locator('#ace')).toContainText(`${await name(6)} took down the whole team`);
+    await expect(page.locator('#note')).toBeHidden();
     await page.waitForTimeout(300);
     await page.screenshot({ path: `test-results/ace${phone ? '-phone' : ''}.png` });
     await expect(page.locator('#ace')).toBeHidden({ timeout: 2000 });
