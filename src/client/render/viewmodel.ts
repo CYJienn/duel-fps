@@ -226,6 +226,16 @@ export class ViewModel {
       turned[1]! * RAD + this.sway.x * steady + tilt * (long ? -0.10 : 0.12),
       turned[2]! * RAD + tilt * (long ? -0.42 : -0.30) + (long && slot !== SNIPER ? toBolt * 0.70 : 0) + Math.sin(this.bobPhase) * bob * 1.4,
     );
+    if (slot === SNIPER && r === 0) {
+      // Its bolt is on the right side: that side turns up while the hand works.
+      const { hand, rack } = boltPose(t);
+      const k = hand * (1 - up);
+      holder.position.x -= 0.035 * k;
+      holder.position.y += 0.045 * k;
+      holder.position.z -= 0.05 * k - 0.012 * rack * k;
+      holder.rotation.z += 0.55 * k;
+      holder.rotation.x += 0.06 * k;
+    }
     const lean = slot === 1 ? up : out;
     this.arms!.R.upper.position.copy(SHOULDER[slot].R).addScaledVector(LEAN, lean);
     // The body turns with the arm.

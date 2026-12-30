@@ -140,11 +140,13 @@ test('a phone: every button is in reach, two thumbs move, turn and shoot', async
   await page.screenshot({ path: 'test-results/phone-play.png' });
 
   // Buttons: inside the screen, large enough for a thumb, and none on top of another.
-  const boxes = await page.locator('#touch button:visible').evaluateAll((list) => list.map((e) => {
+  // All of them at once, also those that are there only when they can do something.
+  const boxes = await page.locator('#touch button').evaluateAll((list) => list.map((e) => {
+    (e as HTMLButtonElement).hidden = false;
     const r = e.getBoundingClientRect();
     return { name: e.getAttribute('aria-label')!, x: r.x, y: r.y, w: r.width, h: r.height };
   }));
-  expect(boxes.length).toBeGreaterThanOrEqual(8);
+  expect(boxes.length).toBe(13);
   const { width, height } = page.viewportSize()!;
   for (const [i, p] of boxes.entries()) {
     expect(p.x >= 0 && p.y >= 0 && p.x + p.w <= width && p.y + p.h <= height, `${p.name} is on the screen`).toBe(true);
@@ -172,6 +174,18 @@ test('a phone: every button is in reach, two thumbs move, turn and shoot', async
   await page.screenshot({ path: 'test-results/phone-thumbs.png' });
   await touch('touchEnd');
   await expect.poll(async () => (await look(page)).me!.speed).toBeLessThan(0.1);
+
+  // The shop: armour for the money of the first round. Tapping it shoots nobody.
+  const before = await inGame<number>(page, 'combat.counts.fired');
+  await page.locator('#touch button.shop').tap();
+  await expect(page.locator('#shop')).toBeVisible();
+  for (const row of await page.locator('#shop button').all()) await expect(row).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: 'test-results/phone-shop.png' });
+  await page.locator('#buy-vest').tap();
+  await expect.poll(() => inGame<number[]>(page, '[game.money, game.prediction.state.armour]')).toEqual([150, 100]);
+  await page.locator('#close-shop').tap();
+  await expect(page.locator('#shop')).toBeHidden();
+  expect(await inGame<number>(page, 'combat.counts.fired')).toBe(before);
 
   // The fire button shoots, the aim button brings the gun to the eye and back.
   const fired = await inGame<number>(page, 'combat.counts.fired');

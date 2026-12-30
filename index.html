@@ -14,7 +14,6 @@
     <canvas id="view" tabindex="-1"></canvas>
     <div id="hud" hidden>
       <div id="red"></div>
-      <div id="scope" hidden><i></i></div>
       <div id="crosshair"></div>
       <div id="aim" hidden></div>
       <div id="hitmarker" hidden></div>
@@ -39,6 +38,8 @@
       <div id="middle"><div id="banner"></div><div id="detail"></div></div>
       <pre id="debug" hidden></pre>
     </div>
+    <!-- Not in the display: on a phone the buttons lie between the two. -->
+    <div id="scope" hidden><i></i></div>
     <main id="screen"></main>
     <script type="module" src="/src/client/main.ts"></script>
   </body>

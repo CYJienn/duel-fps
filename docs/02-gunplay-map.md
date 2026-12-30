@@ -65,18 +65,21 @@ dir  = aim direction, offset by r = cone * rand(), angle = 2π * rand()
 
 ### Weapons [start]
 
-| | Rifle | Pistol |
-|---|---|---|
-| Damage / armour multiplier | 35 / 0.75 | 32 / 0.52 |
-| Damage kept per 12.7 m | 0.98 | 0.90 |
-| Fire rate | 620 RPM auto | 380 RPM semi-auto |
-| Magazine / reload | 30 / 2.5 s | 13 / 2.1 s |
-| Cone crouch / stand / run / jump (mrad) | 4.5 / 6 / 160 / 140 | 5 / 6.5 / 20 / 100 |
-| Added per shot / recovery time | 7 mrad / 0.36 s | 40 mrad / 0.30 s |
+| | Rifle | Pistol | Sniper | Machine gun |
+|---|---|---|---|---|
+| Damage / armour multiplier | 35 / 0.75 | 32 / 0.52 | 115 / 0.97 | 31 / 0.72 |
+| Damage kept per 12.7 m | 0.98 | 0.90 | 0.99 | 0.97 |
+| Fire rate | 620 RPM auto | 380 RPM semi-auto | 44 RPM, bolt | 720 RPM auto |
+| Magazine / spare / reload | 30 / 90 / 2.5 s | 13 / 39 / 2.1 s | 5 / 15 / 3.3 s | 100 / 100 / 5.2 s |
+| Cone crouch / stand / run / jump (mrad) | 4.5 / 6 / 160 / 140 | 5 / 6.5 / 20 / 100 | 45 / 60 / 400 / 400, x0.045 in the scope | 6 / 10 / 190 / 190 |
+| Running speed | 5.46 m/s | 6.1 m/s | 5.0 m/s | 4.6 m/s |
+| Price / money for a kill | 2700 / 300 | – / 300 | 4750 / 100 | 4200 / 300 |
 
-**Knife:** a slice from right to left. Every slice takes half of the health, whatever the armour, so two kill. 1.7 m, 2 slices a second, 6.35 m/s, no headshots, no reach through walls. Allowed in pistol rounds. The server judges a slice like a shot, with lag compensation.
+The user asked for the last two: a sniper with few rounds and much damage, and a machine gun with many rounds and a slow reload. One hit of the sniper kills through armour, except in the legs. From the hip it hits nobody far away.
 
-**Aiming (right click):** rifle 1.7x with a red dot sight, cone x0.6, speed x0.65. Pistol 1.3x without a sight, cone x0.7, speed x0.8. It takes 11 ticks. It lasts for as long as the button is held. Reloading, changing the weapon and dying end it. Recoil stays the same. The mouse slows down by the zoom. The red dot is drawn in the middle of the picture, because that is the line of the shot.
+**Knife:** a slice from right to left. One slice kills, whatever the armour (the user's rule since 30 December). 1.7 m, 2 slices a second, 6.35 m/s, no headshots, no reach through walls. The server judges a slice like a shot, with lag compensation.
+
+**Aiming (right click):** rifle 1.7x with a red dot sight, cone x0.6, speed x0.65. Pistol 1.3x without a sight, cone x0.7, speed x0.8. Sniper 3.6x through a scope that fills the picture. Machine gun 1.4x over iron sights. It takes 11 ticks. It lasts for as long as the button is held. Reloading, changing the weapon and dying end it. Recoil stays the same. The mouse slows down by the zoom. The red dot is drawn in the middle of the picture, because that is the line of the shot.
 
 A rifle headshot kills through a helmet out to 30 m. The rifle is useless while running, while the pistol is only mildly affected. That contrast is a large part of the CS feel.
 
@@ -113,18 +116,18 @@ Add a "reduce shake and flash" setting.
 
 ## Maps
 
-Three maps. A plan of characters (one character is 2 x 2 m) and a small list of extra solids make a map: `tools/maps/<id>.txt` and `<id>.ts` become `src/shared/maps/<id>.json` with `node tools/maps/plan.ts <id>`. `node tools/maps/check.ts <id>` prints how long the ways are and what is seen from where. Depot was made by hand and has no plan.
+Three maps. A plan of characters (one character is 2 x 2 m) and a small list of extra solids make a map: `tools/maps/<id>.txt` and `<id>.ts` become `src/shared/maps/<id>.json` with `node tools/maps/plan.ts <id>`. `node tools/maps/check.ts <id>` prints how long the ways are and what is seen from where. Depot was made by hand and has no plan. Its middle hall is the whole first version; the two side halls and both ends came on 30 December, because it was too small.
 
 | | Depot | Harbour | Old Town |
 |---|---|---|---|
-| Size | 36 x 24 m, indoors | 72 x 64 m | 72 x 64 m |
-| Zones | A, B | A, B, C | A, B, C |
+| Size | 52 x 36 m, indoors | 72 x 64 m | 72 x 64 m |
+| Zones | A, B, C | A, B, C | A, B, C |
 | Layouts (where the teams start) | 2 | 3 | 3 |
-| Good for | 1v1 to 3v3. "Random" leaves it out for 4v4 and 5v5 | every size | every size |
+| Good for | every size | every size | every size |
 
 Rules for a map, partly from [Mapcore](https://www.mapcore.org/forums/thread/19395-how-to-make-1v1-maps/) [read] and the team research in `reports/`:
 - The two teams never see each other at the start.
-- Defenders reach every open zone before the attackers. The unit tests measure it.
+- Defenders reach every open zone before the attackers. On Depot, where nobody starts in a zone, both need about as long: less than a second apart. The unit tests measure it.
 - Each zone has at least two ways in. Every position covers more than one angle. No mazes.
 - Plain, evenly lit walls behind common head positions, so players are easy to see.
 - Lanes 3 to 5 m wide, doorways at least 1.3 m.
@@ -139,14 +142,20 @@ Rules for a map, partly from [Mapcore](https://www.mapcore.org/forums/thread/193
 
 ## Match [start]
 
-- Two teams of 1 to 5. The attackers have one bomb. **The sides change after 6 rounds.**
+- Two modes. **Classic** has the bomb. **Deathmatch** has no bomb: the last team alive wins the round. When the time is up, more people alive win, then more health, then nobody. For the last 25 s everybody is on the small map. Sides, money and the number of rounds are the same in both.
+- Two teams of 1 to 5. **The sides change after 6 rounds.**
+- **The bomb lies on the floor** about 2.5 m in front of the attackers, out of reach of all of them. Whoever walks over it carries it, and the team reads who that is. Bots leave it for 6 s to a person who is close.
 - **First to 7 wins. At 6 to 6 it goes on until somebody has 8.** From round 13 on the sides change after every round. This rule is the user's; CS:GO and Valorant play longer.
-- Freeze 5 s (8 s before round 1 and after a change of sides), then 75 to 100 s to plant (more for bigger teams), then a 40 s fuse. Result 4 s.
-- **Planting** takes 3.2 s with the use key held, standing still on the ground, in a zone. **The zone in which the attackers start is closed for that round** and painted red. **Defusing** takes 7 s within 1.5 m. Letting go starts it again from the beginning. When a player's connection stands still for more than 250 ms, the work waits and goes on afterwards.
+- Freeze 8 s (10 s before round 1 and after a change of sides), long enough to shop, then 75 to 100 s to plant (more for bigger teams), then a 40 s fuse. Result 5 s, with the table of players.
+- **Planting** takes 3.2 s with the use key held, standing still on the ground, in a zone. **The zone in which the attackers start is closed for that round** and painted red, but only for the attackers and spectators. The server does not send the defenders where the others start. **Defusing** takes 7 s within 1.5 m. Letting go starts it again from the beginning. When a player's connection stands still for more than 250 ms, the work waits and goes on afterwards.
 - The layout is drawn for every round. The second half repeats the first half's list, so both teams attack from the same places.
 - The attackers win when the bomb goes off or no defender is left. The defenders win when the bomb is defused, when time runs out, or when no attacker is left and no bomb ticks.
 - The bomb kills within 7 m and hurts up to 19 m; walls stop it. The carrier can drop it, and it falls when they die. Only attackers can pick it up.
-- 100 HP, armour and helmet, rifle, pistol and knife, spare ammunition 90 and 39. **Rounds 1 and 7 are pistol and knife only, and nobody wears or shows a helmet.**
+- 100 HP every round. **Rounds 1 and 7 start with a pistol, a knife and 800 $.** Whoever lives to the end of a round keeps gun, armour, helmet; magazines are full again. Whoever dies starts with a pistol.
+- **Money** (`MONEY` in `config.ts`): win 3250, or 3500 by the bomb; loss 1900, 2400, 2900, 3400 for every further loss in a row; kill 300 (sniper 100, knife 1500); alive at the end 300; plant or defuse 300; 800 for the attackers when it was planted and they lose. At most 16000. At 6 to 6 everybody has 10000 and no gear.
+- **Shop:** in the freeze, and for 15 s after it within 9 m of the start. A new gun leaves the old one on the floor.
+- **Guns on the floor:** dropped with a key, left behind by the fallen, taken by walking over them without a big gun, or swapped with the use key. Anybody can take them, also an enemy. What is left in the magazine stays in it. At most 16 lie around.
+- **Who sees what:** kills, deaths, assists and the place of every death for everybody; money only for the own team, not even for spectators.
 - No friendly fire. The dead watch their own team. Spectators can watch everybody.
 - After 3 rounds in a row in which no person touched anything, the match ends.
 - Phases: lobby, freeze, live, round end, ended, paused.

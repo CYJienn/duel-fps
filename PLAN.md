@@ -1,6 +1,6 @@
 # PLAN: online tactical FPS, 1v1 to 5v5
 
-Written 28 December 2026. **All five phases are live at https://duel-fps.duel-fps.workers.dev and tested there.** Since 29 December the two licensed guns replace our stand-ins. What nobody has tested yet is listed at the end of the phase 5 results. A single-player mode against a bot was added on 29 December, see [Single player](#single-player-against-a-bot-29-december-2026). Practice, own keys and a guide with a demo video followed on the same day, see [Practice](#practice-own-keys-and-the-guide-29-december-2026). Teams, the bomb, two more maps and phones were built on 30 December. **That version is only on this computer so far**, see [Teams](#teams-the-bomb-two-new-maps-phones-30-december-2026).
+Written 28 December 2026. **All five phases are live at https://duel-fps.duel-fps.workers.dev and tested there.** Since 29 December the two licensed guns replace our stand-ins. What nobody has tested yet is listed at the end of the phase 5 results. A single-player mode against a bot was added on 29 December, see [Single player](#single-player-against-a-bot-29-december-2026). Practice, own keys and a guide with a demo video followed on the same day, see [Practice](#practice-own-keys-and-the-guide-29-december-2026). Teams, the bomb, two more maps and phones were built on 30 December. It is online since 30 December, 14:29, see [Teams](#teams-the-bomb-two-new-maps-phones-30-december-2026). Money, the shop, Deathmatch, two more guns and a larger Depot came on the evening of the same day. **They are not online yet**, see [Money](#money-the-shop-deathmatch-and-a-larger-depot-30-december-2026).
 
 This is an original game. CS:GO is only the reference for how movement and shooting feel. The name, map, weapon names, spray pattern, models and sounds are our own or properly licensed.
 
@@ -228,7 +228,7 @@ assets-src/          original downloads, never published
 
 | Request | Result |
 |---|---|
-| `POST /api/rooms` | `201 { id, path: "/r/<id>" }`. `429` if too many rooms are created. The ID is 128 random bits. `size` 1 to 5, `map` (`depot`, `harbour`, `oldtown`, `random`), `bots` 0 or 1 and `level` set up the room. `400` for anything else |
+| `POST /api/rooms` | `201 { id, path: "/r/<id>" }`. `429` if too many rooms are created. The ID is 128 random bits. `size` 1 to 5, `map` (`depot`, `harbour`, `oldtown`, `random`), `mode` (`classic`, `deathmatch`), `bots` 0 or 1 and `level` set up the room. `400` for anything else |
 | `GET /api/rooms/:id` | `{ status: "open" \| "full" \| "expired", map }`. Never takes a seat, so chat link previews are safe |
 | `GET /api/rooms/:id/ws` | WebSocket upgrade. `403` for a wrong `Origin`, `404` for a room that was never created |
 
@@ -239,7 +239,8 @@ assets-src/          original downloads, never published
 | `join` | `protocol, name (max 16), mapHash, look, reconnectToken?` |
 | `look` | `look: { body, skin }`: the character |
 | `sit` | `seat`: 0 to 4 and 5 to 9 are the teams, 10 to 13 watch. For a place somebody has, it asks them. They agree by asking for ours |
-| `setup` | `setup: { size, map, bots, level }`. Only the owner, only between matches |
+| `setup` | `setup: { size, mode, map, bots, level }`. Only the owner, only between matches |
+| `buy` | `good`: `rifle`, `sniper`, `heavy`, `vest` or `full`. The server checks the money, the time and the place |
 | `start` | none. Only the owner |
 | `loaded` | `map`: this browser could play on it |
 | `watch` | `seat`: whose eyes to look through while dead or watching |
@@ -250,7 +251,9 @@ assets-src/          original downloads, never published
 | `welcome` | `seat, reconnectToken, view: { yaw, pitch, life }, colo` |
 | `refused` | `code`: `full`, `expired`, `version`, `map` |
 | `seat` | `seat`: we have moved |
-| `room` | `phase, setup, map, owner, seats: [{ name, look, bot, connected, loading, holdMs, wants, kills, deaths, assists }], score, round: { number, layout, liveTicks, result: { winner, reason } }, match, seed, end`. `phase` is `lobby`, `freeze`, `live`, `roundEnd`, `paused` or `ended`. `seed` changes every match and decides the random spread and the layouts. Sides and pistol rounds follow from the round number. Sent whenever anything in the room changes |
+| `room` | `phase, setup, map, owner, seats: [{ name, look, bot, connected, loading, holdMs, wants, kills, deaths, assists }], score, round: { number, layout, liveTicks, result: { winner, reason } }, match, seed, end`. `phase` is `lobby`, `freeze`, `live`, `roundEnd`, `paused` or `ended`. `seed` changes every match and decides the random spread. `layout` is null for the defenders, and for everybody in a deathmatch. It is drawn from a second number that never leaves the server. Sides and pistol rounds follow from the round number. Sent whenever anything in the room changes |
+| `table` | `tally`: kills, deaths and assists by seat. `money`: only of the own team. `shop`: we can buy now. Sent when it changes, up to 10 times a second |
+| `floor` | `items: [{ id, gun, x, y, z }]`, `fallen: [{ seat, x, z }]`. Before the start only the guns of the own team |
 | `loop` | `p50, p95, max`: server timer gaps in ms, and `rewindMs`: the furthest rewind, every 5 s |
 
 ### Game messages: binary, little-endian
@@ -263,18 +266,18 @@ assets-src/          original downloads, never published
 | firstSeq | u32 | Number of the first command. Must increase |
 | lastTick | u32 | Newest snapshot received |
 | pingStamp | u16 | Client clock in ms, echoed back for the ping display |
-| *per command:* buttons | u16 | W A S D, jump, crouch, walk, fire, reload, slot 1, slot 2, aim, slot 3, use, drop |
+| *per command:* buttons | u16 | W A S D, jump, crouch, walk, fire, reload, slot 1, slot 2, aim, slot 3, use, drop the bomb, drop the gun |
 | yaw, pitch | u16, i16 | Rounded angles. The client predicts with the same rounded values |
 | viewTime | u32 | The moment at which the others are shown, in 1/256 tick |
 
 The client never sends a position, a hit or damage.
 
-**SNAPSHOT, server to client, 30 per second** (protocol version 8, since teams and the bomb). Everybody gets their own, with only what they may know.
+**SNAPSHOT, server to client, 30 per second** (protocol version 9, since the shop). Everybody gets their own, with only what they may know.
 
 | Block | Fields |
 |---|---|
 | Header | type, flags, tick, ackSeq, queueDepth, pingEcho, pingHold, phase, phaseEndTick, one bit for each living player |
-| You | position, velocity, stance, health, armour, helmet, weapon, magazines, timers, aim, recoil, bloom, flinch, slowdown, planting or defusing, shot number, life number. Missing for spectators |
+| You | position, velocity, stance, health, armour, helmet, weapon in hand, big gun, magazines, timers, aim, recoil, bloom, flinch, slowdown, planting or defusing, shot number, life number. Missing for spectators |
 | Eyes | the same of the player we watch |
 | Bodies | for each player we may see: seat, position, velocity, yaw, pitch, stance, flags (on the ground, alive, helmet, busy with the bomb, weapon), health of team-mates |
 | Marks | enemies for the small map: seat, place, seen now or how long ago |
@@ -687,7 +690,7 @@ The movement changed, so the protocol version is now 7. A page that is still ope
 
 ### Teams, the bomb, two new maps, phones (30 December 2026)
 
-**This version is not online yet.** The live site still has the version from 29 December.
+**Online since 30 December 2026, 14:29** (commit `4077d65`). A battle against a bot was started on the live site afterwards: 22 ms ping, 59 frames a second on Intel UHD graphics at Low, no errors.
 
 You asked for twelve things. The research before it is in [reports/](reports/), "Duel FPS team mode and maps".
 
@@ -749,13 +752,11 @@ A server step with ten bots takes 0.2 to 0.8 ms on this laptop, depending on the
 **Not tested:**
 - A battle with several real people, and the feel with a real mouse.
 - A real phone or tablet. The tests use a phone screen and two fingers simulated by Chrome. The browsers on iPhones are built differently and were not tested at all.
-- This version on the live site.
 - The frame rate with ten people on a weak computer.
 
 **For you to decide:**
 - The female soldier: section 9, "Still open".
 - The Cloudflare plan for matches with ten people: risk R1.
-- "Random" never picks Depot for 4v4 and 5v5, because the hall is too small for ten. You can still choose it yourself.
 - Whether spectators may watch live. They look through the eyes of one player and can change to anybody, so they could tell a friend where the others are. A delay of some seconds would prevent that.
 
 ---

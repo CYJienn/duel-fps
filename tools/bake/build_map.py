@@ -3,6 +3,7 @@
     blender -b --factory-startup -P tools/bake/build_map.py -- <work folder> [preview | bake] [samples]
 
 preview only draws a few pictures. bake also writes map.glb and light.exr for tools/optimise-assets.mjs.
+The middle hall is as large as the whole map once was. The side halls (A and B) and both ends lie around it.
 """
 import json
 import math
@@ -19,7 +20,8 @@ from kit import M, SCALE, SOLIDS, add, container, crate, guard, hidden_faces, lo
 
 args = sys.argv[sys.argv.index('--') + 1:]
 OUT, MODE, SAMPLES = args[0], args[1] if len(args) > 1 else 'preview', int(args[2]) if len(args) > 2 else 768
-SIZE = 2048
+# Pixels of the light pictures: walls and floors, then trims and props.
+SIZES = {'map': 2560, 'props': 2048}
 os.makedirs(OUT, exist_ok=True)
 random.seed(7)
 scene = lib.reset()
@@ -28,6 +30,8 @@ scene.world.node_tree.nodes['Background'].inputs[1].default_value = 0
 with open(os.path.join(lib.ROOT, 'src', 'shared', 'maps', 'depot.json'), encoding='utf-8') as f:
     MAP = json.load(f)
 H = 4.2
+# Half the length and half the width of everything, and of the middle hall.
+X, Z, HX, HZ = 26, 18, 18, 12
 
 
 def turned(s):
@@ -72,6 +76,15 @@ def side(s):
     return 'teal' if (s['min'][0] + s['max'][0]) < 0 else 'orange'
 
 
+# Doorways in the walls between the halls, by the axis along which they are wide.
+GATES = [s for s in SOLIDS if 'gate' in s['id']]
+
+
+def in_gate(x, z, room=0.15):
+    """Whether this point of a wall is a doorway."""
+    return any(s['min'][0] - room < x < s['max'][0] + room and s['min'][2] - room < z < s['max'][2] + room for s in GATES)
+
+
 # ---- Walls and floor
 
 def wall(s, lower, upper, band=1.25, guards=True):
@@ -103,18 +116,30 @@ def wall(s, lower, upper, band=1.25, guards=True):
 for s in SOLIDS:
     lo, hi, name = s['min'], s['max'], s['id'].rstrip('~')
     if name == 'floor':
-        add('floor', (-18, -0.5, -12), (18, 0, 12), 'floor', skip=['bottom', 'north', 'south', 'east', 'west'])
+        add('floor', (-X, -0.5, -Z), (X, 0, Z), 'floor', skip=['bottom', 'north', 'south', 'east', 'west'])
     elif name == 'ceiling':
-        add('ceiling', (-18, H, -12), (18, 4.7, 12), 'roof', skip=['top', 'north', 'south', 'east', 'west'], density=0.4)
+        add('ceiling', (-X, H, -Z), (X, 4.7, Z), 'roof', skip=['top', 'north', 'south', 'east', 'west'], density=0.4)
     elif name in ('outer-end', 'outer-side'):
         wall(s, side(s) if name == 'outer-end' else 'dark', 'concrete', guards=False)
-    elif name in ('spawn-wall', 'lane-stub'):
+    elif name.startswith(('hall-wall', 'end-wall')):
+        wall(s, side(s) if name.startswith('end') else 'dark', 'concrete')
+    elif 'gate' in name:
+        # The wall above a doorway, on a steel beam.
+        add(s['id'], (lo[0], lo[1] + 0.14, lo[2]), hi, 'concrete', skip=[*hidden_faces(s), 'top', 'bottom'], density=0.6)
+        thin = 0 if hi[0] - lo[0] < 1 else 2
+        a, b = [lo[0], lo[1], lo[2]], [hi[0], lo[1] + 0.14, hi[2]]
+        a[thin] -= 0.02
+        b[thin] += 0.02
+        add('lintel', a, b, 'steel', bevel=0.008, density=0.5)
+    elif name in ('spawn-wall', 'lane-stub', 'start-side-a', 'start-side-b'):
         wall(s, side(s), 'plaster')
+    elif name.startswith('hall-stub'):
+        wall(s, 'dark', 'plaster')
     elif name in ('divider-a', 'divider-b', 'divider-mid'):
         wall(s, 'dark', 'plaster')
     elif name in ('mid-pillar', 'lane-pillar'):
         wall(s, 'concrete', 'concrete')
-    elif name == 'lane-block':
+    elif name == 'lane-block' or '-box-' in name:
         near = 'box-' + side(s)
         container(s, (near, 'box-orange' if near == 'box-teal' else 'box-teal'))
     elif s['mat'] == 'cover':
@@ -154,13 +179,31 @@ for p in (pipe, valve, bend):
 both(barrel, (-17.66, 0, -11.66), 20)
 both(drum, (-16.95, 0, -11.69), 70)
 both(shelf, (-17.75, 0, 4.95), 90)
-for y, turns in ((0.07, 90), (0.545, 90), (1.02, 90), (1.49, 90)):
-    both(box_ if y != 0.545 else chest, (-17.75, y, 4.95), turns if y == 0.545 else 0, scale=(0.72, 0.86, 0.8) if y != 0.545 else (0.8, 0.8, 0.85))
-both(chest, (-17.72, 0, -5.97), 90)
-both(chest, (-17.72, 0.46, -5.95), 90)
+both(shelf, (-25.75, 0, -7.55), 90)
+for x, z in ((-17.75, 4.95), (-25.75, -7.55)):
+    for y, turns in ((0.07, 90), (0.545, 90), (1.02, 90), (1.49, 90)):
+        both(box_ if y != 0.545 else chest, (x, y, z), turns if y == 0.545 else 0, scale=(0.72, 0.86, 0.8) if y != 0.545 else (0.8, 0.8, 0.85))
+both(chest, (-17.72, 0, -4.27), 90)
+both(chest, (-17.72, 0.46, -4.25), 90)
 both(barrier, (-13.41, 0, 0), 90)
-for z in (-2.6, 0, 2.6):
+both(barrier, (8.81, 0, 14.48), 90)
+for z in (-1.3, 1.3):
     both(door, (-17.99, 0, z), 90, scale=(1.9, 0.55, 1.15), density=0.8)
+# Loading doors all along the outer walls.
+for z in (-5.2, -2.6, 0, 2.6, 5.2):
+    both(door, (-25.99, 0, z), 90, scale=(1.9, 0.55, 1.15), density=0.8)
+for z in (-14.2, 12.6):
+    both(door, (-25.99, 0, z), 90, scale=(1.9, 0.55, 1.15), density=0.8)
+for x in (-23.4, -20.6, -13.2, -10.4, -4.6, 4.6, 9.4, 15.0, 20.6, 23.4):
+    both(door, (x, 0, 17.99), 180, scale=(1.9, 0.55, 1.15), density=0.8)
+both(barrel, (-25.62, 0, 9.4), 40)
+both(barrel, (-25.63, 0, 10.15), 115)
+both(drum, (-25.62, 0, -9.4), 10)
+both(pipe, (-25.88, 0.0, 7.6), 0)
+both(valve, (-25.88, 1.95, 7.6), 0)
+both(pipe, (-25.88, 2.3, 7.6), 0)
+both(pipe, (-25.88, 0.0, 8.0), 0)
+both(pipe, (-25.88, 1.95, 8.0), 0)
 both(door, (-11.65, 0, 11.99), 180, scale=(1.7, 0.55, 1.15), density=0.8)
 both(door, (-15.6, 0, -11.99), 0, scale=(1.9, 0.55, 1.15), density=0.8)
 both(door, (6.95, 0, -11.99), 0, scale=(1.7, 0.55, 1.15), density=0.8)
@@ -171,32 +214,48 @@ both(pipe, (-17.88, 0.0, 8.6), 0)
 both(pipe, (-17.88, 1.95, 8.6), 0)
 
 
-# Pipes and cable trays high on the walls, above every head.
+# Pipes and cable trays high on the walls, above every head: round the middle hall and along the outer walls.
 for k in (1, -1):
-    for y, r, mat in ((3.55, 0.07, 'teal'), (3.36, 0.045, 'steel'), (3.24, 0.03, 'orange')):
-        tube((-17.95, y, k * 11.88), (17.95, y, k * 11.88), r, mat)
-    for x in range(-17, 18, 2):
-        add('bracket', (x - 0.02, 3.18, k * 11.98 if k < 0 else 11.8), (x + 0.02, 3.66, -11.8 if k < 0 else 11.98), 'steel', density=0.3)
+    for wall_x, wall_z in ((HX, HZ), (X, Z)):
+        for y, r, mat in ((3.55, 0.07, 'teal'), (3.36, 0.045, 'steel'), (3.24, 0.03, 'orange')):
+            tube((0.05 - wall_x, y, k * (wall_z - 0.12)), (wall_x - 0.05, y, k * (wall_z - 0.12)), r, mat)
+        for x in range(1 - wall_x, wall_x, 2):
+            z = sorted((k * (wall_z - 0.02), k * (wall_z - 0.2)))
+            add('bracket', (x - 0.02, 3.18, z[0]), (x + 0.02, 3.66, z[1]), 'steel', density=0.3)
     add('tray', (-10.4, 3.5, k * 2.62 if k > 0 else -2.78), (10.4, 3.56, 2.78 if k > 0 else -2.62), 'steel', density=0.3)
+    # Along the back of the side halls.
+    add('tray', (-17.9, 3.5, k * 12.5 if k > 0 else -12.66), (17.9, 3.56, 12.66 if k > 0 else -12.5), 'steel', density=0.3)
 
 # Roof beams, each standing on a column at both side walls. The columns are thinner than the gap a player leaves to the wall.
-for x in (-16.4, -14.2, -11.65, -8.75, -5.75, -2.2, 2.2, 5.75, 8.75, 11.65, 14.2, 16.4):
-    add('beam', (x - 0.09, H - 0.17, -12), (x + 0.09, H, 12), 'steel', skip=['top', 'north', 'south'], density=0.4)
-    add('beam-foot', (x - 0.14, H - 0.19, -12), (x + 0.14, H - 0.17, 12), 'steel', skip=['north', 'south'], density=0.4)
+RAMPS = [s for s in SOLIDS if s['mat'] in ('platform', 'cover')]
+
+
+def column(x, z, k):
+    """k is the side on which the wall is."""
+    if in_gate(x, z + k * 0.2) or any(s['min'][0] - 0.1 < x < s['max'][0] + 0.1 and s['min'][2] - 0.05 < z < s['max'][2] + 0.05 for s in RAMPS):
+        return
+    # Nothing to stand on where a wall or a container begins.
+    if any(s['min'][1] == 0 and s['max'][1] == H and s['min'][0] - 0.1 < x < s['max'][0] + 0.1 and s['min'][2] < z - k * 0.06 < s['max'][2] for s in SOLIDS):
+        return
+    for w, near, far in ((0.09, 0.012, 0.10), (0.10, 0.10, 0.115), (0.10, 0.0, 0.012)):
+        a, b = sorted((z - k * near, z - k * far))
+        half = 0.012 if near == 0.012 else w
+        add('column', (x - half, 0, a), (x + half, H - 0.19, b), 'steel', skip=['top', 'bottom'], density=0.4)
+
+
+for x in (-24.2, -21.4, -19.0, -16.4, -14.2, -11.65, -8.75, -5.75, -2.2, 2.2, 5.75, 8.75, 11.65, 14.2, 16.4, 19.0, 21.4, 24.2):
+    add('beam', (x - 0.09, H - 0.17, -Z), (x + 0.09, H, Z), 'steel', skip=['top', 'north', 'south'], density=0.4)
+    add('beam-foot', (x - 0.14, H - 0.19, -Z), (x + 0.14, H - 0.17, Z), 'steel', skip=['north', 'south'], density=0.4)
     for k in (1, -1):
-        for w, near, far in ((0.09, 0.012, 0.10), (0.10, 0.10, 0.115), (0.10, 0.0, 0.012)):
-            z = sorted((k * (12 - near), k * (12 - far)))
-            inside = any(s['min'][0] - 0.1 < x < s['max'][0] + 0.1 and s['max'][2] >= 11.9 and s['mat'] == 'platform' for s in SOLIDS if k > 0) or \
-                any(s['min'][0] - 0.1 < x < s['max'][0] + 0.1 and s['min'][2] <= -11.9 and s['mat'] == 'platform' for s in SOLIDS if k < 0)
-            if not inside:
-                half = 0.012 if near == 0.012 else w
-                add('column', (x - half, 0, z[0]), (x + half, H - 0.19, z[1]), 'steel', skip=['top', 'bottom'], density=0.4)
+        column(x, k * Z, k)
+        if abs(x) < HX:
+            column(x, k * HZ, k)
 
 # Cut joints in the concrete floor.
-for x in range(-16, 17, 4):
-    add('joint', (x - 0.007, 0, -12), (x + 0.007, 0.0015, 12), 'joint', skip=['bottom', 'north', 'south', 'east', 'west'], density=0.3)
-for z in (-8, -4, 0, 4, 8):
-    add('joint', (-18, 0, z - 0.007), (18, 0.0015, z + 0.007), 'joint', skip=['bottom', 'north', 'south', 'east', 'west'], density=0.3)
+for x in range(-24, 25, 4):
+    add('joint', (x - 0.007, 0, -Z), (x + 0.007, 0.0015, Z), 'joint', skip=['bottom', 'north', 'south', 'east', 'west'], density=0.3)
+for z in range(-16, 17, 4):
+    add('joint', (-X, 0, z - 0.007), (X, 0.0015, z + 0.007), 'joint', skip=['bottom', 'north', 'south', 'east', 'west'], density=0.3)
 
 
 def cabinet(x, z, facing, w=0.7, h=0.95, y=0.95, d=0.16):
@@ -221,9 +280,14 @@ def cabinet(x, z, facing, w=0.7, h=0.95, y=0.95, d=0.16):
 
 cabinet(-12.795, -5.2, 'east')
 cabinet(-12.795, -6.1, 'east', w=0.45, h=0.6, y=1.25)
-cabinet(5.6, 11.995, 'north')
+cabinet(8.7, 11.995, 'north')
 cabinet(-1.0, 6.2, 'west', w=0.5, h=0.7, y=1.15)
 cabinet(-13.205, 4.6, 'west')
+cabinet(-8.6, 12.405, 'south')
+cabinet(-7.7, 12.405, 'south', w=0.45, h=0.6, y=1.25)
+cabinet(14.6, 12.405, 'south')
+cabinet(-23.6, 8.595, 'north')
+cabinet(-23.0, 9.005, 'south', w=0.5, h=0.7, y=1.15)
 
 
 # ---- Painted signs and floor lines
@@ -232,13 +296,22 @@ for k, name, away in ((-1, 'WEST', 'west'), (1, 'EAST', 'east')):
     toward = 'east' if k < 0 else 'west'
     sign(name, (k * 13.205, 2.3, 0), 0.75, away, f'ink-{away}')
     sign(name, (k * 12.795, 2.3, 0), 0.75, toward, f'ink-{away}')
-sign('A', (0, 2.6, 3.205), 0.8, 'south')
-sign('B', (0, 2.6, -3.205), 0.8, 'north')
-sign('A', (-3, 2.6, 2.795), 0.6, 'north')
-sign('B', (3, 2.6, -2.795), 0.6, 'south')
+    sign(name, (k * 25.995, 2.75, 0), 0.75, 'east' if k < 0 else 'west', f'ink-{away}')
+# Each zone has its letter on the walls around it, and the doors of the middle hall say where they lead.
+for k, name, front, back in ((1, 'A', 'south', 'north'), (-1, 'B', 'north', 'south')):
+    sign(name, (0, 2.6, k * 12.405), 0.9, front)
+    sign(name, (0, 2.6, k * 17.995), 0.9, back)
+    for x in (3.7, -12.4):
+        sign(name, (k * x, 2.6, k * 11.995), 0.7, back)
+    sign('C', (k * -3, 2.6, k * 2.795), 0.6, back)
+    sign('C', (0, 2.6, k * 3.205), 0.7, front)
 for k in (1, -1):
     for z in (2.35, -2.35):
         add('line', (min(k * 5.2, k * 10.4), 0, z - 0.05), (max(k * 5.2, k * 10.4), 0.003, z + 0.05), 'yellow', skip=['bottom'], density=0.3)
+    # Lanes for carts in the side halls.
+    for z in (13.0, 17.4):
+        for x0, x1 in ((-10.6, -4.5), (4.5, 10.6)):
+            add('line', (x0, 0, k * z - 0.05), (x1, 0.003, k * z + 0.05), 'yellow', skip=['bottom'], density=0.3)
     for i in range(7):
         z = -1.05 + i * 0.35
         add('stop', (min(k * 12.0, k * 12.35), 0, z - 0.09), (max(k * 12.0, k * 12.35), 0.003, z + 0.09), 'yellow', skip=['bottom'], density=0.3)
@@ -282,6 +355,21 @@ lamp(0, 10.5, 210)
 lamp(8.0, 9.8, 110)
 lamp(8.7, -5.0, 130)
 lamp(1.9, -9.6, 90, 'z')
+# The side halls, with daylight over the zone.
+for x, power in ((-14.6, 130), (-9.0, 150), (9.0, 150), (14.7, 130)):
+    lamp(x, 14.2 if x < 0 else 16.0, power)
+skylight(0, 15.2, 3.2, 2.4, 640)
+lamp(-5.2, 15.2, 110, 'z')
+lamp(5.2, 15.2, 110, 'z')
+# Both ends.
+lamp(-23.4, 0, 190, 'z')
+lamp(-22.6, 5.4, 130)
+lamp(-22.6, -5.4, 130)
+lamp(-19.9, 0, 90, 'z')
+lamp(-23.6, 11.4, 150)
+lamp(-23.6, -11.4, 150)
+lamp(-21.4, 15.6, 150)
+lamp(-21.4, -15.6, 150)
 
 with open(os.path.join(OUT, 'lights.json'), 'w') as f:
     json.dump(lights, f)
@@ -292,7 +380,8 @@ lib.log(len(parts), 'parts and', len(props), 'props,', sum(sum(len(p.vertices) -
 
 VIEWS = {
     'spawn': ((-16.5, 1.63, 0), (0, 1.5, 0)), 'mid': ((-11.5, 1.63, 0.6), (8, 1.4, -0.3)), 'lane': ((-8.9, 1.63, 11.0), (6, 1.3, 7.5)),
-    'platform': ((8.6, 1.63, 9.9), (-4, 1.3, 7.6)), 'corner': ((-5.8, 1.63, 4.0), (-12, 1.2, 9)), 'back': ((-13.9, 1.63, -6), (-18, 1.1, 2)),
+    'hall': ((-10.2, 1.63, 17.2), (6, 1.2, 13.6)), 'zone': ((5.0, 1.63, 13.2), (-6, 0.9, 16.4)), 'start': ((-24.6, 1.63, 3.6), (-18, 1.3, -4)), 'far': ((-25.2, 1.63, 17.2), (-18, 1.2, 10.5)),
+    'door': ((-12, 1.63, 9.6), (-15.6, 1.4, 14)), 'platform': ((8.6, 1.63, 9.9), (-4, 1.3, 7.6)), 'corner': ((-5.8, 1.63, 4.0), (-12, 1.2, 9)), 'back': ((-13.9, 1.63, -6), (-18, 1.1, 2)),
 }
 if MODE == 'preview':
     wanted = args[3].split(',') if len(args) > 3 else VIEWS
@@ -306,11 +395,11 @@ else:
     small = [o for o in parts + props if o not in big]
     groups = [('map', big, 4), ('props', small, 2)]
     if MODE == 'pack':
-        for _, objects, padding in groups:
-            lib.pack_lightmap(objects, SIZE, 40, padding)
+        for name, objects, padding in groups:
+            lib.pack_lightmap(objects, SIZES[name], 40, padding)
         sys.exit(0)
     for name, objects, padding in groups:
-        size = SIZE
+        size = SIZES[name]
         ob = lib.pack_lightmap(objects, size, 40, padding)
         ob.name = ob.data.name = name
         noisy, clean = os.path.join(OUT, f'{name}-noisy.exr'), os.path.join(OUT, f'{name}-clean.exr')

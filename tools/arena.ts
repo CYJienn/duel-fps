@@ -75,6 +75,8 @@ export function play(map: GameMap, size: TeamSize, levels: readonly [BotLevel, B
       }
       if (change === 'roundEnd') {
         const r = sim.match.result!;
+        // Bots do not count as somebody who plays, and without this every match would end after three rounds.
+        sim.match.idleRounds = 0;
         t.rounds++;
         if (r.winner === null) t.draws++;
         else t.wins[r.winner]++;

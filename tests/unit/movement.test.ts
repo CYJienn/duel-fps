@@ -172,7 +172,7 @@ describe('collision', () => {
           yaw = Math.floor(rand() * 65536);
         }
         stepMovement(HOME, s, buttons, yaw);
-        if (!fits(HOME.solids, s.x, s.y, s.z, bodyHeight(s.crouch)) || Math.abs(s.x) > 18 || Math.abs(s.z) > 12 || s.y < 0) {
+        if (!fits(HOME.solids, s.x, s.y, s.z, bodyHeight(s.crouch)) || Math.abs(s.x) > 26 || Math.abs(s.z) > 18 || s.y < 0) {
           throw new Error(`player ${p} tick ${i} in a bad place: ${JSON.stringify(s)}`);
         }
       }

@@ -20,7 +20,7 @@ Math.random = () => (dice = (dice * 16807) % 2147483647) / 2147483647;
 
 // The same crosshair, clock and health as in the game.
 const page = new DOMParser().parseFromString(await (await fetch('/index.html')).text(), 'text/html');
-document.body.append(page.getElementById('hud')!);
+document.body.append(page.getElementById('hud')!, page.getElementById('scope')!);
 document.getElementById('hud')!.hidden = false;
 const { Hud } = await import('../../src/client/ui/hud.ts');
 
@@ -42,8 +42,8 @@ function view(): void {
   const { bodies, marks, bomb, alive } = film.sim.snapshotFor(0, 0);
   const seats = Array.from({ length: 14 }, (_, i) => (i === 0 ? person('You') : i === 5 ? person('Opponent') : null));
   Object.assign(game, {
-    phase: match.phase, phaseEndTick: match.phaseEndTick, tick, viewTick: tick, marks, bomb, aliveBits: alive,
-    room: { map: 'depot', seed, phase: match.phase, setup: { size: 1 }, round: { number: match.round, layout: match.layout, liveTicks: match.liveTicks, result: match.result }, score: match.score, seats },
+    phase: match.phase, floor: { items: [], fallen: [] }, table: { tally: [], money: [2350], shop: false }, phaseEndTick: match.phaseEndTick, tick, viewTick: tick, marks, bomb, aliveBits: alive,
+    room: { map: 'depot', seed, phase: match.phase, setup: { size: 1, mode: 'classic' }, round: { number: match.round, layout: match.layout, liveTicks: match.liveTicks, result: match.result }, score: match.score, seats },
     views: new Map(bodies.length ? [[5, { ...foe, seat: 5, yaw: unpackYaw(yaw), pitch: unpackPitch(pitch), alive: foe.hp > 0, busy: false, tick }]] : []),
   });
 }

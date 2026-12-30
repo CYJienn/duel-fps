@@ -113,6 +113,8 @@ html, body { margin: 0; height: 100%; background: #101316; color: var(--ink); ov
 #shop .head { display: flex; align-items: center; gap: 16px; margin-bottom: 12px; }
 #shop h2 { margin: 0; }
 #shop .cash { flex: 1; font-size: 20px; color: var(--good); }
+/* The words at the start of a round would lie under it. */
+#hud.shopping #middle, #hud.shopping #task, #hud.shopping #note { visibility: hidden; }
 .good { display: grid; grid-template-columns: auto 74px 1fr auto; align-items: center; gap: 14px; width: 100%; margin-bottom: 6px; padding: 8px 14px; text-align: left; }
 .good kbd { min-width: 24px; padding: 1px 6px; border: 1px solid #ffffff2e; border-radius: 3px; font: inherit; text-align: center; }
 .good .icon { justify-self: center; }
@@ -123,7 +125,8 @@ html, body { margin: 0; height: 100%; background: #101316; color: var(--ink); ov
 .good.owned .price { color: var(--dim); }
 #shop p { margin: 10px 0 0; font-size: 13px; }
 /* What the eye sees through the scope of the sniper: a round picture with two thin lines. */
-#scope { position: absolute; inset: 0; --r: 46vh; background: radial-gradient(circle at 50% 50%, transparent calc(var(--r) - 14px), #000b calc(var(--r) - 3px), #000 var(--r)); }
+#hud[hidden] + #scope { display: none; }
+#scope { position: fixed; inset: 0; z-index: 1; pointer-events: none; --r: 46vh; background: radial-gradient(circle at 50% 50%, transparent calc(var(--r) - 14px), #000b calc(var(--r) - 3px), #000 var(--r)); }
 #scope::before, #scope::after { content: ''; position: absolute; left: 50%; top: 50%; background: #000d; }
 #scope::before { width: calc(2 * var(--r)); height: 1.5px; translate: -50% -50%; }
 #scope::after { width: 1.5px; height: calc(2 * var(--r)); translate: -50% -50%; }
@@ -294,6 +297,8 @@ button.small { padding: 5px 11px; font-size: 14px; white-space: nowrap; }
 .touch #middle { top: 21%; }
 .touch #score { width: 46vw; font-size: 13px; }
 .touch #watch { bottom: calc(10px + env(safe-area-inset-bottom)); }
+/* The buttons for the player who is watched need the place of the weapons. */
+.touch #hud:has(#watch:not([hidden])) #arms { display: none; }
 .touch #watch div { min-width: 150px; padding: 4px 10px; }
 .touch #watch b { font-size: 17px; }
 .touch #watch button { min-width: 72px; }
@@ -311,6 +316,7 @@ button.small { padding: 5px 11px; font-size: 14px; white-space: nowrap; }
 .touch #hud.results #middle { top: calc(40px + env(safe-area-inset-top)); }
 .touch #hud.results #banner { font-size: 17px; line-height: 1.2; }
 .touch #hud.results #detail { font-size: 12px; }
+.touch #hud.results :is(#note, #kills, #below, #cash), .touch #hud.shopping :is(#kills, #cash) { visibility: hidden; }
 .touch .killed { padding: 3px 8px; font-size: 13px; }
 .touch input[type='text'], .touch input[type='number'], .touch select { font-size: 16px; }
 .touch button, .touch summary { min-height: 44px; }
@@ -321,9 +327,20 @@ button.small { padding: 5px 11px; font-size: 14px; white-space: nowrap; }
   #screen { padding: 10px; }
 }
 /* A phone held sideways: the start page in two columns, so that the large button needs no scrolling. */
-@media (max-height: 480px) and (min-width: 620px) {
+@media (max-height: 740px) and (min-width: 620px) {
   .panel.home { width: min(780px, 100%); display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; align-items: end; }
-  .panel.home > .bad { grid-column: 1 / -1; }
+  .panel.home > .bad { grid-column: 1 / -1; margin: 0; }
+  .panel.home > .levels { align-self: start; }
+  .panel.home > .row { margin-top: 14px; }
+  .panel.home > .row.alone { border-top: 0; padding-top: 0; margin-bottom: 0; }
+}
+@media (max-height: 480px) and (min-width: 620px) {
+  .panel.home > p:not(.bad, .keys) { margin: 0; font-size: 14px; line-height: 1.35; }
+  .panel.home > .levels { margin-top: 8px; }
+  .panel.home > .levels .about { min-height: 0; line-height: 1.3; }
+  .panel.home > .row { margin-top: 8px; }
+  .panel.home button { padding: 8px 10px; }
+  .panel.home h1 { font-size: 26px; }
 }
 /* On a phone held upright there is no room to play. The game goes on, but we say what to do. */
 @media (orientation: portrait) {

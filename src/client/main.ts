@@ -112,7 +112,7 @@ function openShop(): void {
 
 /** again: goes on playing, so the mouse is captured again. */
 function closeShop(again = true): void {
-  if (!shopping) return;
+  if (!keyboard.shopping) return;
   keyboard.shopping = false;
   shop.show(null);
   const done = (): void => {
@@ -124,7 +124,8 @@ function closeShop(again = true): void {
 }
 
 function showShop(): void {
-  if (!shopping) return;
+  // Between closing it and the moment when the mouse is captured again, shopping is still true.
+  if (!keyboard.shopping) return;
   const has = (game ?? practice)?.prediction.state;
   if (!has || !shopOpen()) return closeShop();
   const { primary, armour, helmet } = has;
@@ -142,6 +143,7 @@ function showTable(): void {
   if (show !== tableShown) screens.table(show ? game : null);
   tableShown = show;
   hud.classList.toggle('results', show);
+  hud.classList.toggle('shopping', keyboard.shopping);
 }
 
 const failed = (e: unknown): void => {
