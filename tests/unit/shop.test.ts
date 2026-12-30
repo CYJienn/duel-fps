@@ -134,6 +134,50 @@ describe('the shop', () => {
     expect(other.canShop(0)).toBe(false);
   });
 
+  it('is not opened again by a pause in the middle of a round, but keeps the time it had left', () => {
+    /** Pauses like a duel whose player reloads the page, and goes on. */
+    const pause = (sim: Simulation): Simulation => new Simulation({ seed: 1, map: HOME, size: 1 }, structuredClone(sim.save()));
+    const shopTicks = (SHOP.liveMs / 1000) * TICK_RATE;
+    const steps = (sim: Simulation, n: number): void => {
+      for (let i = 0; i < n; i++) sim.step();
+    };
+
+    const late = newSim(1);
+    late.players[0]!.money = 9000;
+    run(late, 'live');
+    steps(late, shopTicks + 60);
+    const lateBack = pause(late);
+    expect(lateBack.match.phase).toBe('freeze');
+    expect([lateBack.canShop(0), lateBack.buy(0, 'full')]).toEqual([false, false]);
+    run(lateBack, 'live');
+    expect(lateBack.canShop(0)).toBe(false);
+
+    const early = newSim(1);
+    run(early, 'live');
+    steps(early, shopTicks - 100);
+    const earlyBack = pause(early);
+    expect(earlyBack.canShop(0)).toBe(true);
+    // Only near the start, also while everybody waits to go on.
+    const { x, z } = earlyBack.players[0]!.state;
+    put(earlyBack, 0, x + SHOP.reachM + 1, z);
+    expect(earlyBack.canShop(0)).toBe(false);
+    put(earlyBack, 0, x, z);
+    run(earlyBack, 'live');
+    steps(earlyBack, 90);
+    expect(earlyBack.canShop(0)).toBe(true);
+    steps(earlyBack, 20);
+    expect(earlyBack.canShop(0)).toBe(false);
+
+    // A pause before the start takes nothing away, and the next round has its shop as always.
+    const fresh = pause(newSim(1));
+    run(fresh, 'live');
+    steps(fresh, shopTicks - 5);
+    expect(fresh.canShop(0)).toBe(true);
+    lose(lateBack, 1);
+    run(lateBack, 'freeze');
+    expect(lateBack.canShop(0)).toBe(true);
+  });
+
   it('leaves the gun, the armour and the ammunition to those who lived, and nothing to the others', () => {
     const sim = newSim();
     for (const s of sim.seats) {

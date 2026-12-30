@@ -150,7 +150,7 @@ These are the normal keys. You can change those marked with * in **Settings**, i
 
 ### Money and the shop
 
-The shop is open before the start and for 15 seconds after it, as long as you stay close to where you started.
+The shop is open before the start and for 15 seconds after it, as long as you stay close to where you started. A pause in the middle of a round does not open it again.
 
 | You get | |
 |---|---|
