@@ -1,6 +1,6 @@
 # PLAN: online tactical FPS, 1v1 to 5v5
 
-Written 28 December 2026. **All five phases are live at https://duel-fps.duel-fps.workers.dev and tested there.** Since 29 December the two licensed guns replace our stand-ins. What nobody has tested yet is listed at the end of the phase 5 results. A single-player mode against a bot was added on 29 December, see [Single player](#single-player-against-a-bot-29-december-2026). Practice, own keys and a guide with a demo video followed on the same day, see [Practice](#practice-own-keys-and-the-guide-29-december-2026). Teams, the bomb, two more maps and phones were built on 30 December. It is online since 30 December, 14:29, see [Teams](#teams-the-bomb-two-new-maps-phones-30-december-2026). Money, the shop, Deathmatch, two more guns and a larger Depot came on the evening of the same day. **They are not online yet**, see [Money](#money-the-shop-deathmatch-and-a-larger-depot-30-december-2026).
+Written 28 December 2026. **All five phases are live at https://duel-fps.duel-fps.workers.dev and tested there.** Since 29 December the two licensed guns replace our stand-ins. What nobody has tested yet is listed at the end of the phase 5 results. A single-player mode against a bot was added on 29 December, see [Single player](#single-player-against-a-bot-29-december-2026). Practice, own keys and a guide with a demo video followed on the same day, see [Practice](#practice-own-keys-and-the-guide-29-december-2026). Teams, the bomb, two more maps and phones were built on 30 December. It is online since 30 December, 14:29, see [Teams](#teams-the-bomb-two-new-maps-phones-30-december-2026). Money, the shop, Deathmatch, two more guns and a larger Depot came on the evening of the same day. It is online since 30 December, 21:17, see [Money](#money-the-shop-deathmatch-and-a-larger-depot-30-december-2026).
 
 This is an original game. CS:GO is only the reference for how movement and shooting feel. The name, map, weapon names, spray pattern, models and sounds are our own or properly licensed.
 
@@ -765,7 +765,7 @@ A server step with ten bots takes 0.2 to 0.8 ms on this laptop, depending on the
 
 ### Money, the shop, Deathmatch and a larger Depot (30 December 2026)
 
-**Not online yet.** It is on the branch `feat/shop-and-deathmatch`, and the user approves the pull request.
+**Online since 30 December 2026, 21:17,** commit `70ed9da`, merged with pull request 1.
 
 You asked for eleven things and answered four questions: Deathmatch has rounds without a bomb and without coming back to life, its guns are bought with money, I build the models of the new guns, and Depot gets about twice the floor.
 

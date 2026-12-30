@@ -4,16 +4,14 @@ What is still open. The results of the last update are at the end of section 7 i
 
 ## Where things stand
 
-- **`main` and the live site** https://duel-fps.duel-fps.workers.dev: commit `4077d65`, the team update. Online since 30 December, 14:29.
-- **Branch `feat/shop-and-deathmatch`:** Deathmatch, money, the shop, two guns, guns on the floor, a larger Depot. Network protocol version 9. It waits for the user to approve the pull request.
+- **`main` and the live site** https://duel-fps.duel-fps.workers.dev: commit `70ed9da`, with Deathmatch, money, the shop, two guns, guns on the floor and a larger Depot. Network protocol version 9. Online since 30 December, 21:17.
+- **Checked on the live site:** the files are the new ones, the new Depot loads, and a round of Deathmatch against a bot starts. The frame rate was not measured there.
 
 ## What is left to do
 
-1. **Merge the pull request** after the user has approved it.
-2. **Put it online,** when nobody is playing, and only after a yes from the user. It needs the user's Cloudflare login, so from the laptop: `git checkout main`, `git pull`, `npm ci`, `npm run deploy`. A page that is still open is told to reload.
-3. **Play it** with a real mouse and a real phone. Prices and the numbers of the sniper and the machine gun are starting values in `src/shared/config.ts`.
-4. **Browser tests with the real picture** on the laptop, plugged in: `npx playwright test --workers=1`. In the cloud they run without drawing the 3D scene (`DUEL_NO_PICTURE=1`).
-5. If "shooting with 0 ms added delay" fails again, look at "worst snapshot gap" in its output. The reason of the one failure on the laptop is not known. Do not loosen the limit before it is clear.
+1. **Play it** with a real mouse and a real phone. Prices and the numbers of the sniper and the machine gun are starting values in `src/shared/config.ts`.
+2. **Browser tests with the real picture** on the laptop, plugged in: `npx playwright test --workers=1`. In the cloud they run without drawing the 3D scene (`DUEL_NO_PICTURE=1`).
+3. If "shooting with 0 ms added delay" fails again, look at "worst snapshot gap" in its output. The reason of the one failure on the laptop is not known. Do not loosen the limit before it is clear.
 
 ## Questions for the user
 
@@ -25,6 +23,8 @@ What is still open. The results of the last update are at the end of section 7 i
 
 ## Known traps
 
+- **Putting a version online** needs the user's yes and their Cloudflare login, so it runs on the laptop: `git checkout main`, `git pull`, `npm ci`, `npm run deploy`. Or the user double-clicks `Put Duel FPS online.cmd` in the folder, a file that is not in the repository. It uploads only the commit in its line `TESTED`, so change that line first.
+- For some seconds after an upload the site can answer with the start page instead of its new code, and the page stays dark. Loading it again helps. The wrong answer is not stored.
 - Windows puts programs without a window on four energy-saving cores. `tests/e2e/setup.ts` deals with it. On battery everything is slower, and with the lid closed the laptop sleeps.
 - Never run browser tests on the laptop or deploy while the user is playing.
 - In the cloud Blender works as the Python module `bpy` 5.3.1, on the processor only. Baking Depot takes about 80 minutes there. Heavy work beside the browser tests makes them fail.
