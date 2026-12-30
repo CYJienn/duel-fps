@@ -2,6 +2,19 @@
 
 For the next chat. Read this file, then `CLAUDE.md` (project rules), then section 7 of `PLAN.md` (results of this update). The other documents only when you work on their subject.
 
+## Start here
+
+The work is **not on `main`**. A new cloud chat opens on `main`, so first get the branch. The repository is `CYJienn/duel-fps` (private).
+
+```
+git fetch origin fix/bodies-helmet-knife-aim
+git checkout fix/bodies-helmet-knife-aim
+```
+
+If `src/shared/maps/harbour.json` exists, you are in the right place. Then do "What is left to do" below, in that order.
+
+Limits: do not deploy, do not download the soldier model without the user's yes, nothing that costs money without asking. Only one chat should work on this branch at a time.
+
 ## Where things stand
 
 - **Live site:** https://duel-fps.duel-fps.workers.dev runs commit `0998b1b`, the version before this update. Leave it as it is until the user says to put the new version online.
