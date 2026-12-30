@@ -11,6 +11,13 @@ import type { Setup } from '../../src/shared/protocol.ts';
 /** Set DUEL_URL to run the same tests against a deployed site. */
 export const LIVE = process.env.DUEL_URL ? new URL(process.env.DUEL_URL).origin : null;
 
+/**
+ * Set DUEL_NO_PICTURE=1 on a computer without a graphics chip. The 3D scene is then prepared but not drawn, which is
+ * the only part that is too slow there. Rules, input, network, sound and menus run as always and no limit changes.
+ * Such a run says nothing about how the game looks or how fast it draws.
+ */
+const NO_PICTURE = process.env.DUEL_NO_PICTURE === '1';
+
 /** On the live site the graphics download shares the slowed connection with the first messages. */
 const JOIN_MS = LIVE ? 20_000 : 5000;
 
@@ -101,6 +108,9 @@ export async function newPlayer(browser: Browser, proxy: Proxy, errors: string[]
   const context = await browser.newContext({
     ...(LIVE ? { proxy: { server: `http://localhost:${proxy.port}` } } : {}),
     ...(o.phone ? { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 } : {}),
+  });
+  if (NO_PICTURE) await context.addInitScript(() => {
+    for (const k of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced'] as const) WebGL2RenderingContext.prototype[k] = () => undefined;
   });
   await context.addInitScript(({ setup, briefed }) => {
     // What the browser reports as mouse movement, for the case that a view turns and nobody knows why.

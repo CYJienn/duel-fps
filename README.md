@@ -216,7 +216,7 @@ $env:GIT_LFS_SKIP_SMUDGE = "1"; git clone https://github.com/CYJienn/duel-fps.gi
 | `npm run build` | Only builds, into `dist/` |
 | `npm run typecheck` | Checks all types |
 | `npm test` | Unit and room tests |
-| `npm run test:e2e` | Two real browsers play against each other (about 6 minutes) |
+| `npm run test:e2e` | Two real browsers play against each other (about 20 minutes with `-- --workers=1`). On a computer without a graphics chip set `DUEL_NO_PICTURE=1`: everything runs, but the 3D scene is not drawn |
 | `npm run deploy` | Checks types, builds and puts the game online |
 
 ---
