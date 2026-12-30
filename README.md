@@ -166,8 +166,8 @@ The shop is open before the start and for 15 seconds after it, as long as you st
 | You can buy | |
 |---|---|
 | 1 Rifle | $2,700 |
-| 2 Sniper | $4,750 |
-| 3 Machine gun | $4,200 |
+| 2 Sniper | $2,500 |
+| 3 Machine gun | $3,000 |
 | 4 Armour | $650 |
 | 5 Armour and helmet | $1,000, or $350 for the helmet alone |
 | 6 Grenade | $300. You can carry one |

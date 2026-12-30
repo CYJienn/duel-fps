@@ -73,9 +73,9 @@ dir  = aim direction, offset by r = cone * rand(), angle = 2π * rand()
 | Magazine / spare / reload | 30 / 90 / 2.5 s | 13 / 39 / 2.1 s | 5 / 15 / 3.3 s | 100 / 100 / 5.2 s |
 | Cone crouch / stand / run / jump (mrad) | 4.5 / 6 / 160 / 140 | 5 / 6.5 / 20 / 100 | 45 / 60 / 400 / 400, x0.045 in the scope | 6 / 10 / 190 / 190 |
 | Running speed | 5.46 m/s | 6.1 m/s | 5.0 m/s | 4.6 m/s |
-| Price / money for a kill | 2700 / 300 | – / 300 | 4750 / 100 | 4200 / 300 |
+| Price / money for a kill | 2700 / 300 | – / 300 | 2500 / 100 | 3000 / 300 |
 
-The user asked for the last two: a sniper with few rounds and much damage, and a machine gun with many rounds and a slow reload. One hit of the sniper kills through armour, except in the legs. From the hip it hits nobody far away.
+The user asked for the last two: a sniper with few rounds and much damage, and a machine gun with many rounds and a slow reload. One hit of the sniper kills through armour, except in the legs. From the hip it hits nobody far away. **Prices are the user's rule since 31 December:** the sniper a little cheaper than the rifle, because it is hard to use, and the machine gun a little dearer. They were 4750 and 4200 before.
 
 **Knife:** a slice from right to left. One slice kills, whatever the armour (the user's rule since 30 December). 1.7 m, 2 slices a second, 6.35 m/s, no headshots, no reach through walls. The server judges a slice like a shot, with lag compensation.
 

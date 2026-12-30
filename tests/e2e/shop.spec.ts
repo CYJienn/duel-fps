@@ -53,10 +53,11 @@ test('deathmatch: money, the shop, a gun that changes hands, crosses and the tab
   await a.keyboard.up('Tab');
   await expect(a.locator('#table')).toBeHidden();
   expect(await inGame(a, 'game.floor.fallen')).toEqual([]);
-  // Too expensive things cannot be bought, and the mouse belongs to the shop while it is open.
+  // The mouse belongs to the shop while it is open.
   await a.keyboard.press('KeyB');
   await expect(a.locator('#shop')).toBeVisible();
-  await expect(a.locator('#buy-sniper')).toBeDisabled();
+  await expect(a.locator('#buy-sniper')).toContainText('$2,500');
+  await expect(a.locator('#buy-heavy')).toContainText('$3,000');
   expect(await inGame(a, 'mouse.locked')).toBe(false);
   await a.locator('#buy-vest').click();
   await expect(a.locator('#buy-vest')).toContainText('Yours');
@@ -68,6 +69,8 @@ test('deathmatch: money, the shop, a gun that changes hands, crosses and the tab
   // The shop is still open when buying ends. The match goes on without a page in front of it, and the next key takes the mouse.
   await a.keyboard.press('KeyB');
   await expect(a.locator('#shop')).toBeVisible();
+  // What costs more than the money that is left cannot be bought.
+  await expect(a.locator('#buy-sniper')).toBeDisabled();
   await a.waitForFunction(() => !(window as any).duel.game.table.shop, null, { timeout: 40_000 });
   await expect(a.locator('#shop')).toBeHidden();
   await a.waitForTimeout(500);

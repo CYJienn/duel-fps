@@ -4,9 +4,8 @@ What is still open. The results of the last update are at the end of section 7 i
 
 ## Where things stand
 
-- **`main` and the live site** https://duel-fps.duel-fps.workers.dev: commit `70ed9da`, with Deathmatch, money, the shop, two guns, guns on the floor and a larger Depot. Network protocol version 9. Online since 30 December, 21:17.
-- **Checked on the live site:** the files are the new ones, the new Depot loads, and a round of Deathmatch against a bot starts. The frame rate was not measured there.
-- **Branch `feat/grenades-and-sprint`:** grenade and flashbang, sprint, signs for steps and shots on the small map, a helmet that stops one headshot, results only on the button. Network protocol version 10. It waits for the user to approve the pull request.
+- **The live site** https://duel-fps.duel-fps.workers.dev: commit `584aba6`, with grenades, a flashbang, sprint, signs on the small map and stronger helmets. Network protocol version 10. Online since 31 December, 01:10. Checked: the files on the site are the new ones. Nobody has looked at the frame rate there.
+- **Branch `feat/cheaper-sniper`:** the sniper for 2,500 $ and the machine gun for 3,000 $. It waits for the user to approve the pull request, and then it has to be put online.
 
 ## What is left to do
 

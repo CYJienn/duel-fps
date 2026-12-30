@@ -114,7 +114,10 @@ test('friends choose places, swap, watch, and bots fill the rest', async ({ brow
   const fell = dead === c ? 0 : 5;
   for (const p of [a, b, c]) {
     await expect.poll(() => inGame<boolean>(p, `game.phase !== 'live' || game.floor.fallen.some((f) => f.seat === ${fell})`)).toBe(true);
-    expect(await inGame<number>(p, '[...game.views.values()].filter((v) => !v.alive && renderer.bodyOf(v.seat)?.root.visible).length')).toBe(0);
+    const bodies = (of: string): Promise<number> => inGame<number>(p, `[...game.views.values()].filter((v) => !v.alive && ${of} && renderer.bodyOf(v.seat)?.root.visible).length`);
+    expect(await bodies(`v.seat === ${fell}`)).toBe(0);
+    // A bot may have fallen a moment ago. Its body has a second as well, and no longer.
+    await expect.poll(() => bodies(`v.seat !== ${fell}`), { timeout: 2500, intervals: [100] }).toBe(0);
   }
   await a.screenshot({ path: 'test-results/bodies.png' });
   expect(errors).toEqual([]);
