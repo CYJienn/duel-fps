@@ -1,6 +1,7 @@
 // Films the scripted match, one picture after the other, so the video never stutters whatever the computer does.
 // Usage: node tools/demo/record.mjs <empty folder for the pictures> [first second] [last second] [pictures per second]
 // Two halves can be filmed at the same time: give each its own DEMO_PORT.
+// Without a graphics chip a picture in high quality takes 15 s. DEMO_QUALITY=medium or low is faster.
 // The page is small and its dots are fine, so the numbers on screen stay readable in a small video.
 // Then: blender -b --factory-startup -P tools/demo/encode.py -- <that folder> public/assets/demo.mp4
 import { mkdirSync } from 'node:fs';
@@ -16,7 +17,7 @@ const browser = await chromium.launch({ channel: 'chrome', args: ['--force_high_
 try {
   const page = await browser.newPage({ viewport: { width: 960, height: 540 }, deviceScaleFactor: 4 / 3 });
   page.on('pageerror', (e) => console.log('ERROR', e.message));
-  await page.goto(`http://localhost:${PORT}/tools/demo/index.html`);
+  await page.goto(`http://localhost:${PORT}/tools/demo/index.html?quality=${process.env.DEMO_QUALITY ?? 'high'}`);
   await page.waitForFunction(() => 'loading' in window, null, { timeout: 15000 });
   await page.evaluate(() => window.loading);
   const ticks = 60 / +rate;

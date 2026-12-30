@@ -6,7 +6,7 @@ import { Game } from '../../src/client/game.ts';
 import type { Mouse } from '../../src/client/input/mouse.ts';
 import { Prediction } from '../../src/client/net/prediction.ts';
 import { Renderer } from '../../src/client/render/renderer.ts';
-import { TICK_MS } from '../../src/shared/config.ts';
+import { TICK_MS, type Quality } from '../../src/shared/config.ts';
 import { DEFAULT_LOOK } from '../../src/shared/look.ts';
 import { HOME } from '../../src/shared/map.ts';
 import { buttonsIn } from '../../src/shared/match.ts';
@@ -24,7 +24,7 @@ document.body.append(page.getElementById('hud')!, page.getElementById('scope')!)
 document.getElementById('hud')!.hidden = false;
 const { Hud } = await import('../../src/client/ui/hud.ts');
 
-const renderer = new Renderer(document.querySelector('canvas')!, 'high');
+const renderer = new Renderer(document.querySelector('canvas')!, (new URLSearchParams(location.search).get('quality') ?? 'high') as Quality);
 const mouse = { yaw: 0, pitch: 0 } as Mouse;
 const silent = new Proxy({}, { get: () => () => undefined }) as AudioEngine;
 const combat = new Combat(renderer, new Hud(), silent, mouse);
