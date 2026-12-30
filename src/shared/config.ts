@@ -201,7 +201,7 @@ export const WEAPONS: readonly [WeaponSpec, WeaponSpec, WeaponSpec, WeaponSpec, 
     magazine: 5, spare: 15, reloadSeconds: 3.3, deploySeconds: 1.1, runSpeed: 5,
     cone: { crouch: 45, stand: 60, run: 400, jump: 400 },
     conePerShot: 60, coneRecovery: 0.7, coneLanding: 60, tagSpeed: 0.3,
-    aim: { zoom: 3.6, cone: 0.045, speed: 0.4 }, scope: true, price: 4750, reward: 100,
+    aim: { zoom: 3.6, cone: 0.045, speed: 0.4 }, scope: true, price: 2500, reward: 100,
   },
   {
     // A hundred rounds without a break, but slow to carry, to take out and above all to reload.
@@ -209,7 +209,7 @@ export const WEAPONS: readonly [WeaponSpec, WeaponSpec, WeaponSpec, WeaponSpec, 
     magazine: 100, spare: 100, reloadSeconds: 5.2, deploySeconds: 1.1, runSpeed: 4.6,
     cone: { crouch: 6, stand: 10, run: 190, jump: 190 },
     conePerShot: 5, coneRecovery: 0.42, coneLanding: 50, tagSpeed: 0.45,
-    aim: { zoom: 1.4, cone: 0.65, speed: 0.6 }, scope: false, price: 4200, reward: 300,
+    aim: { zoom: 1.4, cone: 0.65, speed: 0.6 }, scope: false, price: 3000, reward: 300,
   },
   {
     // The damage in the middle of the blast. See THROW for the rest.

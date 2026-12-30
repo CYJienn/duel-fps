@@ -99,6 +99,11 @@ describe('the shop', () => {
     // Only the part that is missing is paid for.
     expect(priceFor('full', { ...NOTHING, armour: COMBAT.armour })).toBe(ARMOUR.helmet);
     expect(priceFor('full', { ...NOTHING, armour: 40, helmet: true })).toBe(ARMOUR.vest);
+    // The sniper is hard to use, so it is a little cheaper than the rifle. The machine gun is a little dearer.
+    const [sniper, rifle, heavy] = ([SNIPER, RIFLE, HEAVY] as const).map((g) => WEAPONS[g].price) as [number, number, number];
+    expect(sniper).toBeLessThan(rifle);
+    expect(heavy).toBeGreaterThan(rifle);
+    expect(heavy - sniper).toBeLessThanOrEqual(1000);
     // Nobody can buy a big gun in a pistol round, but everybody a vest.
     expect(Math.min(...([RIFLE, SNIPER, HEAVY] as const).map((g) => WEAPONS[g].price))).toBeGreaterThan(MONEY.start);
     expect(ARMOUR.vest).toBeLessThanOrEqual(MONEY.start);

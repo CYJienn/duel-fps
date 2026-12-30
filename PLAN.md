@@ -1,6 +1,6 @@
 # PLAN: online tactical FPS, 1v1 to 5v5
 
-Written 28 December 2026. **All five phases are live at https://duel-fps.duel-fps.workers.dev and tested there.** Since 29 December the two licensed guns replace our stand-ins. What nobody has tested yet is listed at the end of the phase 5 results. A single-player mode against a bot was added on 29 December, see [Single player](#single-player-against-a-bot-29-december-2026). Practice, own keys and a guide with a demo video followed on the same day, see [Practice](#practice-own-keys-and-the-guide-29-december-2026). Teams, the bomb, two more maps and phones were built on 30 December. It is online since 30 December, 14:29, see [Teams](#teams-the-bomb-two-new-maps-phones-30-december-2026). Money, the shop, Deathmatch, two more guns and a larger Depot came on the evening of the same day. It is online since 30 December, 21:17, see [Money](#money-the-shop-deathmatch-and-a-larger-depot-30-december-2026). Grenades, a flashbang, sprint, signs on the small map and stronger helmets came later the same evening. **They are not online yet**, see [Grenades](#grenades-sprint-signs-on-the-small-map-stronger-helmets-30-december-2026-evening).
+Written 28 December 2026. **All five phases are live at https://duel-fps.duel-fps.workers.dev and tested there.** Since 29 December the two licensed guns replace our stand-ins. What nobody has tested yet is listed at the end of the phase 5 results. A single-player mode against a bot was added on 29 December, see [Single player](#single-player-against-a-bot-29-december-2026). Practice, own keys and a guide with a demo video followed on the same day, see [Practice](#practice-own-keys-and-the-guide-29-december-2026). Teams, the bomb, two more maps and phones were built on 30 December. It is online since 30 December, 14:29, see [Teams](#teams-the-bomb-two-new-maps-phones-30-december-2026). Money, the shop, Deathmatch, two more guns and a larger Depot came on the evening of the same day. It is online since 30 December, 21:17, see [Money](#money-the-shop-deathmatch-and-a-larger-depot-30-december-2026). Grenades, a flashbang, sprint, signs on the small map and stronger helmets came later the same evening and are online since 31 December, 01:10, see [Grenades](#grenades-sprint-signs-on-the-small-map-stronger-helmets-30-december-2026-evening).
 
 This is an original game. CS:GO is only the reference for how movement and shooting feel. The name, map, weapon names, spray pattern, models and sounds are our own or properly licensed.
 
@@ -831,7 +831,7 @@ Real pictures of the guns, the new Depot, the shop, the table and the phone butt
 
 ### Grenades, sprint, signs on the small map, stronger helmets (30 December 2026, evening)
 
-**Not online yet.** It is on the branch `feat/grenades-and-sprint`, and the user approves the pull request.
+**Online since 31 December 2026, 01:10,** commit `584aba6`, merged with pull request 4. Pull request 3 came with it: a pause in the middle of a round no longer opens the shop again.
 
 | You asked for | What it is now |
 |---|---|
@@ -872,6 +872,10 @@ Real pictures of both grenades in the hand, the throw, the explosions, the oppon
 - Several real people in one match. The damage, prices and times of the grenades are starting values.
 
 **The demo video is still the one from before.** Nothing in it is wrong, but it shows no grenades and no sprint. The guide explains both in words.
+
+**Prices, 31 December:** you found the sniper too expensive for a gun that is hard to use. It now costs 2,500 $ (before 4,750), a little less than the rifle with 2,700, and the machine gun 3,000 $ (before 4,200). A kill with the sniper still pays only 100 $ instead of 300. In 100 rounds for each team size and mode, medium bots now carry a sniper or a machine gun in 12 to 16% of the cases (before about 5%), and the attackers win 45 to 64%, as before. **What to watch:** one hit above the legs kills, also through armour. If people who aim well buy nothing else, the price or the reward has to change.
+
+The test with friends and bots failed once meanwhile. It counted every body on the map, also that of a bot that had fallen less than a second before. It now looks at the right one, and passed five times in a row.
 
 ---
 
