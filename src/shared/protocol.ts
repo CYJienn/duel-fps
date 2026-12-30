@@ -25,9 +25,6 @@ export interface Setup {
   size: TeamSize;
   mode: Mode;
   map: MapId | 'random';
-  /** Bots take the empty places. */
-  bots: boolean;
-  level: BotLevel;
 }
 
 export type ClientMessage =
@@ -37,6 +34,8 @@ export type ClientMessage =
   | { t: 'sit'; seat: number }
   /** Only the owner, and only between matches. */
   | { t: 'setup'; setup: Setup }
+  /** The owner puts a bot on an empty place, changes how good it is, or takes it away with null. Without a seat: on all empty places, or all bots. */
+  | { t: 'bot'; seat: number | null; level: BotLevel | null }
   | { t: 'start' }
   /** This browser has the map and could play on it. */
   | { t: 'loaded'; map: MapId }
@@ -50,9 +49,9 @@ const seatFrom = (v: unknown): number | null => (Number.isInteger(v) && (v as nu
 export function setupFrom(raw: unknown): Setup | null {
   if (typeof raw !== 'object' || raw === null) return null;
   // A choice that was saved before there were two modes is a classic one.
-  const { size, mode = 'classic', map, bots, level } = raw as Record<string, unknown>;
-  if (!TEAM.sizes.includes(size as TeamSize) || !isMode(mode) || !(map === 'random' || isMapId(map)) || typeof bots !== 'boolean' || !isBotLevel(level)) return null;
-  return { size: size as TeamSize, mode, map, bots, level };
+  const { size, mode = 'classic', map } = raw as Record<string, unknown>;
+  if (!TEAM.sizes.includes(size as TeamSize) || !isMode(mode) || !(map === 'random' || isMapId(map))) return null;
+  return { size: size as TeamSize, mode, map };
 }
 
 /** Drops control and direction-override characters. The page still escapes names when showing them. */
@@ -86,6 +85,11 @@ export function parseClientMessage(text: string): ClientMessage | null {
       const setup = setupFrom(o.setup);
       return setup && { t: 'setup', setup };
     }
+    case 'bot': {
+      const seat = o.seat === null ? null : seatFrom(o.seat);
+      if ((seat === null && o.seat !== null) || (o.level !== null && !isBotLevel(o.level))) return null;
+      return { t: 'bot', seat, level: o.level };
+    }
     case 'start':
       return { t: 'start' };
     case 'buy':
@@ -109,6 +113,8 @@ export interface PlayerInfo {
   look: Look;
   /** Null for a person. */
   bot: BotLevel | null;
+  /** A bot that finishes the match for somebody who has left. After the match the place is empty again. */
+  gone: boolean;
   connected: boolean;
   /** Their browser does not have the map yet. */
   loading: boolean;

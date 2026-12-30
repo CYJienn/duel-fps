@@ -8,17 +8,20 @@ test('friends choose places, swap, watch, and bots fill the rest', async ({ brow
   const proxy = await openProxy(30);
   const errors: string[] = [];
   const [{ page: a }, { page: b }, { page: c }] = [
-    await newPlayer(browser, proxy, errors, { setup: { size: 2, mode: 'classic', map: 'harbour', bots: true, level: 'easy' } }), await newPlayer(browser, proxy, errors), await newPlayer(browser, proxy, errors)];
+    await newPlayer(browser, proxy, errors, { setup: { size: 2, mode: 'classic', map: 'harbour' } }), await newPlayer(browser, proxy, errors), await newPlayer(browser, proxy, errors)];
   const link = await create(a, proxy, 'Ann');
   await accept(b, link, 'Ben');
   await accept(c, link, 'Cat');
   expect(await Promise.all([a, b, c].map(async (p) => (await look(p)).seat))).toEqual([0, 5, 1]);
   await expect(a.locator('#sit-6')).toHaveText('Join');
-  await expect(a.getByText('A bot takes this place')).toHaveCount(1);
+  // The last place stays empty until the host puts a bot there.
+  await expect(a.locator('#add-6')).toHaveText('Add bot');
+  await expect(a.locator('[id^=add-]')).toHaveCount(1);
 
   // Only the host chooses. Everybody sees the choice at once.
   await expect(b.locator('.setup')).toHaveCount(0);
-  await expect(b.getByText('Ann can change this.')).toBeVisible();
+  await expect(b.getByText('Ann can change this and add bots.')).toBeVisible();
+  await expect(b.locator('[id^=add-], #fill')).toHaveCount(0);
   await a.locator('label:has(input[name=size][value="3"])').click();
   await expect(b.getByText('3 against 3').first()).toBeVisible();
   await a.locator('label:has(input[name=map][value="oldtown"])').click();
@@ -34,12 +37,29 @@ test('friends choose places, swap, watch, and bots fill the rest', async ({ brow
   await a.screenshot({ path: 'test-results/swap.png' });
   await a.locator('#sit-10').click();
   await expect.poll(async () => [(await look(a)).seat, (await look(c)).seat]).toEqual([10, 0]);
+  // Bots: one that is expert, one that is hard, taken away again, and the rest at once. Everybody sees each of them.
+  await a.locator('label:has(input[name=level][value="hard"])').click();
+  await a.locator('#add-6').click();
+  await a.locator('#level-6').selectOption('expert');
+  await a.locator('#add-7').click();
+  await expect(b.getByText('Bot, expert')).toBeVisible();
+  await expect(b.getByText('Bot, hard')).toBeVisible();
+  await a.locator('#remove-7').click();
+  await expect(b.getByText('Bot, hard')).toHaveCount(0);
+  await a.locator('label:has(input[name=level][value="easy"])').click();
+  await a.locator('#fill').click();
+  // The buttons are for all bots at once, the list beside a name is for one.
+  await expect(b.getByText('Bot, easy')).toHaveCount(4);
+  await a.locator('#level-6').selectOption('expert');
+  await expect(b.getByText('Bot, easy')).toHaveCount(3);
+  await expect(a.locator('#fill')).toBeDisabled();
+  await a.screenshot({ path: 'test-results/bots.png' });
   // The host stays the host, also while watching.
   await expect(a.locator('#start')).toBeEnabled({ timeout: 40_000 });
   await a.locator('#start').click();
   for (const p of [a, b, c]) await p.locator('#play').click({ timeout: 40_000 });
   // Teal has Cat and two bots, orange has Ben and two bots.
-  expect(await inGame(c, 'game.room.seats.map((p) => p && [p.name, p.bot !== null]).slice(0, 10).map((p) => p && p[1])')).toEqual([false, true, true, null, null, false, true, true, null, null]);
+  expect(await inGame(c, 'game.room.seats.slice(0, 10).map((p) => p && (p.bot ?? p.name))')).toEqual(['Cat', 'easy', 'easy', null, null, 'Ben', 'expert', 'easy', null, null]);
   // Cat always sees her team, on the small map and by name. Nobody has a helmet in the first round.
   await phase(c, 'live', 30_000);
   for (const p of [a, b, c]) await expect.poll(() => closedOnFloor(p)).toBe(true);
@@ -127,7 +147,7 @@ test('friends choose places, swap, watch, and bots fill the rest', async ({ brow
 test('a phone: every button is in reach, two thumbs move, turn and shoot', async ({ browser }) => {
   test.setTimeout(120_000);
   const proxy = await openProxy(0);
-  const { page, errors } = await newPlayer(browser, proxy, [], { setup: { size: 2, mode: 'classic', map: 'depot', bots: true, level: 'easy' }, phone: true });
+  const { page, errors } = await newPlayer(browser, proxy, [], { setup: { size: 2, mode: 'classic', map: 'depot' }, phone: true });
   await page.goto(`${originOf(proxy)}/?test`);
   // The start page fits: nothing is cut off at the sides.
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

@@ -102,7 +102,7 @@ export const closedOnFloor = (page: Page): Promise<boolean> => page.evaluate(`((
 })()`) as Promise<boolean>;
 
 /** What the owner of a room has chosen before. Without one the page starts as it does for everybody. */
-export const DUEL: Setup = { size: 1, mode: 'classic', map: 'depot', bots: false, level: 'easy' };
+export const DUEL: Setup = { size: 1, mode: 'classic', map: 'depot' };
 
 /** briefed: has seen the guide before. */
 export async function newPlayer(browser: Browser, proxy: Proxy, errors: string[] = [], o: { setup?: Setup; briefed?: boolean; phone?: boolean } = {}): Promise<{ page: Page; errors: string[] }> {

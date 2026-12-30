@@ -1,4 +1,4 @@
-import { MATCH, placeOf, TEAM, teamOf, WEAPONS, type Team } from '../../shared/config.ts';
+import { MATCH, placeOf, TEAM, teamOf, WEAPONS, type BotLevel, type Team } from '../../shared/config.ts';
 import { MAPS } from '../../shared/map.ts';
 import type { PlayerInfo, Setup } from '../../shared/protocol.ts';
 import type { Game, Link } from '../game.ts';
@@ -9,7 +9,7 @@ import { byId, h } from './dom.ts';
 import { guideParts } from './guide.ts';
 import { icon, WEAPON_ICONS } from './icons.ts';
 import {
-  BOT_TEXT, loadName, loadSetup, lookControls, MODE_TEXT, modeControl, practiceControls, saveName, saveSetup, setupControls, sizeControl, sizeText, type PracticeChoice,
+  BOT_TEXT, botControls, levelPick, loadBotLevel, loadName, loadSetup, lookControls, MODE_TEXT, modeControl, practiceControls, saveName, saveSetup, setupControls, sizeControl, sizeText, type PracticeChoice,
 } from './settings.ts';
 import { dollars } from './shop.ts';
 
@@ -48,7 +48,7 @@ function nameField(): { row: HTMLElement; read: () => string } {
   return { row: h('div', {}, h('label', { htmlFor: 'name' }, 'Your name'), input), read };
 }
 
-export type Create = (name: string, setup: Setup) => Promise<string | null>;
+export type Create = (name: string, setup: Setup, bots: BotLevel | null) => Promise<string | null>;
 
 /** The other pages that the start page leads to. */
 export interface Ways {
@@ -63,12 +63,12 @@ export function home(create: Create, ways: Ways): void {
   const error = h('p', { cls: 'bad' });
   const setup = loadSetup();
   const buttons: HTMLButtonElement[] = [];
-  const start = (text: string, cls: string, bots: () => boolean): HTMLButtonElement => {
+  const start = (text: string, cls: string, bots: () => BotLevel | null): HTMLButtonElement => {
     const go = h('button', { cls }, text);
     go.onclick = async () => {
       for (const b of buttons) b.disabled = true;
       go.textContent = 'Creating…';
-      error.textContent = (await create(name.read(), { ...setup, bots: bots() })) ?? '';
+      error.textContent = (await create(name.read(), setup, bots())) ?? '';
       go.textContent = text;
       for (const b of buttons) b.disabled = false;
     };
@@ -86,8 +86,8 @@ export function home(create: Create, ways: Ways): void {
       setup.mode = mode;
       saveSetup(setup);
     }),
-    // In a duel nobody wants a bot to start before the friend is there. The owner can still call one in.
-    h('div', { cls: 'row' }, start('Battle with friends', 'primary grow', () => setup.size > 1), start('Play against bots', 'grow', () => true)),
+    // With friends every place is empty. The owner adds bots in the room.
+    h('div', { cls: 'row' }, start('Battle with friends', 'primary grow', () => null), start('Play against bots', 'grow', loadBotLevel)),
     error,
     h('div', { cls: 'row alone' }, h('button', { cls: 'grow', onclick: ways.practice }, 'Practice'),
       h('button', { cls: 'grow', onclick: ways.guide }, 'How to play')),
@@ -165,32 +165,44 @@ function stateOf(game: Game, p: PlayerInfo): [cls: string, text: string] {
   return game.room!.phase === 'lobby' || game.room!.phase === 'ended' ? ['ready', 'ready'] : ['wait', ''];
 }
 
-/** One place: who has it, and a button to take it, to ask for it or to give ours for it. */
+/** Between two matches, when the teams and the bots can be changed. */
+const isBetween = (game: Game): boolean => game.room!.phase === 'lobby' || game.room!.phase === 'ended';
+/** Who has this place. A bot that only finished the last match for somebody does not count. */
+const holder = (game: Game, seat: number): PlayerInfo | null => {
+  const p = game.room!.seats[seat];
+  return p && !(p.gone && isBetween(game)) ? p : null;
+};
+
+/** One place: who has it, and a button to take it, to ask for it or to give ours for it. The owner also puts bots there. */
 function seatRow(game: Game, seat: number, empty: string): HTMLElement {
   const room = game.room!;
-  const p = room.seats[seat];
+  const p = holder(game, seat);
   const { me } = game;
   const mine = seat === game.seat;
-  const between = room.phase === 'lobby' || room.phase === 'ended';
+  const between = isBetween(game);
   const watching = seat >= TEAM.players;
+  const chief = game.isOwner && between && !watching;
   const ask = (text: string, cls = 'small'): HTMLElement => h('button', { cls, type: 'button', id: `sit-${seat}`, onclick: () => game.sit(seat) }, text);
   let button: HTMLElement | null = null;
   if (mine) button = me?.wants != null ? h('button', { cls: 'small', id: 'stay', onclick: () => game.sit(seat) }, 'Cancel request') : null;
   else if (me?.wants === seat) button = h('span', { cls: 'wait' }, between ? 'asked' : 'from the next round');
-  else if (!p) button = between || watching ? ask(watching ? 'Watch' : 'Join') : null;
+  else if (!p) button = between || watching || room.setup.size > 1 ? ask(watching ? 'Watch' : 'Join') : null;
   else if (p.bot) button = between || room.setup.size > 1 || game.team === null ? ask('Take over') : null;
   else if (between) button = p.wants === game.seat ? ask('Swap', 'small primary') : ask('Ask to swap');
   const [cls, text] = p ? stateOf(game, p) : ['wait', ''];
+  const bots = !chief ? [] : !p ? [h('button', { cls: 'small', type: 'button', id: `add-${seat}`, onclick: () => game.bot(seat, loadBotLevel()) }, 'Add bot')]
+    : p.bot ? [h('button', { cls: 'small', type: 'button', id: `remove-${seat}`, ariaLabel: `Remove ${p.name}`, onclick: () => game.bot(seat, null) }, 'Remove')] : [];
   return h('li', { cls: mine ? 'mine' : '' },
-    h('span', { cls: p ? 'who' : 'who wait' }, p ? p.name + (mine ? ' (you)' : '') : empty, room.owner === seat && h('small', {}, 'host')),
-    p && p.wants === game.seat ? h('span', { cls: 'asks' }, 'wants your place') : h('span', { cls }, text), button);
+    h('span', { cls: p ? 'who' : 'who wait' }, p ? p.name + (mine ? ' (you)' : '') : empty, room.owner === seat && h('small', {}, 'host'), chief && p !== null && p.bot !== null && h('small', {}, 'bot')),
+    p && p.wants === game.seat ? h('span', { cls: 'asks' }, 'wants your place') : chief && p?.bot ? levelPick(seat, p.bot, (level) => game.bot(seat, level)) : h('span', { cls }, text),
+    button, ...bots);
 }
 
 function seatLists(game: Game): HTMLElement {
   const { setup } = game.room!;
   const list = (title: string, cls: string, seats: number[], empty: string): HTMLElement =>
     h('div', { cls: `side ${cls}` }, h('h3', {}, title), h('ul', { cls: 'players' }, ...seats.map((s) => seatRow(game, s, empty))));
-  const team = (t: Team): HTMLElement => list(TEAM.names[t], `team${t}`, Array.from({ length: setup.size }, (_, i) => t * TEAM.size + i), setup.bots ? 'A bot takes this place' : 'Empty');
+  const team = (t: Team): HTMLElement => list(TEAM.names[t], `team${t}`, Array.from({ length: setup.size }, (_, i) => t * TEAM.size + i), 'Empty');
   return h('div', { cls: 'sides' }, team(0), team(1),
     list('Spectators', 'watchers', Array.from({ length: TEAM.spectators }, (_, i) => TEAM.players + i), 'Empty'));
 }
@@ -260,12 +272,14 @@ export function lobby(game: Game, ways: LobbyWays): void {
     }
   };
   const players = room.seats.slice(0, TEAM.players);
-  const both = [0, 1].every((t) => players.some((p, s) => p && p.connected && !p.bot && Math.floor(s / TEAM.size) === t));
+  const used = players.map((_, s) => s).filter((s) => placeOf(s) < setup.size);
+  const bots = used.filter((s) => holder(game, s)?.bot);
+  const both = [0, 1].every((t) => used.some((s) => teamOf(s) === t && holder(game, s)?.connected));
   const anybody = players.some((p) => p && !p.bot && p.connected);
-  const ready = anybody && (setup.bots || both);
+  const ready = anybody && both;
   const slow = room.seats.filter((p) => p && p.loading && p.connected && p !== game.me).map((p) => p!.name);
-  const { title, text } = ended ? ending(game) : { title: both || setup.bots ? sizeText(setup.size) : 'Waiting for your friends', text: 'Send this link to your friends. Everybody can choose a place in either team.' };
-  const hint = !anybody ? 'Nobody plays yet: take a place in a team.' : !ready ? 'The other team is still empty. Wait for a friend, or let bots fill the empty places.'
+  const { title, text } = ended ? ending(game) : { title: both ? sizeText(setup.size) : 'Waiting for your friends', text: 'Send this link to your friends. Everybody can choose a place in either team.' };
+  const hint = !anybody ? 'Nobody plays yet: take a place in a team.' : !ready ? game.isOwner ? 'The other team is still empty. Wait for a friend, or add a bot.' : 'The other team is still empty.'
     : slow.length > 0 ? `${slow.join(' and ')} ${slow.length > 1 ? 'are' : 'is'} still loading the map.` : '';
   const owner = room.owner === null ? null : room.seats[room.owner];
 
@@ -278,8 +292,9 @@ export function lobby(game: Game, ways: LobbyWays): void {
         ? h('div', { cls: 'setup' }, ...setupControls(setup, (s) => {
           saveSetup(s);
           game.setup(s);
-        }))
-        : h('p', { cls: 'keys' }, `${sizeText(setup.size)} · ${MODE_TEXT[setup.mode][0]} · ${mapName(setup.map)} · ${setup.bots ? `Bots fill empty places (${BOT_TEXT[setup.level][0]})` : 'No bots'}. ${owner?.name ?? 'The host'} can change this.`),
+        }), botControls(used.filter((s) => !holder(game, s)).length, bots.length,
+          (level) => bots.forEach((s) => game.bot(s, level)), () => game.bot(null, loadBotLevel()), () => game.bot(null, null)))
+        : h('p', { cls: 'keys' }, `${sizeText(setup.size)} · ${MODE_TEXT[setup.mode][0]} · ${mapName(setup.map)}. ${owner?.name ?? 'The host'} can change this and add bots.`),
       h('div', { cls: 'foot' },
         hint !== '' && h('p', { cls: 'hint' }, hint),
         h('div', { cls: 'row' },

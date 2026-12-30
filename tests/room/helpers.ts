@@ -83,7 +83,7 @@ export async function until(cond: () => boolean, ms = 6000): Promise<void> {
 }
 
 /** Without anything else it is a duel between two people on the first map. */
-export async function createRoom(query = 'size=1&bots=0'): Promise<string> {
+export async function createRoom(query = 'size=1'): Promise<string> {
   const r = await SELF.fetch(`${ORIGIN}/api/rooms?map=depot&${query}`, { method: 'POST', headers: { Origin: ORIGIN, 'CF-Connecting-IP': crypto.randomUUID() } });
   expect(r.status).toBe(201);
   return ((await r.json()) as { id: string }).id;

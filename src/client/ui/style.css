@@ -194,11 +194,13 @@ button:disabled { opacity: 0.5; cursor: default; }
 .watchers .players { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; }
 .players li { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 3px 2px; border-bottom: 1px solid var(--line); font-size: 15px; }
 .players li.mine { background: #ffffff0d; }
-.players .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.players .who { flex: 1 1 60px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .players small { margin-left: 8px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 3px; font-size: 12px; color: var(--dim); }
 .players li > span:not(.who) { font-size: 14px; white-space: nowrap; }
 .asks { color: var(--accent); }
 button.small { padding: 5px 11px; font-size: 14px; white-space: nowrap; }
+select.small { width: auto; padding: 5px 8px; font-size: 14px; }
+.botbox .row { margin-top: 10px; }
 .setup { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; }
 .lobby .tables { margin-top: 18px; }
 .tones { margin: 16px 0 0; padding: 0; border: 0; }

@@ -1,3 +1,4 @@
+import { isBotLevel } from '../shared/config.ts';
 import { setupFrom } from '../shared/protocol.ts';
 import { isRoomId, randomId } from './ids.ts';
 import { DEFAULT_SETUP } from './MatchRoom.ts';
@@ -29,9 +30,10 @@ async function createRoom(request: Request, env: Cloudflare.Env): Promise<Respon
   const query = new URL(request.url).searchParams;
   const setup = setupFrom({
     size: Number(query.get('size') ?? DEFAULT_SETUP.size), mode: query.get('mode') ?? DEFAULT_SETUP.mode, map: query.get('map') ?? DEFAULT_SETUP.map,
-    bots: query.get('bots') !== '0', level: query.get('level') ?? DEFAULT_SETUP.level,
   });
-  if (!setup) return json({ error: 'setup' }, 400);
+  // With a level here the room is full of bots from the start.
+  const bots = query.get('bots');
+  if (!setup || (bots !== null && !isBotLevel(bots))) return json({ error: 'setup' }, 400);
   const hint = query.get('hint') === 'none' ? 'none' : env.LOCATION_HINT;
   const id = randomId();
   // Only the first get() places the object, and it never moves afterwards.
@@ -39,7 +41,7 @@ async function createRoom(request: Request, env: Cloudflare.Env): Promise<Respon
     env.MATCH.idFromName(id),
     hint === 'none' ? undefined : { locationHint: hint as DurableObjectLocationHint },
   );
-  await stub.create(setup);
+  await stub.create(setup, bots);
   return json({ id, path: `/r/${id}` }, 201);
 }
 

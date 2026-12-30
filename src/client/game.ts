@@ -1,5 +1,5 @@
 import { DEFAULT_LOOK, type Look } from '../shared/look.ts';
-import { FLOOR, NET, PROTOCOL_VERSION, ROOM, SEATS, TEAM, teamOf, TICK_MS, type Team } from '../shared/config.ts';
+import { FLOOR, NET, PROTOCOL_VERSION, ROOM, SEATS, TEAM, teamOf, TICK_MS, type BotLevel, type Team } from '../shared/config.ts';
 import { taskFor, type Bomb, type Stage, type Task } from '../shared/bomb.ts';
 import { HOME, MAPS, MAPS_HASH, type GameMap, type Layout, type MapId, type Vec3 } from '../shared/map.ts';
 import { attackersIn, buttonsIn } from '../shared/match.ts';
@@ -249,6 +249,11 @@ export class Game {
 
   sit(seat: number): void {
     this.say({ t: 'sit', seat });
+  }
+
+  /** Only for the owner of the room. seat null: every empty place. level null: takes bots away. */
+  bot(seat: number | null, level: BotLevel | null): void {
+    this.say({ t: 'bot', seat, level });
   }
 
   buy(good: Good): void {

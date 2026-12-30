@@ -16,7 +16,7 @@ import { Hud } from './ui/hud.ts';
 import { keysControl } from './ui/keysControl.ts';
 import * as screens from './ui/screens.ts';
 import { Shop } from './ui/shop.ts';
-import { isThrown, TEAM, type Quality } from '../shared/config.ts';
+import { isThrown, TEAM, type BotLevel, type Quality } from '../shared/config.ts';
 import { HOME, type MapId } from '../shared/map.ts';
 import type { Setup } from '../shared/protocol.ts';
 import { gunOf, GOODS } from '../shared/shop.ts';
@@ -391,11 +391,12 @@ addEventListener('keydown', (e) => {
 });
 byId<HTMLElement>('radar').addEventListener('pointerdown', () => combat.radar.toggle());
 
-async function createBattle(name: string, setup: Setup): Promise<string | null> {
+/** bots: how good the bots are that take every place. Without it the places stay empty. */
+async function createBattle(name: string, setup: Setup, bots: BotLevel | null): Promise<string | null> {
   saveSetup(setup);
   try {
-    const { size, mode, map, bots, level } = setup;
-    const r = await fetch(`/api/rooms?size=${size}&mode=${mode}&map=${map}&bots=${bots ? 1 : 0}&level=${level}`, { method: 'POST', priority: 'high' });
+    const { size, mode, map } = setup;
+    const r = await fetch(`/api/rooms?size=${size}&mode=${mode}&map=${map}${bots ? `&bots=${bots}` : ''}`, { method: 'POST', priority: 'high' });
     if (r.status === 429) return 'Too many battles created. Wait a minute and try again.';
     if (!r.ok) return 'The server could not create a battle. Try again.';
     const { id, path } = (await r.json()) as { id: string; path: string };

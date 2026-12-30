@@ -1,4 +1,4 @@
-import { PRACTICE, QUALITY, SOUND, TEAM, TOUCH, VIEW, type BotLevel, type Mode, type Quality, type TeamSize } from '../../shared/config.ts';
+import { BOT_LEVELS, isBotLevel, PRACTICE, QUALITY, SOUND, TEAM, TOUCH, VIEW, type BotLevel, type Mode, type Quality, type TeamSize } from '../../shared/config.ts';
 import { BODIES, lookFrom, SKINS, type BodyKind, type Look } from '../../shared/look.ts';
 import { MAP_IDS, MAPS } from '../../shared/map.ts';
 import { clamp } from '../../shared/math.ts';
@@ -29,8 +29,15 @@ export const loadLook = (): Look => lookFrom(saved(LOOK));
 
 const SETUP = 'duel:setup';
 /** What the player chose for the last battle. */
-export const loadSetup = (): Setup => setupFrom(saved(SETUP)) ?? { size: 1, mode: 'classic', map: 'random', bots: true, level: 'easy' };
+export const loadSetup = (): Setup => setupFrom(saved(SETUP)) ?? { size: 1, mode: 'classic', map: 'random' };
 export const saveSetup = (setup: Setup): void => localStorage.setItem(SETUP, JSON.stringify(setup));
+
+const BOT_LEVEL = 'duel:bots';
+/** How good the next bots will be. */
+export const loadBotLevel = (): BotLevel => {
+  const level = localStorage.getItem(BOT_LEVEL);
+  return isBotLevel(level) ? level : 'easy';
+};
 
 const BRIEFED = 'duel:briefed';
 /** The guide opens by itself once, before the first battle. */
@@ -77,9 +84,27 @@ export function setupControls(now: Setup, set: (setup: Setup) => void): HTMLElem
     sizeControl(now.size, (size) => change({ size })),
     modeControl(now.mode, (mode) => change({ mode })),
     oneOf('map', 'Map', maps, now.map, (map) => change({ map })),
-    oneOf('bots', 'Empty places', { yes: ['Bots', ''], no: ['Stay empty', ''] }, now.bots ? 'yes' : 'no', (v) => change({ bots: v === 'yes' })),
-    ...(now.bots ? [oneOf('level', 'Bot level', BOT_TEXT, now.level, (level) => change({ level }))] : []),
   ];
+}
+
+/** How good new bots are, and two buttons for all places at once. A place without a bot stays empty. */
+export function botControls(empty: number, bots: number, all: (level: BotLevel) => void, fill: () => void, clear: () => void): HTMLElement {
+  return h('div', { cls: 'botbox' },
+    oneOf('level', 'All bots', BOT_TEXT, loadBotLevel(), (level) => {
+      localStorage.setItem(BOT_LEVEL, level);
+      all(level);
+    }),
+    h('div', { cls: 'row tight' },
+      h('button', { type: 'button', id: 'fill', cls: 'grow', disabled: empty === 0, onclick: fill }, 'Fill with bots'),
+      h('button', { type: 'button', id: 'clear', disabled: bots === 0, onclick: clear }, 'Remove all bots')));
+}
+
+/** How good one bot is, beside its name. */
+export function levelPick(seat: number, now: BotLevel, set: (level: BotLevel) => void): HTMLElement {
+  const pick = h('select', { id: `level-${seat}`, cls: 'small', ariaLabel: 'How good this bot is' },
+    ...BOT_LEVELS.map((v) => h('option', { value: v, selected: v === now }, BOT_TEXT[v][0])));
+  pick.onchange = () => set(pick.value as BotLevel);
+  return pick;
 }
 
 const BODY_TEXT: Record<BodyKind, readonly [string, string]> = {
