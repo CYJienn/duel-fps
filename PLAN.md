@@ -976,7 +976,13 @@ You sent two lists. What was done:
 
 **Start places:** not changed. In 400 simulated halves on each map a team started from the same place as in the round before in 6 to 9% of the rounds. CS:GO and Valorant keep one side for a whole half, so ours are less repetitive than theirs.
 
-@@TESTS@@
+**Balance of the larger Depot,** medium bots on both sides, 60 rounds for each size, so about 13 points up or down are chance: the attackers won 65% (1v1), 60% (2v2), 58% (3v3), 60% (4v4) and 47% (5v5). Before it was 38 to 54%.
+
+**Found on the way and repaired:** two quick clicks of the host took each other back on a slow connection. The stickers on the electrical cabinets flickered black. In a narrow window the bar of the watched player lay on their health.
+
+**Tests in the cloud, on the final code:** 294 unit tests, 58 server tests, and all 43 browser tests in one run (`DUEL_NO_PICTURE=1`). New are tests for the room (ready, guests, new host, removing somebody), the view from above, armour without a helmet, the bomb of a team that is down, the fuse in the hand, and that no lantern hangs between two players. Real pictures of all three maps, the decoration, the explosions, the flash and the view from above, on laptop and phone, were looked at one by one. The demo video was filmed again: 31 s, 3.8 MB.
+
+**Not tested:** the frame rate on a real graphics chip, a real phone, several real people in one match. **Limits:** whoever was removed from a room can come back with another browser. A first start on Depot downloads 37 MB, 4 MB more than before.
 
 ---
 
