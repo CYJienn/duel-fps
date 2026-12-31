@@ -55,11 +55,17 @@ test('knife, zoom with the pistol, the weapon list and the kill message in a due
   await a.mouse.up();
   await a.waitForTimeout(70);
   await a.screenshot({ path: 'test-results/knife-slice.png' });
-  // One slice is enough.
+  // From the front one slice is not enough, two are. Ben looks at Ann.
+  await expect.poll(() => counts(a)).toMatchObject({ hits: 1, kills: 0 });
+  expect(await b.evaluate(() => (window as any).duel.game.prediction.state.hp)).toBe(45);
+  expect(await kills(a)).toEqual([]);
+  await a.waitForTimeout(500);
+  await a.mouse.down();
+  await a.mouse.up();
   await expect.poll(() => kills(a)).toEqual(['You knife Ben']);
   await expect.poll(() => kills(b)).toEqual(['Ann knife You']);
   await a.screenshot({ path: 'test-results/knife-kill.png' });
-  expect(await counts(a)).toMatchObject({ hits: 1, kills: 1 });
+  expect(await counts(a)).toMatchObject({ hits: 2, kills: 1 });
   expect((await box(a, '#kills')).y).toBeGreaterThanOrEqual((await box(a, '#ping')).y + (await box(a, '#ping')).height);
   // The message leaves by itself.
   await expect.poll(() => kills(a), { timeout: 7000 }).toEqual([]);

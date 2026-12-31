@@ -24,16 +24,19 @@ CS:GO is only the reference for how movement and shooting *feel*. The maps, spra
 
 You need a computer with a keyboard and mouse and a recent version of Chrome, or a phone held sideways. Other browsers are untested.
 
-**New here?** Click **How to play** on the first page: a 29-second demo video, how to win and the keys.
+**New here?** Click **How to play** on the first page: a 31-second demo video, how to win and the keys.
 
 ### Online, with friends
 
 1. Open the link of the game, type your name and choose **1v1** to **5v5**.
 2. Click **Battle with friends**, then **Copy link**, and send it to your friends. They click **Join battle**.
 3. Everybody chooses a place: **Join** a free one, **Take over** a bot, **Ask to swap** with a person, or **Watch** as one of four spectators.
-4. The host chooses **Classic** (with the bomb) or **Deathmatch** (no bomb), the map (or **Random**).
+4. **The host chooses, everybody else sees it:** **Classic** (with the bomb) or **Deathmatch** (no bomb), the map, **7 or 14** rounds to win, which team has the bomb first, each of them also **Random**, and whether the maps are decorated for **Chinese New Year**.
 5. Empty places stay empty. The host can put a bot on one of them with **Add bot**, or on all with **Fill with bots**. Each bot has its own level, in the list beside its name. **Easy** to **Expert** below **All bots** changes all of them at once.
-6. The host clicks **Start** as soon as somebody, a person or a bot, is in both teams. Then everybody clicks **Play**. The mouse is captured until you press **Esc**.
+6. Your friends click **Ready**. Another click takes it back.
+7. The host clicks **Start** as soon as both teams have somebody and everybody who plays is ready. Then everybody clicks **Play**. The mouse is captured until you press **Esc**.
+
+The host can also give this role to somebody else (**Make host**) or remove somebody (**Kick**). Both ask once more first. Whoever was removed cannot come back to this battle.
 
 If somebody loses the connection, their place is held for 30 seconds. A duel waits for them; in bigger battles a bot plays on until they are back, or until the match ends. Then the place is empty again. Refreshing the page brings you back to the same place. You can also join a battle that is running: you get an empty place, or that of a bot, and play from the next round on. A room closes after an hour without use.
 
@@ -59,7 +62,7 @@ Click **Your character** on the first page or in the lobby. Turn the soldier wit
 | Page | What you can change |
 |---|---|
 | Body | Gender, ten skin colours |
-| Hair | Eleven styles, twelve colours. Under a helmet only the ends of long hair show |
+| Hair | Thirteen styles, twelve colours. Under a helmet only the ends of long hair show |
 | Face | Shape of eyes, nose and mouth, and the colour of the eyes |
 | Clothes | Colours of shirt, shoes and wristbands |
 | Guns | One colour for all your guns |
@@ -113,7 +116,7 @@ These are the normal keys. You can change those marked with * in **Settings**, i
 | W A S D * or arrow keys | Move |
 | Mouse | Look |
 | W twice, and hold it | Sprint: 28% faster, but heard from further away. Shooting, aiming and crouching end it |
-| Left click * | Fire (hold for the rifle and the machine gun), slice with the knife, or hold and let go to throw a grenade |
+| Left click * | Fire (hold for the rifle and the machine gun), slice with the knife, or hold and let go to throw a grenade. Its fuse burns while you hold it |
 | R * | Reload |
 | Right click * | Hold to aim. The gun goes down again when you let go. With the knife it slices, and with a grenade it throws gently |
 | 1 / 2 / 3 / 4 / 5 * | Big gun / pistol / knife / grenade / flashbang. In the shop: buy the thing with this number |
@@ -127,11 +130,12 @@ These are the normal keys. You can change those marked with * in **Settings**, i
 | M * | Large map, and small again |
 | Tab * | Hold for the results: kills, deaths and assists of everybody |
 | A and D, or left and right arrow | While you watch: the player before, the next player |
+| Space * | As a spectator: look from above, and back to a player. From above **W A S D** move, dragging turns and the wheel goes nearer or further away |
 | Esc | Free the mouse, open the settings and change your place |
 | F3 | Ping, frame rate, network details and bullet cone |
 | F4 | Next graphics level |
 
-**On a phone:** the left thumb moves (push a little to walk silently, **push forward twice to sprint**), the right thumb turns. Fire, aim, jump, crouch and reload are buttons at the right. Hold the bomb button to plant or defuse. The buttons for the shop, for dropping your gun and for swapping guns appear when you can use them. Tap a weapon or a grenade at the bottom to take it, and the small map to make it large. To throw, hold the fire button and let go; the aim button throws gently. The button with a person at the top left opens the results, and the next tap closes them. While you watch, two buttons beside the name change the player.
+**On a phone:** the left thumb moves (push a little to walk silently, **push forward twice to sprint**), the right thumb turns. Fire, aim, jump, crouch and reload are buttons at the right. Hold the bomb button to plant or defuse. The buttons for the shop, for dropping your gun and for swapping guns appear when you can use them. Tap a weapon or a grenade at the bottom to take it, and the small map to make it large. To throw, hold the fire button and let go; the aim button throws gently. The button with a person at the top left opens the results, and the next tap closes them. While you watch, two buttons beside the name change the player. Spectators have one more for the view from above: there the left thumb moves, the right thumb turns, and two fingers or + and - go nearer or further away.
 
 ### Rules
 
@@ -142,7 +146,8 @@ These are the normal keys. You can change those marked with * in **Settings**, i
 - The other team defends. It wins by stopping that until the time is up (75 to 100 seconds), or by defusing the bomb.
 - A team also wins when nobody of the other one is left. **A planted bomb keeps the round going:** when all attackers are down, the defenders still have to defuse it before it goes off.
 - From the moment the bomb is planted, the clock at the top shows how long it still ticks.
-- Planting takes 3.2 seconds, defusing 7. Letting go starts it again.
+- Planting takes 3.2 seconds, and letting go starts it again. Defusing takes 7. **Whoever has done half of it does not lose that:** the next try, also by a team-mate, goes on from there.
+- When nobody of the attackers is left, they see their planted bomb until the round ends.
 - **Where the teams start changes** from round to round. On Harbour and Old Town the attackers start in one of the zones. It is closed for that round. Only the attackers see that; the defenders have to find out.
 
 **Deathmatch**
@@ -152,12 +157,13 @@ These are the normal keys. You can change those marked with * in **Settings**, i
 
 **Both**
 
-- **The sides change after 6 rounds. The first to win 7 rounds wins. At 6 to 6 it goes on until a team has 8.**
-- **Rounds 1 and 7 are pistol rounds:** everybody starts again with a pistol, a knife and $800.
+- **The first to win 7 rounds wins, and the sides change after 6. At 6 to 6 it goes on until a team has 8.** In a long match it is 14, 13 and 15.
+- **The first round of each half is a pistol round:** everybody starts again with a pistol, a knife and $800.
 - Health and ammunition are full again every round. Whoever survived keeps the gun, the armour, the helmet and the grenades. Whoever died starts with a pistol.
 - Bullets and grenades do not hurt your own team, but your own grenade hurts you, a flashbang blinds everybody who looks at it, and the bomb hurts everybody.
 - After every round the name of the team that has won stands in the middle of the screen, in its colour.
 - Bodies disappear after one second. A cross on the small map of both teams shows where somebody fell, until the round ends.
+- The knife needs two slices from the front. From behind one is enough.
 - When you die, you watch your team until the round ends.
 
 ### Money and the shop
@@ -193,7 +199,7 @@ Nobody can have more than $16,000. At 6 to 6 everybody starts again with $10,000
 |---|---|---|---|---|---|
 | Fire | Automatic, 620 rounds a minute | One shot, then the bolt: 44 a minute | Automatic, 720 a minute | One shot per click, up to 380 a minute | Two slices a second |
 | Magazine / spare | 30 / 90 | 5 / 15 | 100 / 100 | 13 / 39 | |
-| Base damage | 35 | 115. One hit kills, except in the legs | 31 | 32 | One slice kills |
+| Base damage | 35 | 115. One hit kills, except in the legs | 31 | 32 | 55: two slices. From behind one slice kills |
 | Reload | 2.5 s | 3.3 s | 5.2 s | 2.1 s | |
 | Running speed | 5.46 m/s | 5.0 m/s | 4.6 m/s | 6.1 m/s | 6.35 m/s |
 | Aiming (right click) | Red dot sight, 1.7 times closer | Scope, 3.6 times closer | 1.4 times closer | 1.3 times closer, no sight | |
@@ -213,7 +219,7 @@ Damage is multiplied by 4 for the head, 1.25 for the stomach and 0.75 for the le
 
 ### On the screen
 
-- **Top right:** the small map with you, your team, the zones, and enemies that somebody in your team sees. Below it are the name of the place and your ping, then every kill for 5 seconds: whoever killed stands at the left, whoever helped with at least 40 damage right after them with a +, then the weapon and who was killed. On a phone these lines are beside the map. Crosses mark who has fallen: team-mates in their colour, enemies in red. **Steps, shots, grenades and flashbangs of enemies are never on it: you have to hear them.** These signs can be seen:
+- **Top right:** the small map with you, your team, the zones, and enemies that somebody in your team sees. Below it are the name of the place and your ping, then every kill for 5 seconds: whoever killed stands at the left, whoever helped with at least 40 damage right after them with a +, then the weapon and who was killed. On a phone these lines are beside the map. Crosses mark who has fallen: team-mates in their colour, enemies in red. An enemy who died of something else than your team, such as their own grenade, is not marked. **Steps, shots, grenades and flashbangs of enemies are never on it: you have to hear them.** These signs can be seen:
 
   | Sign | Meaning |
   |---|---|
@@ -221,7 +227,7 @@ Damage is multiplied by 4 for the head, 1.25 for the stomach and 0.75 for the le
   | A star, green | It has gone off there |
   | A bomb in a red circle | The bomb. Until it is planted only the attackers see it. Once it is planted it blinks for everybody |
 - **Top middle:** the score, the time, and who is still alive.
-- **Bottom left:** your money, health and armour.
+- **Bottom left:** your money, health, armour, and whether you have a helmet.
 - **Bottom right:** your weapons with their keys. The one in your hand glows. Your ammunition is below.
 - **The results** (hold Tab or the key you chose, before the start or during the round) show everybody's kills, deaths and assists. The gun and the money of a player are shown only to their own team.
 - **ACE** in the colour of the team, for one second on every screen: one player has taken down the whole other team in this round. Not in 1v1, where every kill would be one.
@@ -417,7 +423,7 @@ All values for movement, weapons, rounds, bots, sound and light are in [src/shar
 src/client/       graphics, input, sound and menus
 src/server/       Worker, the MatchRoom Durable Object and the bots
 src/shared/       movement, collision, weapons, rules and messages, used by both sides
-public/assets/    the finished files the game loads. A player downloads 15 MB once, and 11 to 15 MB for each map
+public/assets/    the finished files the game loads. A player downloads 17 MB once, and 11 to 18 MB for each map
 assets-src/       original downloads. Their licences allow sharing them, see CREDITS.md
 tests/            unit, room and two-browser tests
 tools/            art and sound pipeline, scripted players, delay simulator, picture tool
@@ -477,7 +483,10 @@ Run these in Git Bash, from the project folder. `<work>` is the full path of an 
 | Sniper and machine gun | `blender -b --factory-startup -P tools/bake/build_arms.py -- <work>`, then `node tools/optimise-assets.mjs model <work>/arms.glb arms` |
 | Soldier and arms | `blender -b --factory-startup -P tools/bake/build_soldier.py -- <copy of assets-src/opponent> <work>/soldier.glb`, then `node tools/optimise-assets.mjs model <work>/soldier.glb soldier` |
 | The woman | `blender -b --factory-startup -P tools/bake/build_woman.py -- <a folder with copies of assets-src/opponent and assets-src/opponent-female> <work>/woman.glb`, then `node tools/optimise-assets.mjs model <work>/woman.glb woman` |
-| Hair | `blender -b --factory-startup -P tools/bake/build_hair.py -- <copy of assets-src/opponent> <work>/hair.glb`, then `node tools/optimise-assets.mjs model <work>/hair.glb hair` |
+| Hair | `blender -b --factory-startup -P tools/bake/build_hair.py -- <copy of assets-src/opponent> <assets-src/hair> <work>/hair.glb`, then `node tools/optimise-assets.mjs model <work>/hair.glb hair` |
+| Fire and smoke of explosions | `pip install numba numpy pillow`, then `python tools/bake/explosion.py <work> 120` |
+| Papers for Chinese New Year | `python tools/bake/festive.py <a font with Chinese characters>` |
+| Places of that decoration, after a map has changed | `node tools/look/festive.mjs <depot, harbour or oldtown>` |
 | Sounds | `blender -b --factory-startup -P tools/audio/pack.py -- .` |
 | Download the free originals again | `node tools/assets/download.mjs` (not the two guns, which need a Sketchfab account) |
 

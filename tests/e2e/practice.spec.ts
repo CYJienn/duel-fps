@@ -222,7 +222,8 @@ test('how to play: on the start page, and once before the first battle', async (
   await expect(b.getByText('After this you see both teams.')).toBeVisible({ timeout: 40_000 });
   await expect(a.locator('.players')).not.toHaveCount(0);
   await b.locator('video').evaluate((v: HTMLVideoElement) => (v.playbackRate = 8));
-  await expect(b.getByText('Ann starts the battle.')).toBeVisible({ timeout: 20_000 });
+  await b.locator('#ready').click({ timeout: 20_000 });
+  await expect(b.locator('#ready')).toHaveClass(/isready/);
 
   // Ann sees it after her click on Start. Nothing starts before she is through.
   await a.locator('#start').click({ timeout: 40_000 });

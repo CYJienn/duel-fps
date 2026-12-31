@@ -154,7 +154,8 @@ test('settings are kept, and the start of the match closes them', async ({ brows
   await expect(a.getByRole('heading', { name: 'Settings' })).toBeVisible();
   await a.getByRole('button', { name: 'Back', exact: true }).click();
   // The start of the match closes Ben's.
-  await expect(b.getByText('Ann starts the battle.')).toBeVisible({ timeout: 40_000 });
+  await b.locator('#ready').click({ timeout: 40_000 });
+  await expect(b.locator('#ready')).toHaveClass(/isready/);
   await b.getByRole('button', { name: 'Settings' }).click();
   await expect(a.locator('#start')).toBeEnabled({ timeout: 40_000 });
   await a.locator('#start').click();

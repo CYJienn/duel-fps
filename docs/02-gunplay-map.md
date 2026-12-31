@@ -77,7 +77,7 @@ dir  = aim direction, offset by r = cone * rand(), angle = 2π * rand()
 
 The user asked for the last two: a sniper with few rounds and much damage, and a machine gun with many rounds and a slow reload. One hit of the sniper kills through armour, except in the legs. From the hip it hits nobody far away. **Prices are the user's rule since 31 December:** the sniper a little cheaper than the rifle, because it is hard to use, and the machine gun a little dearer. They were 4750 and 4200 before.
 
-**Knife:** a slice from right to left. One slice kills, whatever the armour (the user's rule since 30 December). 1.7 m, 2 slices a second, 6.35 m/s, no headshots, no reach through walls. The server judges a slice like a shot, with lag compensation.
+**Knife:** a slice from right to left. From the front two slices kill, whatever the armour, and from behind one does (the user's rule since 1 January 2027). "From behind" is up to 60° beside straight behind (`COMBAT.knifeBehind`). 1.7 m, 2 slices a second, 6.35 m/s, no headshots, no reach through walls. The server judges a slice like a shot, with lag compensation.
 
 **Aiming (right click):** rifle 1.7x with a red dot sight, cone x0.6, speed x0.65. Pistol 1.3x without a sight, cone x0.7, speed x0.8. Sniper 3.6x through a scope that fills the picture. Machine gun 1.4x over iron sights. It takes 11 ticks. It lasts for as long as the button is held. Reloading, changing the weapon and dying end it. Recoil stays the same. The mouse slows down by the zoom. The red dot is drawn in the middle of the picture, because that is the line of the shot.
 
@@ -129,11 +129,11 @@ Add a "reduce shake and flash" setting.
 
 ## Maps
 
-Three maps. A plan of characters (one character is 2 x 2 m) and a small list of extra solids make a map: `tools/maps/<id>.txt` and `<id>.ts` become `src/shared/maps/<id>.json` with `node tools/maps/plan.ts <id>`. `node tools/maps/check.ts <id>` prints how long the ways are and what is seen from where. Depot was made by hand and has no plan. Its middle hall is the whole first version; the two side halls and both ends came on 30 December, because it was too small.
+Three maps. A plan of characters (one character is 2 x 2 m) and a small list of extra solids make a map: `tools/maps/<id>.txt` and `<id>.ts` become `src/shared/maps/<id>.json` with `node tools/maps/plan.ts <id>`. `node tools/maps/check.ts <id>` prints how long the ways are and what is seen from where. Depot was made by hand and has no plan. Its middle hall is the whole first version; the two side halls and both ends came on 30 December, and the two high loading bays with zones A and B on 1 January, because it was still too small.
 
 | | Depot | Harbour | Old Town |
 |---|---|---|---|
-| Size | 52 x 36 m, indoors | 72 x 64 m | 72 x 64 m |
+| Size | 60 x 55 m, indoors | 72 x 64 m | 72 x 64 m |
 | Zones | A, B, C | A, B, C | A, B, C |
 | Layouts (where the teams start) | 2 | 3 | 3 |
 | Good for | every size | every size | every size |
@@ -156,17 +156,17 @@ Rules for a map, partly from [Mapcore](https://www.mapcore.org/forums/thread/193
 ## Match [start]
 
 - Two modes. **Classic** has the bomb. **Deathmatch** has no bomb: the last team alive wins the round. When the time is up, more people alive win, then more health, then nobody. For the last 25 s everybody is on the small map. Sides, money and the number of rounds are the same in both.
-- Two teams of 1 to 5. **The sides change after 6 rounds.**
+- Two teams of 1 to 5. The host chooses a match to **7 or 14** rounds and **which team attacks first** (or both at random). **The sides change after 6 rounds, or 13.**
 - **The bomb lies on the floor** about 2.5 m in front of the attackers, out of reach of all of them. Whoever walks over it carries it, and the team reads who that is. Bots leave it for 6 s to a person who is close.
-- **First to 7 wins. At 6 to 6 it goes on until somebody has 8.** From round 13 on the sides change after every round. This rule is the user's; CS:GO and Valorant play longer.
+- **First to 7 wins. At 6 to 6 it goes on until somebody has 8.** In a long match: 14, 13 to 13, 15. In extra rounds the sides change after every round. This rule is the user's; CS:GO and Valorant play longer.
 - Freeze 8 s (10 s before round 1 and after a change of sides), long enough to shop, then 75 to 100 s to plant (more for bigger teams), then a 40 s fuse. Result 5 s, with the name of the team that has won. The table of players comes only with its key or button.
-- **Planting** takes 3.2 s with the use key held, standing still on the ground, in a zone. **The zone in which the attackers start is closed for that round** and painted red, but only for the attackers and spectators. The server does not send the defenders where the others start. **What this cannot hide:** on Harbour and Old Town every start of the defenders belongs to one start of the attackers, and Depot has only two sides, so somebody who knows the maps can work it out from their own start. The bots know it in the same way. **Defusing** takes 7 s within 1.5 m. Letting go starts it again from the beginning. When a player's connection stands still for more than 250 ms, the work waits and goes on afterwards.
+- **Planting** takes 3.2 s with the use key held, standing still on the ground, in a zone. **The zone in which the attackers start is closed for that round** and painted red, but only for the attackers and spectators. The server does not send the defenders where the others start. **What this cannot hide:** on Harbour and Old Town every start of the defenders belongs to one start of the attackers, and Depot has only two sides, so somebody who knows the maps can work it out from their own start. The bots know it in the same way. **Defusing** takes 7 s within 1.5 m. Letting go of planting starts it again. **Defusing keeps its first half** once it is done, for everybody of the team, as in Valorant (`Bomb.half`). When a player's connection stands still for more than 250 ms, the work waits and goes on afterwards.
 - The layout is drawn for every round. The second half repeats the first half's list, so both teams attack from the same places.
 - The attackers win when the bomb goes off or no defender is left. The defenders win when the bomb is defused, when time runs out, or when no attacker is left and no bomb ticks. With a planted bomb and all attackers down the round goes on until it is defused or goes off. The clock shows everybody how long the bomb still ticks.
 - **Assist:** at least 40 damage to somebody whom another player then takes down. The kill message names the helpers after the killer.
 - **ACE:** one player takes down the whole other team in one round, with at least two enemies. Everybody sees it for one second. It has no sound yet.
 - The bomb kills within 7 m and hurts up to 19 m; walls stop it. The carrier can drop it, and it falls when they die. Only attackers can pick it up.
-- 100 HP every round. **Rounds 1 and 7 start with a pistol, a knife and 800 $.** Whoever lives to the end of a round keeps gun, armour, helmet and grenades; magazines are full again. Whoever dies starts with a pistol.
+- 100 HP every round. **The first round of each half starts with a pistol, a knife and 800 $.** Whoever lives to the end of a round keeps gun, armour, helmet and grenades; magazines are full again. Whoever dies starts with a pistol.
 - **Money** (`MONEY` in `config.ts`): win 3250, or 3500 by the bomb; loss 1900, 2400, 2900, 3400 for every further loss in a row; kill 300 (sniper 100, knife 1500); alive at the end 300; plant or defuse 300; 800 for the attackers when it was planted and they lose. At most 16000. At 6 to 6 everybody has 10000 and no gear.
 - **Shop:** in the freeze, and for 15 s after it within 9 m of the start. A new gun leaves the old one on the floor.
 - **Guns on the floor:** dropped with a key, left behind by the fallen, taken by walking over them without a big gun, or swapped with the use key. Anybody can take them, also an enemy. What is left in the magazine stays in it. At most 16 lie around.

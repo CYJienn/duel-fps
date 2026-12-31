@@ -179,7 +179,12 @@ export async function accept(page: Page, link: string, name: string, open = true
 
 /** Everybody who plays says that they are ready, the owner starts, and all click into the game. */
 export async function begin(owner: Page, ...others: Page[]): Promise<void> {
-  for (const p of others) if (await p.locator('#ready:not(.isready)').isVisible()) await p.locator('#ready').click();
+  for (const p of others) {
+    // The button comes when the map is there. Whoever only watches has none.
+    const button = p.locator('#ready:not(.isready)');
+    await expect(button.or(p.getByText('starts the battle.')).or(p.locator('.isready'))).toBeVisible({ timeout: 40_000 });
+    if (await button.isVisible()) await button.click();
+  }
   await expect(owner.locator('#start')).toBeEnabled({ timeout: 40_000 });
   await owner.locator('#start').click();
   for (const p of [owner, ...others]) {

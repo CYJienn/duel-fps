@@ -103,7 +103,7 @@ const FIRST_TEXT: Record<`${Setup['first']}`, readonly [string, string]> = {
 const firstControl = (now: Setup['first'], set: (first: Setup['first']) => void, locked: boolean): HTMLElement =>
   oneOf('first', 'Which team has the bomb first', FIRST_TEXT, `${now}`, (v) => set(v === 'random' ? v : (Number(v) as 0 | 1)), locked);
 
-const PARTY_TEXT = { false: ['Normal', 'The maps as they are.'], true: ['Chinese New Year', 'Lanterns, banners and gold on every map.'] } as const;
+const PARTY_TEXT = { false: ['Normal', 'The maps as they are.'], true: ['Chinese New Year', 'Lanterns and lucky papers on every map, and fireworks between the rounds.'] } as const;
 export const partyControl = (now: boolean, set: (newYear: boolean) => void, locked = false): HTMLElement =>
   oneOf('party', 'Decoration', PARTY_TEXT, `${now}`, (v) => set(v === 'true'), locked);
 

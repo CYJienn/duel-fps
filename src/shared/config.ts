@@ -746,7 +746,7 @@ export const FX = {
   grenadeMs: 420,
   /** How bright the fire of an explosion is, and how much light its smoke throws back: it is nearly black. */
   fireHeat: 7,
-  blastSmoke: 0.3,
+  blastSmoke: 0.34,
   grenadeLight: 260,
   signMs: { shot: 1800, burst: 1900 },
   /** With less shake and flash the white of a flashbang takes so long to come up. */

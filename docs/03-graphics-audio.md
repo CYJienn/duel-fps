@@ -39,11 +39,24 @@ Chrome on Windows may ignore `powerPreference` and use the integrated GPU, so sh
 
 If Blender is not available in the session, say so and ask the user. Do not silently replace the bake with real-time lights.
 
-### The larger Depot (built 30 December 2026)
+### The larger Depot (built 30 December 2026, again larger on 1 January 2027)
 
-- `sh tools/bake/bake.sh depot <work folder> 96`. The walls and floors have a light picture of 2560², trims and props one of 2048², about 22 pixels per metre. With the denoiser 96 samples are enough. On two processor cores without a graphics chip this takes 80 minutes.
-- **Size:** 14.9 MB instead of 14.1 MB, although the floor is twice as large. The light is packed at quality 60 (1% average error on walls), the pictures of floor and concrete have 1536 pixels, those of small props 512. With everything else a first start on Depot downloads 28 MB, 3 MB more than the aim above. Hair is 0.7 MB of it.
-- After the bake one letter on each side was moved 0.8 m by hand, because a shutter hid half of it, and the light behind its old place was painted over. The script has the new place, so the next bake needs no such repair.
+- `sh tools/bake/bake.sh depot <work folder> 64`. The walls and floors have a light picture of 3072², trims and props one of 2560², about 21 pixels per metre. With the denoiser 64 samples are enough. On two processor cores without a graphics chip this takes @@BAKE@@.
+- **Size:** @@SIZE@@. The light is packed at quality 60 (1% average error on walls), the pictures of floor and concrete have 1536 pixels, those of small props 512.
+- The two loading bays are 5.8 m high, the rest stays at 4.2 m. Containers in the bays are 2.6 m high: nobody gets on top of them, and the view from above looks over them.
+
+### Explosions (1 January 2027)
+
+- `tools/bake/explosion.py` solves burning gas on a grid of 120³ cells: it is carried along, swirls, rises when it is hot, spreads while it burns and cannot go through the floor. Then it is looked at from the side in 64 moments over 2.7 s. The picture (`blast.webp`, 0.2 MB) holds heat, light on the smoke and cover, one in each colour. This is our own work, so no licence is needed. Blender's own simulation does not run in the Python module.
+- `src/client/render/blast.ts` shows the moments one after the other on a flat picture that turns to the camera, with a little of the next one mixed in. The colour of the fire comes from its heat, and the smoke takes the light of the place.
+- Around it: a flash and a light that die away, sparks, stones, and soot on the floor. After about one second the smoke gets thin, so nobody can hide in it for long.
+- **A flashbang is pure white.** While the white goes away, the picture is up to 15 times too bright (`FX.dazzle`): white at half strength over a dark picture would look grey.
+
+### Chinese New Year (1 January 2027)
+
+- What other shooters do: Valorant celebrates with passes, sprays and gun skins in red, black and gold, and I found no map of it that was decorated. For CS:GO I only found gun skins. Overwatch hangs lanterns on a map and has fireworks. So the style is theirs (lanterns, red and gold, fireworks), and every piece is our own.
+- `tools/look/festive.mjs` finds the places on the drawn walls: ropes with lanterns from wall to wall, papers on flat pieces of wall, with the light that falls there. It leaves out everything that a player could touch, or that hangs between two players who can see each other. `tests/unit/festive.test.ts` checks that again.
+- It costs four draw calls and is only downloaded in rooms that want it (0.2 MB). Fireworks are only in the sky while nobody fights.
 
 ### The two outdoor maps (built 30 December 2026)
 

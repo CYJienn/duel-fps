@@ -946,6 +946,38 @@ Her head is a little smaller, so a shot that passes 1 to 2 cm beside it more oft
 - The README explains step by step how somebody puts an own copy online. The steps were followed on a fresh public copy up to just before the real upload (`wrangler deploy --dry-run`). The account, the login and the upload itself need a person, and the button "Deploy to Cloudflare" has not been tried.
 - The address of the live game is no longer in the repository. Everybody who plays there uses the owner's free daily limit, so the game moves to a new address that nobody can guess. A unit test looks for such addresses in all texts.
 
+### The room, watching, explosions, a larger Depot and Chinese New Year (1 January 2027)
+
+You sent two lists. What was done:
+
+| Wish | How it works now |
+|---|---|
+| Ready button | Whoever joins is not ready. A click on **Ready** changes that, another click takes it back. The host starts when everybody who plays is ready |
+| Guests see the buttons | The same controls as the host, but they cannot be pressed |
+| Spectators in a row, bots in a bright colour | Four places in one row. Bots have a violet column that says BOT |
+| 7 or 14 rounds, which team has the bomb first | Both can also be random. The server draws with real random numbers when the match starts |
+| Remove somebody, give away the host | Two buttons beside every person. Both ask once more. Whoever was removed cannot come back |
+| View from above for spectators | **Space** or a button. W A S D or the left thumb moves, mouse or right thumb turns. Roofs are cut off so that everybody can be seen |
+| Knife | Two slices from the front, one from behind |
+| Your bomb when your team is down | The dead attackers see their planted bomb. The server tells them only what is close to it |
+| Defusing goes on from half | As in Valorant: once half is done, the next try starts there |
+| Nothing of enemies on the small map | No steps, no shots, no grenades. What the own team throws is green |
+| Dead enemies on the small map | Only when somebody of the own team did it |
+| Helmet | Shown beside the armour. The figure already had no helmet without one; now it also loses it when the armour is used up |
+| Licences | The game shows none. The list is in the README and in `/licences.txt`, because the licences of the guns, the soldiers and some sounds ask for it |
+| Hair | Cut out of ten people of the same collection as our soldiers (Microsoft Rocketbox, MIT). Two new styles |
+| Created by | On the main page |
+| Grenade with a countdown | The fuse burns in the hand: 3.5 s, flashbang 2.4 s. A ring fills round the crosshair and shows the seconds. Held too long, it goes off in the hand |
+| Larger explosions and flashes | 12 m instead of 8.5 m. A flash blinds fully up to 12 m instead of 7 m |
+| Realistic explosion | A simulation of burning gas, filmed into one picture |
+| White flash | It was dark grey for everybody with **less shake and flash**, which Windows can switch on by itself. Now it is always white |
+| Larger Depot | 60 x 55 m instead of 52 x 36 m, 2,166 m² to walk on instead of 1,242 m². Two high loading bays with zones A and B are new |
+| Chinese New Year | Lanterns, papers and fireworks on every map, chosen by the host |
+
+**Start places:** not changed. In 400 simulated halves on each map a team started from the same place as in the round before in 6 to 9% of the rounds. CS:GO and Valorant keep one side for a whole half, so ours are less repetitive than theirs.
+
+@@TESTS@@
+
 ---
 
 ## 8. Risks

@@ -114,6 +114,7 @@ export class Festive {
       t.anisotropy = 4;
       this.paper.map = t;
       this.paper.needsUpdate = true;
+      for (const o of this.root.children) o.visible = true;
     }).catch((e: unknown) => {
       this.picture = null;
       throw e;
@@ -134,7 +135,6 @@ export class Festive {
       if (sky) this.root.add(this.works.root);
     }
     this.root.visible = true;
-    // Without the picture the papers would be plain.
     await this.load();
   }
 
@@ -172,6 +172,8 @@ export class Festive {
     if (flat.length > 0) {
       const walls = new THREE.Mesh(mergeGeometries(flat)!, this.paper);
       walls.matrixAutoUpdate = false;
+      // Without their picture the papers would be white.
+      walls.visible = this.paper.map !== null;
       this.root.add(walls);
     }
     this.paper.color.setScalar(FESTIVE.paper);

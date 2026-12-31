@@ -151,6 +151,7 @@ test('a phone: buys and throws a grenade, sprints, and opens the table with a ta
   const { page: b } = await newPlayer(browser, proxy, errors);
   const link = await create(a, proxy, 'Ann');
   await accept(b, link, 'Ben');
+  await b.locator('#ready').click({ timeout: 40_000 });
   await expect(a.locator('#start')).toBeEnabled({ timeout: 40_000 });
   await a.locator('#start').tap();
   await a.locator('#play').tap({ timeout: 40_000 });

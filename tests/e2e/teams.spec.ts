@@ -19,13 +19,13 @@ test('friends choose places, swap, watch, and bots fill the rest', async ({ brow
   await expect(a.locator('[id^=add-]')).toHaveCount(1);
 
   // Only the host chooses. Everybody sees the choice at once.
-  await expect(b.locator('.setup')).toHaveCount(0);
-  await expect(b.getByText('Ann can change this and add bots.')).toBeVisible();
-  await expect(b.locator('[id^=add-], #fill')).toHaveCount(0);
+  await expect(b.getByText('Only Ann can change what follows.')).toBeVisible();
+  await expect(b.locator('[id^=add-]')).toHaveCount(0);
+  await expect(b.locator('#fill')).toBeDisabled();
   await a.locator('label:has(input[name=size][value="3"])').click();
-  await expect(b.getByText('3 against 3').first()).toBeVisible();
+  await expect(b.locator('input[name=size][value="3"]')).toBeChecked();
   await a.locator('label:has(input[name=map][value="oldtown"])').click();
-  await expect(b.getByText(/Old Town/).first()).toBeVisible();
+  await expect(b.locator('input[name=map][value="oldtown"]')).toBeChecked();
 
   // Cat goes to the other team by herself, then only watches. Then she asks Ann for her place.
   await c.locator('#sit-6').click();
@@ -55,6 +55,7 @@ test('friends choose places, swap, watch, and bots fill the rest', async ({ brow
   await expect(a.locator('#fill')).toBeDisabled();
   await a.screenshot({ path: 'test-results/bots.png' });
   // The host stays the host, also while watching.
+  for (const p of [b, c]) await p.locator('#ready').click({ timeout: 40_000 });
   await expect(a.locator('#start')).toBeEnabled({ timeout: 40_000 });
   await a.locator('#start').click();
   for (const p of [a, b, c]) await p.locator('#play').click({ timeout: 40_000 });

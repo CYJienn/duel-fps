@@ -329,6 +329,12 @@ export class Effects {
     l.strength = strength;
   }
 
+  /** The colour of the smoke of an explosion here. Also right below a lamp it stays dark. */
+  private soot(at: THREE.Vector3): THREE.Color {
+    const c = brightness(at, new THREE.Color());
+    return c.multiplyScalar(FX.blastSmoke / (1 + 1.4 * Math.max(c.r, c.g, c.b)));
+  }
+
   /** Burning pieces and stones. */
   private debris(middle: THREE.Vector3, sparks: number, stones: number, fast: number): void {
     const out = (up: number, by: number): THREE.Vector3 => this.v.set(Math.random() - 0.5, Math.random() * up, Math.random() - 0.5).normalize().multiplyScalar(by * (0.25 + 0.75 * Math.random()));
@@ -350,7 +356,7 @@ export class Effects {
   explosion(at: Vec3): void {
     const middle = new THREE.Vector3(at[0], at[1] + 0.8, at[2]);
     this.burstLight(middle, 26, FX.blastMs * 0.4, FX.blastLight, 34, this.colour.set(1, 0.62, 0.28));
-    const light = brightness(middle, new THREE.Color()).multiplyScalar(FX.blastSmoke);
+    const light = this.soot(middle);
     // One great fireball, and two smaller ones that make it uneven.
     this.blasts.start(at, 19, 1.5, light);
     for (const side of [-1, 1]) this.blasts.start([at[0] + side * (1.6 + Math.random()), at[1], at[2] + (Math.random() - 0.5) * 3], 11 + Math.random() * 3, 1.25, light);
@@ -369,7 +375,7 @@ export class Effects {
       return;
     }
     this.burstLight(middle, 9.5, FX.grenadeMs * 0.3, FX.grenadeLight, 24, this.colour.set(1, 0.66, 0.33));
-    this.blasts.start(at, 9, 1, brightness(middle, new THREE.Color()).multiplyScalar(FX.blastSmoke));
+    this.blasts.start(at, 9, 1, this.soot(middle));
     this.debris(middle, 46, 46, 11);
     this.burn(at, 3.4);
   }
