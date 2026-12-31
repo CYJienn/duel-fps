@@ -319,10 +319,7 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
     mine.holdUntil = Date.now() + ROOM.seatHoldMs;
     mine.wants = null;
     this.sim?.watchers.delete(seat);
-    if (room.phase === 'live') {
-      if (!this.canGoOn()) this.pauseMatch();
-      else if (seat < TEAM.players) this.standIn(seat);
-    }
+    this.goOnWithout(seat);
     this.findOwner();
     await this.save();
     this.broadcastRoom();
@@ -454,17 +451,16 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
     if (!mine) return;
     this.sim?.watchers.delete(seat);
     const playing = this.inMatch() && seat < TEAM.players;
-    if (!playing) {
-      room.seats[seat] = null;
-      if (this.inMatch() && !ALL_SEATS.some((s) => this.person(s))) this.endMatch(null, reason);
-      else if (room.phase === 'live' && !this.canGoOn()) this.pauseMatch();
-    } else {
+    if (playing) {
       room.seats[seat] = { ...this.botSeat(seat, this.usualLevel()), gone: true, tally: mine.tally };
       const others = PLAYER_SEATS.some((s) => this.person(s));
       if (room.setup.size === 1) this.endMatch(others ? ((1 - teamOf(seat)!) as Team) : null, reason);
       else if (!others) this.endMatch(null, reason);
-      else if (this.sim) this.standIn(seat);
+    } else {
+      room.seats[seat] = null;
+      if (this.inMatch() && !ALL_SEATS.some((s) => this.person(s))) this.endMatch(null, reason);
     }
+    this.goOnWithout(seat);
     this.findOwner();
   }
 
@@ -537,6 +533,13 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
   /** A bot plays on for somebody who is away. */
   private standIn(seat: number): void {
     this.sim?.setBot(seat, this.newBot(seat));
+  }
+
+  /** Somebody is away or has left. A bot takes over, or the match waits when nobody is there for whom it could go on. */
+  private goOnWithout(seat: number): void {
+    if (this.room!.phase !== 'live') return;
+    if (!this.canGoOn()) this.pauseMatch();
+    else if (seat < TEAM.players) this.standIn(seat);
   }
 
   private startMatch(): void {

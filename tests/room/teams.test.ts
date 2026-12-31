@@ -182,6 +182,18 @@ describe('a team match', () => {
     expect(await looping(id)).toBe(false);
   });
 
+  it('waits when one player leaves while the other one is away', async () => {
+    const { id, all: [a, b] } = await start('Ann', 'Ben') as { id: string; all: [Client, Client] };
+    b.ws.close();
+    await until(() => a.room()?.seats[5]?.connected === false);
+    a.send({ t: 'leave' });
+    await scheduler.wait(200);
+    expect(await looping(id)).toBe(false);
+    const back = await Client.join(id, 'Ben', b.token);
+    await until(() => back.snapshots.length > 1);
+    expect(back.snapshots.at(-1)!.you).not.toBeNull();
+  });
+
   it('goes on after a restart of the server when everybody only watches', async () => {
     const { id, a } = await onlyWatching();
     await evictDurableObject(stubOf(id), { webSockets: 'close' });
