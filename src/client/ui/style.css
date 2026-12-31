@@ -109,6 +109,8 @@ html, body { margin: 0; height: 100%; background: #101316; color: var(--ink); ov
 #task i { display: none; height: 8px; margin-top: 8px; border-radius: 2px; background: linear-gradient(90deg, var(--accent) calc(var(--share) * 100%), #000a 0); box-shadow: 0 0 0 1px #0009; }
 #task.busy i { display: block; }
 #watch { position: absolute; left: 50%; width: max-content; max-width: 96vw; bottom: calc(26px + env(safe-area-inset-bottom)); translate: -50%; display: flex; align-items: stretch; background: #000a; border-radius: 4px; border-bottom: 3px solid var(--team); text-align: center; font-size: 14px; color: #c9d0d5; }
+/* In a narrow window it stands above the health of the player we watch, not on it. */
+@media (max-width: 1240px) { :root:not(.touch) #watch:not(.above) { bottom: calc(92px + env(safe-area-inset-bottom)); } }
 #watch div { min-width: 190px; padding: 8px 12px; }
 #watch button { display: grid; place-items: center; min-width: 52px; padding: 0 14px; border: 0; background: #ffffff1f; pointer-events: auto; }
 #watch button:hover { background: #ffffff3d; }

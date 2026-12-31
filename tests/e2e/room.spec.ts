@@ -120,6 +120,9 @@ test('armour without a helmet, a spectator above the map, and the bomb of a team
   await c.locator('#watch-above').click();
   await expect.poll(() => inGame(c, 'game.above === null && game.eyes !== null')).toBe(true);
   await expect(c.locator('#watch')).toContainText(/Ann|Ben/);
+  // The bar never lies on the health of the player whose eyes these are.
+  const [bar, health] = await Promise.all(['#watch', '#health'].map(async (id) => (await c.locator(id).boundingBox())!));
+  expect(bar!.y + bar!.height <= health!.y || bar!.x >= health!.x + health!.width).toBe(true);
 
   await meet(a, b, 5, 12);
   await expect.poll(() => inGame(b, '[game.views.get(0)?.helmet, renderer.bodyOf(0)?.helmet.some((o) => o.visible)]')).toEqual([false, false]);
