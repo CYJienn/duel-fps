@@ -1,4 +1,4 @@
-import { runDurableObjectAlarm } from 'cloudflare:test';
+import { evictDurableObject, runDurableObjectAlarm } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_LOOK, usualHair } from '../../src/shared/look.ts';
 import { freshPlayer } from '../../src/shared/player.ts';
@@ -147,6 +147,48 @@ describe('a team match', () => {
     await until(() => b.snapshots.length > 1);
     expect(b.snapshots.at(-1)!.you).toMatchObject({ hp: 100 });
     expect(await inSim(id, (sim) => sim.players[5]!.bot)).toBeNull();
+  });
+
+  /** Ann leaves her place to a bot and only watches. */
+  const onlyWatching = async (): Promise<{ id: string; a: Client }> => {
+    const { id, all: [a] } = await start('Ann') as { id: string; all: [Client] };
+    a.send({ t: 'sit', seat: 10 });
+    await until(() => a.seat === 10);
+    expect(await looping(id)).toBe(true);
+    return { id, a };
+  };
+
+  it('stops when the last one who only watched has gone, and goes on when they come back in time', async () => {
+    const { id, a } = await onlyWatching();
+    a.ws.close();
+    await scheduler.wait(200);
+    expect(await looping(id)).toBe(false);
+    const back = await Client.join(id, 'Ann', a.token);
+    expect(back.seat).toBe(10);
+    await until(() => back.snapshots.length > 1);
+    expect(await looping(id)).toBe(true);
+    back.ws.close();
+    await scheduler.wait(200);
+    await expire(id, 'hold');
+    await runDurableObjectAlarm(stubOf(id));
+    const b = await Client.join(id, 'Ben');
+    await until(() => b.room()?.phase === 'ended');
+  });
+
+  it('stops at once when the last one who only watched leaves', async () => {
+    const { id, a } = await onlyWatching();
+    a.send({ t: 'leave' });
+    await scheduler.wait(200);
+    expect(await looping(id)).toBe(false);
+  });
+
+  it('goes on after a restart of the server when everybody only watches', async () => {
+    const { id, a } = await onlyWatching();
+    await evictDurableObject(stubOf(id), { webSockets: 'close' });
+    const back = await Client.join(id, 'Ann', a.token);
+    expect(back.seat).toBe(10);
+    await until(() => back.snapshots.length > 1);
+    expect(back.room()!.phase).toBe('freeze');
   });
 
   it('shows the dead what a living team-mate sees, and nobody what is behind a wall', async () => {

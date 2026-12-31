@@ -319,9 +319,9 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
     mine.holdUntil = Date.now() + ROOM.seatHoldMs;
     mine.wants = null;
     this.sim?.watchers.delete(seat);
-    if (room.phase === 'live' && seat < TEAM.players) {
-      if (this.canGoOn()) this.standIn(seat);
-      else this.pauseMatch();
+    if (room.phase === 'live') {
+      if (!this.canGoOn()) this.pauseMatch();
+      else if (seat < TEAM.players) this.standIn(seat);
     }
     this.findOwner();
     await this.save();
@@ -450,8 +450,11 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
     if (!mine) return;
     this.sim?.watchers.delete(seat);
     const playing = this.inMatch() && seat < TEAM.players;
-    if (!playing) room.seats[seat] = null;
-    else {
+    if (!playing) {
+      room.seats[seat] = null;
+      if (this.inMatch() && !ALL_SEATS.some((s) => this.person(s))) this.endMatch(null, reason);
+      else if (room.phase === 'live' && !this.canGoOn()) this.pauseMatch();
+    } else {
       room.seats[seat] = { ...this.botSeat(seat, this.usualLevel()), gone: true, tally: mine.tally };
       const others = PLAYER_SEATS.some((s) => this.person(s));
       if (room.setup.size === 1) this.endMatch(others ? ((1 - teamOf(seat)!) as Team) : null, reason);
@@ -557,9 +560,10 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
     for (const s of SPECTATOR_SEATS) if (this.sockets[s]) sim.addWatcher(s);
   }
 
-  /** A duel waits for both. In a team a bot can stand in, as long as somebody is there to play. */
+  /** A duel waits for both. In a team a bot can stand in, as long as somebody is there to play. When everybody only watches, the bots play on for them. */
   private canGoOn(): boolean {
     const people = PLAYER_SEATS.filter((s) => this.person(s));
+    if (people.length === 0) return SPECTATOR_SEATS.some((s) => this.sockets[s]);
     const here = people.filter((s) => this.sockets[s]);
     return here.length > 0 && (this.room!.setup.size > 1 || here.length === people.length);
   }
