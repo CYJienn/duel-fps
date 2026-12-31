@@ -74,6 +74,9 @@ test('each ear gets the right sound, distance and walls included', async ({ brow
     const db = (n: number): number => 10 * Math.log10(n + 1e-12);
     const measure = async (play: (e: any) => void): Promise<{ left: number; right: number; both: number; dull: number }> => {
       let [l, r, low, all] = [0, 0, 0, 0];
+      // The game picks a recording and a pitch by chance. Here every place gets the same ones, or a loud step far away is compared with a quiet one nearby.
+      let seed = 1;
+      Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
       for (let i = 0; i < 5; i++) {
         const ears = await audio.render(1.2, play);
         for (const [k, c] of ears.entries()) {

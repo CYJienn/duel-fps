@@ -14,9 +14,9 @@ A tactical shooter that runs in the browser: plant the bomb or stop it, or play 
 | **On a phone** | **Depot, the first map** |
 | ![Playing on a phone](docs/images/phone.jpg) | ![Firing the rifle](docs/images/rifle-firing.jpg) |
 
-CS:GO is only the reference for how movement and shooting *feel*. The maps, spray pattern and rules values are our own. Models, textures and sounds are our own or licensed; see [CREDITS.md](CREDITS.md).
+CS:GO is only the reference for how movement and shooting *feel*. The maps, spray pattern and rules values are our own. Models, textures and sounds are our own or licensed; see [Credits](#credits).
 
-**Contents:** [How to play](#how-to-play) · [Set it up on your computer](#set-it-up-on-your-computer) · [Put your own copy online](#put-your-own-copy-online) · [Tech stack](#tech-stack) · [How it works](#how-it-works) · [Folders](#folders) · [Tests](#tests) · [Rebuild the art and sounds](#rebuild-the-art-and-sounds) · [Problems and fixes](#problems-and-fixes) · [What is not proven yet](#what-is-not-proven-yet) · [More documents](#more-documents)
+**Contents:** [How to play](#how-to-play) · [Set it up on your computer](#set-it-up-on-your-computer) · [Put your own copy online](#put-your-own-copy-online) · [Tech stack](#tech-stack) · [How it works](#how-it-works) · [Folders](#folders) · [Tests](#tests) · [Rebuild the art and sounds](#rebuild-the-art-and-sounds) · [Problems and fixes](#problems-and-fixes) · [What is not proven yet](#what-is-not-proven-yet) · [More documents](#more-documents) · [Credits](#credits)
 
 ---
 
@@ -273,11 +273,7 @@ npm run preview
 
 Then open http://localhost:4173.
 
-The download is about 600 MB, because it includes the original art and sound files. To skip the largest one (194 MB, only needed to rebuild the sounds), clone like this instead:
-
-```powershell
-$env:GIT_LFS_SKIP_SMUDGE = "1"; git clone https://github.com/CYJienn/duel-fps.git; Remove-Item Env:GIT_LFS_SKIP_SMUDGE
-```
+The download is about 400 MB, because it includes the original art files. The largest original, a sound archive of 194 MB, is left out. You only need it to rebuild the sounds: see [Rebuild the art and sounds](#rebuild-the-art-and-sounds).
 
 ### Commands
 
@@ -368,7 +364,7 @@ src/client/       graphics, input, sound and menus
 src/server/       Worker, the MatchRoom Durable Object and the bots
 src/shared/       movement, collision, weapons, rules and messages, used by both sides
 public/assets/    the finished files the game loads. A player downloads 15 MB once, and 11 to 15 MB for each map
-assets-src/       original downloads. Keep this repo private because of them
+assets-src/       original downloads. Their licences allow sharing them, see CREDITS.md
 tests/            unit, room and two-browser tests
 tools/            art and sound pipeline, scripted players, delay simulator, picture tool
 docs/             design notes and sources
@@ -431,7 +427,7 @@ Run these in Git Bash, from the project folder. `<work>` is the full path of an 
 | Sounds | `blender -b --factory-startup -P tools/audio/pack.py -- .` |
 | Download the free originals again | `node tools/assets/download.mjs` (not the two guns, which need a Sketchfab account) |
 
-`assets-src/audio/guns.7z` is stored with Git LFS, because GitHub refuses files over 100 MiB. If it is only about 130 bytes, run `git lfs pull`.
+`assets-src/audio/guns.7z` is stored with Git LFS, because GitHub refuses files over 100 MiB. A clone leaves it out (`.lfsconfig`), so the file is only about 130 bytes. To get it, run `git lfs pull --include="assets-src/audio/guns.7z" --exclude=""`.
 
 ---
 
@@ -460,7 +456,7 @@ Run these in Git Bash, from the project folder. `<work>` is the full path of an 
 - How hard the four bot levels feel to a person. They were set by measuring, not by people playing against them.
 - Two players on different internet connections.
 - Browsers other than Chrome.
-- **Cloudflare's free daily limit.** For a duel it is enough for about 9 hours of matches a day, or only about 28 minutes, depending on how Cloudflare counts messages. Their documentation does not say. With ten people it is about 1.9 hours or about 6 minutes. Bots send nothing, so one person with nine bots costs less than a duel. The limit resets at 08:00 Malaysia time.
+- **Cloudflare's free daily limit.** For a duel it is enough for about 9 hours of matches a day, or only about 28 minutes, depending on how Cloudflare counts messages. Their documentation does not say. With ten people it is about 1.9 hours or about 6 minutes. Bots send nothing, so one person with nine bots costs less than a duel. The limit resets at 00:00 UTC.
 
 Details and measurements are in [PLAN.md](PLAN.md).
 
@@ -477,6 +473,19 @@ Details and measurements are in [PLAN.md](PLAN.md).
 | [docs/04-assets-licences.md](docs/04-assets-licences.md) | Where the art comes from and what its licences allow |
 | [CREDITS.md](CREDITS.md) | Everyone whose work is in the game |
 
+## Credits
+
+These people made parts of the game. Thank you!
+
+- **Rifle:** "[AK-74M Animations (BLENDER)](https://sketchfab.com/3d-models/ak-74m-animations-blender-effd52406532433eaac9454740572c57)" by LokitoBlu, based on "[AK-74M Assault Rifle](https://sketchfab.com/3d-models/ak-74m-assault-rifle-9084c3bae8224d338103997bc3101480)" by FJH. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), changed.
+- **Pistol:** "[Pistol Animations (BLENDER)](https://sketchfab.com/3d-models/pistol-animations-blender-93e5143258aa48b4a20c836177969f34)" by LokitoBlu, based on "[9mm Pistol](https://sketchfab.com/3d-models/9mm-pistol-43bc09f5aace4346a8a2b6e1580fc03f)" by TORI106. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), changed.
+- **Clicks, shell cases, blade:** "[Real Foley SFX](https://opengameart.org/content/real-foley-sfx-20-recorded-sounds)". Sound effects by DailySounds (dailysounds.org). [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), changed.
+- **Footsteps:** "[Footsteps on different surfaces](https://opengameart.org/content/footsteps-on-different-surfaces)" by congusbongus, with sounds by swuing and Eelke. [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), changed.
+- **Soldiers:** [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), Copyright (c) 2020 Microsoft. MIT, changed.
+- **Textures, props and the other sounds:** free works (CC0) by many people from Poly Haven and OpenGameArt.
+
+The authors do not endorse this game. All names, changes and libraries are in [CREDITS.md](CREDITS.md).
+
 ## Licence
 
-This is a private project, and no licence has been chosen for its own code. The art, sounds and libraries by other people keep their own licences, listed in [CREDITS.md](CREDITS.md). The two guns and some sounds are CC BY, so their authors must stay credited in the game.
+You may read, clone and fork this repository. No open source licence has been chosen for its own code, maps and artwork, so please ask before you use them for anything else. The art, sounds and libraries by other people keep their own licences.

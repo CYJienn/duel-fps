@@ -1,6 +1,6 @@
 # Prompt to paste
 
-Put `CLAUDE.md` and the `docs` folder in the root of an empty private repo, open it in Claude Code with Opus 5.6, then paste everything in the box.
+Put `CLAUDE.md` and the `docs` folder in the root of an empty repo, open it in Claude Code with Opus 5.6, then paste everything in the box.
 
 ```
 Build the online 1v1 FPS described in CLAUDE.md. Read CLAUDE.md and all four

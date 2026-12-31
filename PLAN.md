@@ -721,7 +721,7 @@ You asked for twelve things. The research before it is in [reports/](reports/), 
 | Own character | Gender and ten skin colours, on a page with the soldier in the light of the map. **"Female" still shows the male soldier**: the model has to be downloaded first |
 | Scope only while the right button is held | Yes, for all guns |
 | Phones | Two thumbs, buttons, a smaller picture for small screens |
-| No credits on the main page | Gone. The licences of the guns, sounds and libraries demand a place, so there is one small link "Licences" in the settings |
+| No credits on the main page | Gone. The licences of the guns, sounds and libraries demand a place, so there was one small link "Licences" in the settings, until the repository became public |
 
 **Two things that nobody asked for but that follow from it:**
 - The server no longer tells a browser where hidden enemies are. With teams and spectators this matters more than in a duel.
@@ -934,6 +934,15 @@ Her head is a little smaller, so a shot that passes 1 to 2 cm beside it more oft
 **Tests in the cloud:** 270 unit tests and 49 server tests pass (one new test compares every joint of the two skeletons). All 40 browser tests passed in one run of 26.6 minutes, with `DUEL_NO_PICTURE=1`. After the ACE sound was removed, all unit and server tests and the 12 browser tests for sound, teams, ACE and loading passed again. Real pictures of her with every hair style and every gun, standing, crouching, running and reloading, and of the character page on laptop and phone, were looked at one by one.
 
 **Not tested:** the frame rate on a real graphics chip, a real phone, several real people in one match.
+
+**Online since 31 December 2026, 17:46** (commit `13f097e`).
+
+### The repository becomes public (31 December 2026)
+
+- All 35 commits, every version of every file, the pull requests and the data inside pictures, models and sounds were searched for passwords, keys, addresses, phone numbers and user names. Nothing was found, apart from the owner's name and email address in the commits, which may stay.
+- The link "Licences" left the settings. Four things in the game are CC BY and need a credit where people can find it, so the README has a section "Credits" now, and `/licences.txt` stays beside the game.
+- A clone leaves out the sound archive of 194 MB (`.lfsconfig`). GitHub counts such downloads for the owner of the repository.
+- The sound test "each ear gets the right sound" failed by chance: it compared a loud step far away with a quiet one nearby, because the game picks its recordings by chance. Now it compares the same ones, and passed 20 times out of 20. Before, 2 of 12 runs also stood still until the time limit. The reason is not known, and it did not happen again.
 
 ---
 
