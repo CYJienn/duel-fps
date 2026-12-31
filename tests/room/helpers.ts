@@ -82,9 +82,9 @@ export async function until(cond: () => boolean, ms = 6000): Promise<void> {
   }
 }
 
-/** Without anything else it is a duel between two people on the first map. */
+/** Without anything else it is a duel between two people on the first map, and Teal has the bomb first. */
 export async function createRoom(query = 'size=1'): Promise<string> {
-  const r = await SELF.fetch(`${ORIGIN}/api/rooms?map=depot&${query}`, { method: 'POST', headers: { Origin: ORIGIN, 'CF-Connecting-IP': crypto.randomUUID() } });
+  const r = await SELF.fetch(`${ORIGIN}/api/rooms?map=depot${query.includes('first=') ? '' : '&first=0'}&${query}`, { method: 'POST', headers: { Origin: ORIGIN, 'CF-Connecting-IP': crypto.randomUUID() } });
   expect(r.status).toBe(201);
   return ((await r.json()) as { id: string }).id;
 }
@@ -122,12 +122,19 @@ export async function winRound(id: string, c: Client, team: 0 | 1): Promise<void
   await until(() => c.room()?.phase === 'roundEnd');
 }
 
+/** Everybody else says that they are ready, and the owner starts. Spectators are not asked. */
+export async function begin(owner: Client, ...others: Client[]): Promise<void> {
+  const play = others.filter((c) => c.seat < 10);
+  for (const c of play) c.send({ t: 'ready', on: true });
+  await until(() => play.every((c) => owner.room()?.seats[c.seat]?.ready));
+  owner.send({ t: 'start' });
+}
+
 /** Two people against each other, in seats 0 and 5. */
 export async function startMatch(id: string): Promise<[Client, Client]> {
   const a = await Client.join(id, 'Ann');
   const b = await Client.join(id, 'Ben');
-  await until(() => a.room()?.seats[5]?.name === 'Ben');
-  a.send({ t: 'start' });
+  await begin(a, b);
   await until(() => a.snapshots.length > 0 && b.snapshots.length > 0);
   return [a, b];
 }

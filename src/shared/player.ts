@@ -12,7 +12,7 @@ export interface PlayerState extends MoveState, WeaponState {
   helmet: boolean;
   /** Goes up with every spawn, so nothing is ever carried over from an earlier round. */
   life: number;
-  /** Steps spent planting or defusing without a break. */
+  /** Steps of planting or defusing that are done. Letting go of the key takes them back to 0. */
   use: number;
 }
 
@@ -36,9 +36,9 @@ export const freshPlayer = (spawn: Spawn, kit: Kit = FULL_KIT, life = 0, shotNum
 
 export const clonePlayer = (p: PlayerState): PlayerState => ({ ...p, mags: [...p.mags], spare: [...p.spare], pouch: [...p.pouch] });
 
-/** One command: move, then use the weapon. The dead only fall to the floor. task is what the use key does here. */
+/** One command: move, then use the weapon. The dead only fall to the floor. task is what the use key does here, and start how much of it is done already. */
 export function stepPlayer(
-  map: GameMap, p: PlayerState, buttons: number, yaw: number, pitch: number, seed: number, seat: number, task: Task = 'none',
+  map: GameMap, p: PlayerState, buttons: number, yaw: number, pitch: number, seed: number, seat: number, task: Task = 'none', start = 0,
 ): Shot | null {
   if (p.hp <= 0) {
     p.use = 0;
@@ -46,7 +46,7 @@ export function stepPlayer(
     return null;
   }
   if (task !== 'none' && buttons & BTN.use) {
-    p.use = Math.min(0xffff, p.use + 1);
+    p.use = Math.min(0xffff, Math.max(p.use, start) + 1);
     // Down on one knee, and both hands are at the bomb.
     buttons = BTN.crouch | BTN.use;
   } else p.use = 0;

@@ -1,6 +1,6 @@
 // Every tuning value lives here. Units: metres, seconds, radians unless the name says otherwise.
 
-export const PROTOCOL_VERSION = 11;
+export const PROTOCOL_VERSION = 12;
 
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
@@ -66,6 +66,8 @@ export const ROOM = {
   seatHoldMs: 30_000,
   expiryMs: 60 * 60_000,
   maxNameLength: 16,
+  /** The room remembers this many people whom its owner has sent away. */
+  mostKicked: 20,
 } as const;
 
 export const MOVE = {
@@ -188,8 +190,8 @@ export const WEAPONS: readonly [WeaponSpec, WeaponSpec, WeaponSpec, WeaponSpec, 
     aim: { zoom: 1.3, cone: 0.7, speed: 0.8 }, scope: false, price: 0, reward: 300,
   },
   {
-    // One slice kills, wherever it lands and whatever the armour. rpm is the time between two slices.
-    name: 'Knife', damage: 150, armourRatio: 1, rangeKeep: 1, rpm: 120, auto: true,
+    // Two slices kill, wherever they land and whatever the armour. From behind one is enough: see COMBAT. rpm is the time between two.
+    name: 'Knife', damage: 55, armourRatio: 1, rangeKeep: 1, rpm: 120, auto: true,
     magazine: 0, spare: 0, reloadSeconds: 0, deploySeconds: 0.45, runSpeed: 6.35,
     cone: { crouch: 0, stand: 0, run: 0, jump: 0 },
     conePerShot: 0, coneRecovery: 0.3, coneLanding: 0, tagSpeed: 0.55,
@@ -274,6 +276,8 @@ export const MODES = ['classic', 'deathmatch'] as const;
 /** Classic: the bomb. Deathmatch: rounds without it, the last team alive wins. */
 export type Mode = (typeof MODES)[number];
 export const isMode = (v: unknown): v is Mode => MODES.includes(v as Mode);
+/** How many rounds win a match. */
+export type Length = 7 | 14;
 
 /** Dollars. Kept for the whole half, and never more than most. */
 export const MONEY = {
@@ -325,6 +329,8 @@ export const COMBAT = {
   bulletRangeM: 100,
   /** A slice also reaches this far beside the crosshair. */
   knifeWidthM: 0.2,
+  /** A slice from behind. Behind means: it goes the same way as the victim looks, or at most this far to either side. */
+  knifeBehind: { damage: 150, deg: 60 },
   /** Steps from the hip to the eye. */
   aimTicks: 11,
   /** Below this share of run speed a moving player shoots as if standing still. */
@@ -340,18 +346,17 @@ export const COMBAT = {
 } as const;
 
 export const MATCH = {
-  roundsToWin: 7,
-  /** The sides are changed after this many rounds. When both teams have won as many, the match gets longer. */
-  halfRounds: 6,
-  longRoundsToWin: 8,
+  /**
+   * How many rounds win a match. The owner of the room chooses, or lets it be drawn. The sides change after one round
+   * less than that. When both teams have won as many, one round more than usual wins.
+   */
+  lengths: [7, 14] as readonly Length[],
   /** Players stand still at the start of a round. Longer when the sides have just changed. */
   freezeMs: 8000,
   switchFreezeMs: 10_000,
   /** Time to plant the bomb, for 1 to 5 players a team. */
   roundMs: [75_000, 75_000, 90_000, 100_000, 100_000],
   resultMs: 5000,
-  /** Everybody starts again with a pistol, a knife and little money. */
-  pistolRounds: [1, 7] as readonly number[],
   /** Deathmatch: this long before the end everybody is shown on the small map, so that nobody can hide. */
   revealMs: 25_000,
   /** After this many rounds in a row without any input the match ends, so the server can stop. */

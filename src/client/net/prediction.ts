@@ -1,5 +1,5 @@
 import { NET } from '../../shared/config.ts';
-import { taskFor, type Stage } from '../../shared/bomb.ts';
+import { taskFor, taskStart, type Stage } from '../../shared/bomb.ts';
 import { HOME, type GameMap } from '../../shared/map.ts';
 import { buttonsIn } from '../../shared/match.ts';
 import { lerp } from '../../shared/math.ts';
@@ -69,7 +69,8 @@ export class Prediction {
   }
 
   private run(p: PlayerState, c: Command): Shot | null {
-    return stepPlayer(this.map, p, c.buttons, c.yaw, c.pitch, this.seed, this.seat, this.stage ? taskFor(this.stage, p, this.seat) : 'none');
+    const task = this.stage ? taskFor(this.stage, p, this.seat) : 'none';
+    return stepPlayer(this.map, p, c.buttons, c.yaw, c.pitch, this.seed, this.seat, task, taskStart(task, this.stage?.bomb ?? null));
   }
 
   onSnapshot(server: PlayerState, ackSeq: number): void {

@@ -1,5 +1,5 @@
 import { newBomb, type Bomb } from './bomb.ts';
-import { isGun, MATCH, TICK_RATE, type Mode, type Slot, type Team, type TeamSize } from './config.ts';
+import { isGun, MATCH, TICK_RATE, type Length, type Mode, type Slot, type Team, type TeamSize } from './config.ts';
 import type { GameMap } from './map.ts';
 import { BTN } from './movement.ts';
 import { shotRandom } from './rng.ts';
@@ -19,7 +19,16 @@ export interface RoundResult {
   reason: 'kill' | 'time' | 'exploded' | 'defused';
 }
 
-export interface MatchState {
+/** What was chosen or drawn for this match. */
+export interface Rules {
+  /** Rounds that win it. */
+  length: Length;
+  /** The team that has the bomb first. */
+  first: Team;
+}
+export const USUAL_RULES: Rules = { length: 7, first: 0 };
+
+export interface MatchState extends Rules {
   phase: RoundPhase;
   /** End of the freeze, of the time to plant, of the fuse, or of the result. */
   phaseEndTick: number;
@@ -44,24 +53,31 @@ export interface MatchState {
 /** 'over' means the match has ended: a team has enough rounds, or nobody is playing. */
 export type MatchChange = RoundPhase | 'over';
 
-/** The team that plants. The sides change after 6 rounds, and from round 13 on after every round. */
-export const attackersIn = (round: number): Team => {
-  const { halfRounds } = MATCH;
-  if (round <= 2 * halfRounds) return round <= halfRounds ? 0 : 1;
-  return ((round - 2 * halfRounds - 1) % 2) as Team;
+type Long = Pick<Rules, 'length'>;
+type Score = readonly [number, number];
+
+/** Rounds before the sides change. */
+export const halfOf = ({ length }: Long): number => length - 1;
+
+/** The team that plants. The sides change after one half, and after two halves with every round. */
+export const attackersIn = (round: number, rules: Rules): Team => {
+  const half = halfOf(rules);
+  const other = round <= 2 * half ? round > half : (round - 2 * half) % 2 === 0;
+  return (other ? 1 - rules.first : rules.first) as Team;
 };
-export const sidesChanged = (round: number): boolean => round > 1 && attackersIn(round) !== attackersIn(round - 1);
+export const sidesChanged = (round: number, rules: Rules): boolean => round > 1 && attackersIn(round, rules) !== attackersIn(round - 1, rules);
 
-export const isPistolRound = (round: number): boolean => MATCH.pistolRounds.includes(round);
-/** The round after 6 to 6. Everybody starts it with the same money and without gear. Not by its number: a deathmatch can have rounds that nobody won. */
-export const isExtraStart = (score: readonly [number, number]): boolean => score.every((s) => s === MATCH.halfRounds);
+/** Everybody starts again with a pistol, a knife and little money: the first round of each half. */
+export const isPistolRound = (round: number, rules: Long): boolean => round === 1 || round === halfOf(rules) + 1;
+/** The round after 6 to 6, or 13 to 13. Everybody starts it with the same money and without gear. Not by its number: a deathmatch can have rounds that nobody won. */
+export const isExtraStart = (score: Score, rules: Long): boolean => score.every((s) => s === halfOf(rules));
 
-/** 7, or 8 once both teams have won 6. */
-export const roundsToWin = (score: readonly [number, number]): number =>
-  Math.min(...score) >= MATCH.halfRounds ? MATCH.longRoundsToWin : MATCH.roundsToWin;
+/** 7 or 14, and one more once each team lacks only one. */
+export const roundsToWin = (score: Score, rules: Long): number => (Math.min(...score) >= halfOf(rules) ? rules.length + 1 : rules.length);
 
-export function matchWinner({ score }: Pick<MatchState, 'score'>): Team | null {
-  const most = roundsToWin(score);
+export function matchWinner(m: { readonly score: Score } & Long): Team | null {
+  const { score } = m;
+  const most = roundsToWin(score, m);
   return score[0] >= most ? 0 : score[1] >= most ? 1 : null;
 }
 
@@ -69,17 +85,18 @@ export function matchWinner({ score }: Pick<MatchState, 'score'>): Team | null {
  * Drawn for every round, so nobody knows beforehand where the others start. The second half repeats the first
  * half's list and an extra pair of rounds shares one layout, so both teams attack from the same places.
  */
-export function layoutFor(map: GameMap, seed: number, round: number): number {
-  const { halfRounds } = MATCH;
-  const drawn = round <= 2 * halfRounds ? ((round - 1) % halfRounds) + 1 : halfRounds + Math.ceil((round - 2 * halfRounds) / 2);
+export function layoutFor(map: GameMap, seed: number, round: number, rules: Long = USUAL_RULES): number {
+  const half = halfOf(rules);
+  const drawn = round <= 2 * half ? ((round - 1) % half) + 1 : half + Math.ceil((round - 2 * half) / 2);
   return Math.min(map.layouts.length - 1, Math.floor(shotRandom(seed, 31, drawn)() * map.layouts.length));
 }
 
-const freezeTicks = (round: number): number => (round === 1 || sidesChanged(round) ? SWITCH_TICKS : FREEZE_TICKS);
+const freezeTicks = (round: number, rules: Rules): number => (round === 1 || sidesChanged(round, rules) ? SWITCH_TICKS : FREEZE_TICKS);
 
 /** seed: for what nobody may know beforehand, so it never leaves the server. */
-export const newMatch = (tick: number, size: TeamSize, map: GameMap, seed: number, mode: Mode = 'classic'): MatchState => ({
-  phase: 'freeze', phaseEndTick: tick + freezeTicks(1), size, mode, round: 1, score: [0, 0], layout: layoutFor(map, seed, 1),
+export const newMatch = (tick: number, size: TeamSize, map: GameMap, seed: number, mode: Mode = 'classic', rules: Rules = USUAL_RULES): MatchState => ({
+  length: rules.length, first: rules.first,
+  phase: 'freeze', phaseEndTick: tick + freezeTicks(1, rules), size, mode, round: 1, score: [0, 0], layout: layoutFor(map, seed, 1, rules),
   liveTicks: roundTicks(size), life: 0, idleRounds: 0, result: null, bomb: newBomb(),
 });
 
@@ -92,7 +109,7 @@ export const buttonsIn = (phase: string, buttons: number, slot: Slot): number =>
   phase === 'freeze' ? buttons & (BTN.slot1 | BTN.slot2 | BTN.slot3 | BTN.slot4 | BTN.slot5 | BTN.reload | BTN.drop | BTN.toss | BTN.use | (isGun(slot) ? BTN.aim : 0)) : buttons;
 
 function freeze(m: MatchState, tick: number, liveTicks: number): void {
-  Object.assign(m, { phase: 'freeze', phaseEndTick: tick + freezeTicks(m.round), liveTicks, result: null } satisfies Partial<MatchState>);
+  Object.assign(m, { phase: 'freeze', phaseEndTick: tick + freezeTicks(m.round, m), liveTicks, result: null } satisfies Partial<MatchState>);
 }
 
 function startOver(m: MatchState, tick: number): void {
@@ -103,7 +120,7 @@ function startOver(m: MatchState, tick: number): void {
 
 function nextRound(m: MatchState, tick: number, map: GameMap, seed: number): void {
   m.round++;
-  m.layout = layoutFor(map, seed, m.round);
+  m.layout = layoutFor(map, seed, m.round, m);
   startOver(m, tick);
 }
 
@@ -119,7 +136,7 @@ function judgeBodies(m: MatchState, tick: number, alive: readonly [number, numbe
 /** alive: living players by team, after all damage of this step. The bomb comes first, then the bodies, then the clock. */
 function judge(m: MatchState, tick: number, alive: readonly [number, number], health: readonly [number, number]): RoundResult | null {
   if (m.mode === 'deathmatch') return judgeBodies(m, tick, alive, health);
-  const attack = attackersIn(m.round);
+  const attack = attackersIn(m.round, m);
   const defend = (1 - attack) as Team;
   const { state } = m.bomb;
   if (state === 'defused') return { winner: defend, reason: 'defused' };

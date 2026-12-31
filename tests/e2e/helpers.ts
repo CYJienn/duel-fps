@@ -102,7 +102,7 @@ export const closedOnFloor = (page: Page): Promise<boolean> => page.evaluate(`((
 })()`) as Promise<boolean>;
 
 /** What the owner of a room has chosen before. Without one the page starts as it does for everybody. */
-export const DUEL: Setup = { size: 1, mode: 'classic', map: 'depot' };
+export const DUEL: Setup = { size: 1, mode: 'classic', map: 'depot', length: 7, first: 0, newYear: false };
 
 /** briefed: has seen the guide before. */
 export async function newPlayer(browser: Browser, proxy: Proxy, errors: string[] = [], o: { setup?: Setup; briefed?: boolean; phone?: boolean } = {}): Promise<{ page: Page; errors: string[] }> {
@@ -177,8 +177,9 @@ export async function accept(page: Page, link: string, name: string, open = true
   await expect(page.getByLabel('Invite link')).toBeVisible({ timeout: JOIN_MS });
 }
 
-/** The owner starts, and everybody clicks into the game. */
+/** Everybody who plays says that they are ready, the owner starts, and all click into the game. */
 export async function begin(owner: Page, ...others: Page[]): Promise<void> {
+  for (const p of others) if (await p.locator('#ready:not(.isready)').isVisible()) await p.locator('#ready').click();
   await expect(owner.locator('#start')).toBeEnabled({ timeout: 40_000 });
   await owner.locator('#start').click();
   for (const p of [owner, ...others]) {

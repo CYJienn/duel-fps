@@ -1,7 +1,7 @@
 import type { Bomb } from '../../shared/bomb.ts';
-import { MATCH, TEAM, TICK_RATE, type Mode, type Team, type TeamSize } from '../../shared/config.ts';
+import { TEAM, TICK_RATE, type Mode, type Team, type TeamSize } from '../../shared/config.ts';
 import type { ZoneName } from '../../shared/map.ts';
-import { attackersIn, isExtraStart, isPistolRound, matchWinner, roundTicks, sidesChanged } from '../../shared/match.ts';
+import { attackersIn, isExtraStart, isPistolRound, matchWinner, roundsToWin, roundTicks, sidesChanged } from '../../shared/match.ts';
 import type { Phase, RoundInfo } from '../../shared/protocol.ts';
 
 export interface RoundView {
@@ -46,7 +46,7 @@ const either = (names: readonly string[], word: string): string => (names.length
 function orders({ round, team, zones, closed, carrier, mode, size }: RoundView): string {
   if (mode === 'deathmatch') return size === 1 ? 'Take the other one down' : 'The last team alive wins';
   const open = zones.filter((z) => z !== closed);
-  const attack = attackersIn(round.number);
+  const attack = attackersIn(round.number, round);
   if (team === null) return `${TEAM.names[attack]} attacks ${either(open, 'or')}`;
   if (team === attack) return `${carrier ? 'You carry the bomb. Plant it' : 'Pick up the bomb and plant it'} at ${either(open, 'or')}`;
   return `Defend ${either(zones, 'and')}`;
@@ -73,9 +73,10 @@ export function roundText(v: RoundView): { title: string; detail: string; winner
   if (phase === 'freeze') {
     const continued = round.liveTicks < roundTicks(size);
     const news = [
-      sidesChanged(round.number) && 'Sides changed.',
-      isExtraStart(score) && `First to ${MATCH.longRoundsToWin} wins now. Everybody has the same money again.`,
-      isPistolRound(round.number) && 'Pistol round.',
+      round.number === 1 && `First to ${round.length} rounds wins.`,
+      sidesChanged(round.number, round) && 'Sides changed.',
+      isExtraStart(score, round) && `First to ${roundsToWin(score, round)} wins now. Everybody has the same money again.`,
+      isPistolRound(round.number, round) && 'Pistol round.',
     ].filter(Boolean);
     return {
       title: `Round ${round.number}${continued ? ' continues' : ''}`,
@@ -85,7 +86,7 @@ export function roundText(v: RoundView): { title: string; detail: string; winner
   if (phase !== 'roundEnd' || !round.result) return { title: '', detail: '' };
   const { winner } = round.result;
   if (winner === null) return { title: 'Nobody wins the round', detail: resultDetail(v) };
-  const what = matchWinner({ score }) !== null ? 'match' : 'round';
+  const what = matchWinner({ score, length: round.length }) !== null ? 'match' : 'round';
   // In a duel everybody knows who is meant. With teams the winner is named, in its colour, and we read what that means for us.
   if (size === 1) return { title: team === winner ? `You win the ${what}` : `${names[winner]} wins the ${what}`, detail: resultDetail(v), winner };
   const ours = team === null ? '' : team === winner ? 'Your team wins. ' : 'Your team loses. ';

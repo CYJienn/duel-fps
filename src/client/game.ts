@@ -20,6 +20,7 @@ import { Flights } from './net/flights.ts';
 import { Bodies, type BodyView } from './net/interpolation.ts';
 import { Prediction } from './net/prediction.ts';
 import { openWebSocket, type Transport } from './net/transport.ts';
+import { browserWord } from './ui/settings.ts';
 
 export type Link = 'connecting' | 'joined' | 'reconnecting' | RefusalCode | 'replaced' | 'left' | 'lost';
 
@@ -194,7 +195,8 @@ export class Game {
   }
 
   get attackers(): Team | null {
-    return this.room?.round ? attackersIn(this.room.round.number) : null;
+    const round = this.room?.round;
+    return round ? attackersIn(round.number, round) : null;
   }
 
   isAlive(seat: number): boolean {
@@ -256,6 +258,20 @@ export class Game {
     this.say({ t: 'bot', seat, level });
   }
 
+  /** Between two matches. */
+  ready(on: boolean): void {
+    this.say({ t: 'ready', on });
+  }
+
+  /** Only for the owner: sends somebody away, or makes them the owner. */
+  kick(seat: number): void {
+    this.say({ t: 'kick', seat });
+  }
+
+  giveHost(seat: number): void {
+    this.say({ t: 'host', seat });
+  }
+
   buy(good: Good): void {
     this.say({ t: 'buy', good });
   }
@@ -301,7 +317,7 @@ export class Game {
     this.transport = openWebSocket(`${scheme}://${location.host}/api/rooms/${this.id}/ws`, {
       onOpen: () => {
         const reconnectToken = sessionStorage.getItem(tokenKey(this.id)) ?? undefined;
-        this.say({ t: 'join', protocol: PROTOCOL_VERSION, mapHash: MAPS_HASH, name: this.name, look: this.look(), reconnectToken });
+        this.say({ t: 'join', protocol: PROTOCOL_VERSION, mapHash: MAPS_HASH, name: this.name, look: this.look(), reconnectToken, browser: browserWord() });
       },
       onMessage: (data) => (typeof data === 'string' ? this.onText(JSON.parse(data) as ServerMessage) : this.onSnapshot(data)),
       onClose: (code) => this.onClose(code),
@@ -312,7 +328,7 @@ export class Game {
     this.transport = null;
     this.resetMotion();
     if (code === CLOSE.refused) return;
-    const final: Partial<Record<number, Link>> = { [CLOSE.replaced]: 'replaced', [CLOSE.left]: 'left', [CLOSE.expired]: 'expired' };
+    const final: Partial<Record<number, Link>> = { [CLOSE.replaced]: 'replaced', [CLOSE.left]: 'left', [CLOSE.expired]: 'expired', [CLOSE.kicked]: 'kicked' };
     const now = performance.now();
     if (final[code]) {
       this.setLink(final[code]);

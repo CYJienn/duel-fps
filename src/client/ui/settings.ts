@@ -31,7 +31,7 @@ export const loadLook = (): Look => lookFrom(saved(LOOK));
 
 const SETUP = 'duel:setup';
 /** What the player chose for the last battle. */
-export const loadSetup = (): Setup => setupFrom(saved(SETUP)) ?? { size: 1, mode: 'classic', map: 'random' };
+export const loadSetup = (): Setup => setupFrom(saved(SETUP)) ?? { size: 1, mode: 'classic', map: 'random', length: 7, first: 'random', newYear: false };
 export const saveSetup = (setup: Setup): void => localStorage.setItem(SETUP, JSON.stringify(setup));
 
 const BOT_LEVEL = 'duel:bots';
@@ -40,6 +40,14 @@ export const loadBotLevel = (): BotLevel => {
   const level = localStorage.getItem(BOT_LEVEL);
   return isBotLevel(level) ? level : 'easy';
 };
+
+const BROWSER = 'duel:browser';
+/** A random word for this browser. A room uses it only to keep out whom its host has sent away. */
+export function browserWord(): string {
+  let word = localStorage.getItem(BROWSER);
+  if (!word) localStorage.setItem(BROWSER, (word = crypto.randomUUID()));
+  return word;
+}
 
 const BRIEFED = 'duel:briefed';
 /** The guide opens by itself once, before the first battle. */
@@ -53,8 +61,8 @@ export const BOT_TEXT: Record<BotLevel, readonly [string, string]> = {
   expert: ['Expert', 'Fast, goes for the head and hears every loud step.'],
 };
 
-/** A row of buttons of which one is chosen, with a line about that one. */
-function oneOf<T extends string>(name: string, title: string, texts: Record<T, readonly [string, string]>, now: T, set: (v: T) => void): HTMLElement {
+/** A row of buttons of which one is chosen, with a line about that one. locked: to be seen, but not to be changed. */
+function oneOf<T extends string>(name: string, title: string, texts: Record<T, readonly [string, string]>, now: T, set: (v: T) => void, locked = false): HTMLElement {
   const about = h('p', { cls: 'about', hidden: Object.values<readonly [string, string]>(texts).every(([, t]) => t === '') }, texts[now][1]);
   const options = (Object.keys(texts) as T[]).map((value) => {
     const pick = h('input', { type: 'radio', name, value, checked: value === now });
@@ -64,41 +72,65 @@ function oneOf<T extends string>(name: string, title: string, texts: Record<T, r
     };
     return h('label', {}, pick, h('span', {}, texts[value][0]));
   });
-  return h('fieldset', { cls: 'levels' }, h('legend', {}, title), h('div', {}, ...options), about);
+  return h('fieldset', { cls: 'levels', name: `${name}-choice`, disabled: locked }, h('legend', {}, title), h('div', {}, ...options), about);
 }
 
 export const sizeText = (size: TeamSize): string => `${size} against ${size}`;
-export const sizeControl = (now: TeamSize, set: (size: TeamSize) => void): HTMLElement =>
+export const sizeControl = (now: TeamSize, set: (size: TeamSize) => void, locked = false): HTMLElement =>
   oneOf('size', 'Players', Object.fromEntries(TEAM.sizes.map((n) => [String(n), [`${n}v${n}`, '']])) as Record<string, readonly [string, string]>,
-    String(now), (v) => set(Number(v) as TeamSize));
+    String(now), (v) => set(Number(v) as TeamSize), locked);
 
 export const MODE_TEXT: Record<Mode, readonly [string, string]> = {
   classic: ['Classic', 'One team plants the bomb, the other one stops it.'],
   deathmatch: ['Deathmatch', 'No bomb, only guns. The last team alive wins the round.'],
 };
-export const modeControl = (now: Mode, set: (mode: Mode) => void): HTMLElement => oneOf('mode', 'Mode', MODE_TEXT, now, set);
+export const modeControl = (now: Mode, set: (mode: Mode) => void, locked = false): HTMLElement => oneOf('mode', 'Mode', MODE_TEXT, now, set, locked);
 
-/** Everything the owner of a room can choose. */
-export function setupControls(now: Setup, set: (setup: Setup) => void): HTMLElement[] {
+const LENGTH_TEXT: Record<`${Setup['length']}`, readonly [string, string]> = {
+  7: ['7', 'The first to win 7 rounds. A short match.'],
+  14: ['14', 'The first to win 14 rounds. It takes about twice as long.'],
+  random: ['Random', '7 or 14, drawn when the match starts.'],
+};
+export const lengthControl = (now: Setup['length'], set: (length: Setup['length']) => void, locked = false): HTMLElement =>
+  oneOf('length', 'Rounds to win', LENGTH_TEXT, `${now}`, (v) => set(v === 'random' ? v : (Number(v) as 7 | 14)), locked);
+
+const [TEAL, ORANGE] = TEAM.names.map((n) => n.replace('Team ', ''));
+const FIRST_TEXT: Record<`${Setup['first']}`, readonly [string, string]> = {
+  0: [TEAL!, `${TEAL} plants the bomb first, and ${ORANGE} stops it.`],
+  1: [ORANGE!, `${ORANGE} plants the bomb first, and ${TEAL} stops it.`],
+  random: ['Random', 'Drawn when the match starts. Both are equally likely.'],
+};
+const firstControl = (now: Setup['first'], set: (first: Setup['first']) => void, locked: boolean): HTMLElement =>
+  oneOf('first', 'Which team has the bomb first', FIRST_TEXT, `${now}`, (v) => set(v === 'random' ? v : (Number(v) as 0 | 1)), locked);
+
+const PARTY_TEXT = { false: ['Normal', 'The maps as they are.'], true: ['Chinese New Year', 'Lanterns, banners and gold on every map.'] } as const;
+export const partyControl = (now: boolean, set: (newYear: boolean) => void, locked = false): HTMLElement =>
+  oneOf('party', 'Decoration', PARTY_TEXT, `${now}`, (v) => set(v === 'true'), locked);
+
+/** Everything the owner of a room can choose. Everybody else sees it too, but cannot change it. */
+export function setupControls(now: Setup, set: (setup: Setup) => void, locked: boolean): HTMLElement[] {
   const change = (part: Partial<Setup>): void => set({ ...now, ...part });
   const maps = { random: ['Random', 'Another map for every match.'], ...Object.fromEntries(MAP_IDS.map((id) => [id, [MAPS[id].name, MAPS[id].about]])) } as unknown as Record<Setup['map'], readonly [string, string]>;
   return [
-    sizeControl(now.size, (size) => change({ size })),
-    modeControl(now.mode, (mode) => change({ mode })),
-    oneOf('map', 'Map', maps, now.map, (map) => change({ map })),
+    sizeControl(now.size, (size) => change({ size }), locked),
+    modeControl(now.mode, (mode) => change({ mode }), locked),
+    oneOf('map', 'Map', maps, now.map, (map) => change({ map }), locked),
+    lengthControl(now.length, (length) => change({ length }), locked),
+    ...(now.mode === 'classic' ? [firstControl(now.first, (first) => change({ first }), locked)] : []),
+    partyControl(now.newYear, (newYear) => change({ newYear }), locked),
   ];
 }
 
 /** How good new bots are, and two buttons for all places at once. A place without a bot stays empty. */
-export function botControls(empty: number, bots: number, all: (level: BotLevel) => void, fill: () => void, clear: () => void): HTMLElement {
+export function botControls(empty: number, bots: number, all: (level: BotLevel) => void, fill: () => void, clear: () => void, locked: boolean, level = loadBotLevel()): HTMLElement {
   return h('div', { cls: 'botbox' },
-    oneOf('level', 'All bots', BOT_TEXT, loadBotLevel(), (level) => {
-      localStorage.setItem(BOT_LEVEL, level);
-      all(level);
-    }),
+    oneOf('level', 'All bots', BOT_TEXT, level, (v) => {
+      localStorage.setItem(BOT_LEVEL, v);
+      all(v);
+    }, locked),
     h('div', { cls: 'row tight' },
-      h('button', { type: 'button', id: 'fill', cls: 'grow', disabled: empty === 0, onclick: fill }, 'Fill with bots'),
-      h('button', { type: 'button', id: 'clear', disabled: bots === 0, onclick: clear }, 'Remove all bots')));
+      h('button', { type: 'button', id: 'fill', cls: 'grow', disabled: locked || empty === 0, onclick: fill }, 'Fill with bots'),
+      h('button', { type: 'button', id: 'clear', disabled: locked || bots === 0, onclick: clear }, 'Remove all bots')));
 }
 
 /** How good one bot is, beside its name. */

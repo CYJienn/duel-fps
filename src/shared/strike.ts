@@ -37,6 +37,13 @@ export function strike(solids: readonly Solid[], shot: Pick<Shot, 'slot' | 'orig
   return { wall, reach, hit: open ? { part: 'chest', dist: near.dist } : null };
 }
 
+const LEAST = Math.cos((COMBAT.knifeBehind.deg * Math.PI) / 180);
+/** Whether this slice comes from behind: whoever holds the knife stands on the side that the victim does not look at. */
+export function isBehind(origin: Vec3, pose: Pick<Pose, 'x' | 'z' | 'yaw'>): boolean {
+  const [dx, dz] = [pose.x - origin[0], pose.z - origin[2]];
+  return -dx * Math.sin(pose.yaw) - dz * Math.cos(pose.yaw) > LEAST * Math.hypot(dx, dz);
+}
+
 /** The same for several people: the nearest one who is hit, and which of them it was. */
 export function strikeFirst(solids: readonly Solid[], shot: Pick<Shot, 'slot' | 'origin' | 'dir'>, poses: readonly (Pose | null)[]): Strike & { who: number } {
   let best: Strike & { who: number } = { ...strike(solids, shot, null), who: -1 };

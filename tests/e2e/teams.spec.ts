@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { accept, closedOnFloor, create, inSight, look, newPlayer, openProxy, originOf, phase, steer, test } from './helpers.ts';
+import { accept, closedOnFloor, create, DUEL, inSight, look, newPlayer, openProxy, originOf, phase, steer, test } from './helpers.ts';
 
 const inGame = <T>(page: Page, read: string): Promise<T> => page.evaluate(`(() => { const { game, renderer, combat, touch, keyboard } = window.duel; return ${read}; })()`) as Promise<T>;
 
@@ -8,7 +8,7 @@ test('friends choose places, swap, watch, and bots fill the rest', async ({ brow
   const proxy = await openProxy(30);
   const errors: string[] = [];
   const [{ page: a }, { page: b }, { page: c }] = [
-    await newPlayer(browser, proxy, errors, { setup: { size: 2, mode: 'classic', map: 'harbour' } }), await newPlayer(browser, proxy, errors), await newPlayer(browser, proxy, errors)];
+    await newPlayer(browser, proxy, errors, { setup: { ...DUEL, size: 2, map: 'harbour' } }), await newPlayer(browser, proxy, errors), await newPlayer(browser, proxy, errors)];
   const link = await create(a, proxy, 'Ann');
   await accept(b, link, 'Ben');
   await accept(c, link, 'Cat');
@@ -147,7 +147,7 @@ test('friends choose places, swap, watch, and bots fill the rest', async ({ brow
 test('a phone: every button is in reach, two thumbs move, turn and shoot', async ({ browser }) => {
   test.setTimeout(120_000);
   const proxy = await openProxy(0);
-  const { page, errors } = await newPlayer(browser, proxy, [], { setup: { size: 2, mode: 'classic', map: 'depot' }, phone: true });
+  const { page, errors } = await newPlayer(browser, proxy, [], { setup: { ...DUEL, size: 2 }, phone: true });
   await page.goto(`${originOf(proxy)}/?test`);
   // The start page fits: nothing is cut off at the sides.
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -284,7 +284,7 @@ for (const phone of [false, true]) {
   test(`news about kills and an ACE${phone ? ' on a phone, beside the buttons for the thumbs' : ''}`, async ({ browser }) => {
     test.setTimeout(120_000);
     const proxy = await openProxy(0);
-    const { page, errors } = await newPlayer(browser, proxy, [], { phone, setup: { size: 5, mode: 'classic', map: 'depot' } });
+    const { page, errors } = await newPlayer(browser, proxy, [], { phone, setup: { ...DUEL, size: 5 } });
     await page.goto(`${originOf(proxy)}/?test`);
     await page.getByRole('button', { name: 'Play against bots' }).click();
     await expect(page.locator('#start')).toBeEnabled({ timeout: 40_000 });

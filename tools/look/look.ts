@@ -272,7 +272,7 @@ function look(s: Shot): void {
   }
   if (s.fire && s.foe) r.effects.muzzleFlash(soldier().muzzle);
   const [x, y, z] = s.bomb ?? [0, 0, 0];
-  r.bomb.update(s.bomb && s.blast === undefined ? { state: 'planted', seat: null, x, y, z, zone: null, endTick: 0 } : null, null, 1 / 60);
+  r.bomb.update(s.bomb && s.blast === undefined ? { state: 'planted', seat: null, x, y, z, zone: null, endTick: 0, half: false } : null, null, 1 / 60);
   if (s.bomb && s.blast !== undefined) {
     r.effects.explosion(s.bomb);
     for (let ms = 0; ms < s.blast; ms += 1000 / 60) r.effects.update(1 / 60);

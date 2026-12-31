@@ -80,7 +80,7 @@ export function play(map: GameMap, size: TeamSize, levels: readonly [BotLevel, B
         t.rounds++;
         if (r.winner === null) t.draws++;
         else t.wins[r.winner]++;
-        const attack = attackersIn(sim.match.round);
+        const attack = attackersIn(sim.match.round, sim.match);
         if (r.winner === attack) t.attackers++;
         if (planted) t.planted++;
         const how = r.reason === 'kill' ? (r.winner === attack ? 'defenders dead' : 'attackers dead') : r.reason;
