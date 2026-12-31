@@ -386,7 +386,11 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
       // In the middle of a match only a place without a person can be taken, and only at the start of a round.
       if (to < TEAM.players) {
         if (seatsFor(room.setup.size).includes(to) && !there && (watching || room.setup.size > 1)) mine.wants = to;
-        if (this.sim?.match.phase === 'freeze') this.grantWishes();
+        if (this.sim?.match.phase === 'freeze') {
+          this.grantWishes();
+          // After a crash the round starts over from this, and whoever has just come in belongs to it.
+          room.saved = this.sim.checkpoint();
+        }
       } else if (!watching && !there && room.setup.size > 1) this.move(from, to);
       return;
     }

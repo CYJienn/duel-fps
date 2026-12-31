@@ -191,6 +191,25 @@ describe('a team match', () => {
     expect(back.room()!.phase).toBe('freeze');
   });
 
+  it('keeps somebody who took an empty place just before a restart of the server', async () => {
+    const id = await createRoom('size=2&bots=easy');
+    const a = await Client.join(id, 'Ann');
+    a.send({ t: 'bot', seat: 1, level: null });
+    await until(() => a.room()?.seats[1] === null);
+    a.send({ t: 'start' });
+    await until(() => a.room()?.phase === 'freeze');
+    const b = await Client.join(id, 'Ben');
+    b.send({ t: 'sit', seat: 1 });
+    await until(() => b.seat === 1);
+    expect(await inSim(id, (sim) => [...sim.seats])).toEqual([0, 1, 5, 6]);
+    await evictDurableObject(stubOf(id), { webSockets: 'close' });
+    const [a2, b2] = [await Client.join(id, 'Ann', a.token), await Client.join(id, 'Ben', b.token)];
+    expect([a2.seat, b2.seat]).toEqual([0, 1]);
+    await until(() => a2.snapshots.length > 1 && b2.snapshots.length > 1);
+    expect(b2.snapshots.at(-1)!.you).toMatchObject({ hp: 100 });
+    expect(await inSim(id, (sim) => [...sim.seats])).toEqual([0, 1, 5, 6]);
+  });
+
   it('shows the dead what a living team-mate sees, and nobody what is behind a wall', async () => {
     const { id, all: [a, b] } = await start('Ann', 'Ben') as { id: string; all: [Client, Client] };
     await inSim(id, (sim) => {
