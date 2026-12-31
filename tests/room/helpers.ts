@@ -1,4 +1,4 @@
-import { env, runInDurableObject, SELF } from 'cloudflare:test';
+import { env, evictDurableObject, runInDurableObject, SELF } from 'cloudflare:test';
 import { afterEach, expect } from 'vitest';
 import type { Simulation } from '../../src/server/simulation.ts';
 import { PROTOCOL_VERSION } from '../../src/shared/config.ts';
@@ -94,6 +94,11 @@ export const status = async (id: string): Promise<string> =>
   ((await (await SELF.fetch(`${ORIGIN}/api/rooms/${id}`)).json()) as { status: string }).status;
 export const looping = (id: string): Promise<boolean> =>
   runInDurableObject(stubOf(id), (o) => (o as unknown as { timer: unknown }).timer !== null);
+/** The server dies in the middle of a match: the loop just ends, and nobody is told. An object with a running loop cannot be evicted. */
+export async function crash(id: string): Promise<void> {
+  await runInDurableObject(stubOf(id), (o) => clearInterval((o as unknown as { timer: ReturnType<typeof setInterval> }).timer));
+  await evictDurableObject(stubOf(id), { webSockets: 'close' });
+}
 /** Pretend the 30 s hold (or the hour) has passed. */
 export const expire = (id: string, what: 'hold' | 'room'): Promise<void> =>
   runInDurableObject(stubOf(id), (o) => {

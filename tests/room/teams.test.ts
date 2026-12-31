@@ -1,10 +1,10 @@
-import { evictDurableObject, runDurableObjectAlarm } from 'cloudflare:test';
+import { runDurableObjectAlarm } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_LOOK, usualHair } from '../../src/shared/look.ts';
 import { freshPlayer } from '../../src/shared/player.ts';
 import { HOME } from '../../src/shared/map.ts';
 import { BTN } from '../../src/shared/movement.ts';
-import { Client, createRoom, expire, inSim, looping, skip, stubOf, until } from './helpers.ts';
+import { Client, crash, createRoom, expire, inSim, looping, skip, stubOf, until } from './helpers.ts';
 
 const join = async (id: string, ...names: string[]): Promise<Client[]> => {
   const out: Client[] = [];
@@ -196,7 +196,7 @@ describe('a team match', () => {
 
   it('goes on after a restart of the server when everybody only watches', async () => {
     const { id, a } = await onlyWatching();
-    await evictDurableObject(stubOf(id), { webSockets: 'close' });
+    await crash(id);
     const back = await Client.join(id, 'Ann', a.token);
     expect(back.seat).toBe(10);
     await until(() => back.snapshots.length > 1);
@@ -214,7 +214,7 @@ describe('a team match', () => {
     b.send({ t: 'sit', seat: 1 });
     await until(() => b.seat === 1);
     expect(await inSim(id, (sim) => [...sim.seats])).toEqual([0, 1, 5, 6]);
-    await evictDurableObject(stubOf(id), { webSockets: 'close' });
+    await crash(id);
     const [a2, b2] = [await Client.join(id, 'Ann', a.token), await Client.join(id, 'Ben', b.token)];
     expect([a2.seat, b2.seat]).toEqual([0, 1]);
     await until(() => a2.snapshots.length > 1 && b2.snapshots.length > 1);
