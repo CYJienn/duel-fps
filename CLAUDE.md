@@ -56,4 +56,4 @@ CREDITS.md    source, author and licence of every asset
 - Finish and test one phase before starting the next. The phases are in `PROMPT.md`.
 - Report honestly: what was tested, how, and what still does not work. A headless browser with a software GPU cannot prove frame rate.
 - If a needed asset is missing, use a clearly labelled stand-in and tell the user which file to download. Never present a stand-in as final art.
-- Ask before anything that costs money. The user logs in to Cloudflare; never ask for passwords or tokens in chat, and never commit secrets. The repo is public: no private data about anybody, no paths with user names.
+- Ask before anything that costs money. The user logs in to Cloudflare; never ask for passwords or tokens in chat, and never commit secrets. The repo is public: no private data about anybody, no paths with user names, and never the address of the live game.
