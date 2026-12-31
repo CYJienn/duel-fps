@@ -6,3 +6,5 @@ dist/
 test-results/
 playwright-report/
 __pycache__/
+# The owner's own upload button
+Put Duel FPS online.cmd

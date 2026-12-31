@@ -4,7 +4,7 @@ What is still open. The results of the last update are at the end of section 7 i
 
 ## Where things stand
 
-- **The live site** https://duel-fps.duel-fps.workers.dev has everything up to pull request 8 (commit `9c50bf0`). Network protocol version 11. Everybody who plays there uses the free daily limit of the owner, so the README sends strangers to "Put your own copy online" instead.
+- **The live game** has everything up to pull request 8 (commit `9c50bf0`). Network protocol version 11. Everybody who plays there uses the free daily limit of the owner. So its address is a secret: it has a name that nobody can guess, and it must never be written in this repository, a pull request or a commit. The owner has it, and the laptop keeps the name in `.wrangler/live-name.txt`, which git ignores. Strangers are sent to "Put your own copy online" in the README.
 - **The repository is public.** The whole history was searched for secrets and private data before that. Only the owner can push and create pull requests, and nobody can push by force or delete a branch: see the rulesets and the pull request permissions in the settings on GitHub. So changes come as pull requests that the owner merges, and old branches stay.
 - **The game shows no licences any more.** The credits are in the README and in `/licences.txt`.
 
@@ -25,7 +25,7 @@ What is still open. The results of the last update are at the end of section 7 i
 
 ## Known traps
 
-- **Putting a version online** needs the user's yes and their Cloudflare login, so it runs on the laptop: `git checkout main`, `git pull`, `npm ci`, `npm run deploy`. Or the user double-clicks `Put Duel FPS online.cmd` in the folder, a file that is not in the repository. It uploads only the commit in its line `TESTED`, so change that line first.
+- **Putting a version online** needs the user's yes and their Cloudflare login, so it runs on the laptop: `git checkout main`, `git pull`, `npm ci`, `npm run deploy`. Or the user double-clicks `Put Duel FPS online.cmd` in the folder, a file that is not in the repository. It uploads only the commit in its line `TESTED`, so change that line first. By hand, the name has to be given: `npm run deploy -- --name <name>`. Without it, a second game goes online under the name in `wrangler.jsonc`, which everybody can read.
 - For some seconds after an upload the site can answer with the start page instead of its new code, and the page stays dark. Loading it again helps. The wrong answer is not stored.
 - Windows puts programs without a window on four energy-saving cores. `tests/e2e/setup.ts` deals with it. On battery everything is slower, and with the lid closed the laptop sleeps.
 - Never run browser tests on the laptop or deploy while the user is playing.
@@ -40,4 +40,4 @@ Several real people in one match, a real mouse, a real phone (iPhones not even s
 
 - Say honestly what was tested and what was not. Finish and test one thing before the next.
 - Ask before downloads and before anything that costs money.
-- Everything here is public: no passwords, tokens, email addresses, or paths with user names. Commits use the GitHub no-reply address.
+- Everything here is public: no passwords, tokens, email addresses, paths with user names, or the address of the live game. Commits use the GitHub no-reply address.

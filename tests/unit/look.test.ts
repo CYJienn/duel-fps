@@ -208,6 +208,16 @@ describe('art files', () => {
     }
   });
 
+  it('does not tell the public where the live game is, because everybody there uses the daily limit of the owner', () => {
+    // Only made-up addresses, as in https://duel-fps.your-name.workers.dev.
+    const invented = /\.(your-name|<your-subdomain>|example)\.workers\.dev/;
+    const skip = /^(node_modules|dist|public|assets-src|test-results|playwright-report|\.git|\.wrangler)$/;
+    const texts = (folder: string): string[] => readdirSync(folder, { withFileTypes: true }).flatMap((f) =>
+      skip.test(f.name) ? [] : f.isDirectory() ? texts(`${folder}/${f.name}`) : /\.(md|ts|mjs|js|json|jsonc|html|py|css)$/.test(f.name) ? [`${folder}/${f.name}`] : []);
+    const found = texts('.').flatMap((path) => (readFileSync(path, 'utf8').match(/[a-z0-9-]+\.[a-z0-9<>-]+\.workers\.dev/gi) ?? []).filter((a) => !invented.test(a)).map((a) => `${path}: ${a}`));
+    expect(found).toEqual([]);
+  });
+
   it('credits everything that was downloaded', () => {
     const file = readFileSync('CREDITS.md', 'utf8');
     if (!existsSync('assets-src')) return;
