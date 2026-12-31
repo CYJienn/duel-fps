@@ -21,19 +21,17 @@ export type Shown = Pick<Game, 'map' | 'layout' | 'marks' | 'bomb' | 'views' | '
 export const alone = (map: GameMap, body: Game['body'], flights: Flights): Shown =>
   ({ map, flights, layout: null, marks: [], bomb: null, views: new Map(), camera: 0, team: 0, body, nameOf: () => '', floor: { items: [], fallen: [] } });
 
-/** Something that was heard or that went off, and where. */
+/** A shot or something that went off, and where. Steps are never shown: whoever wants to know has to listen. */
 export interface Sign {
-  kind: 'step' | 'shot' | 'blast' | 'flash';
+  kind: 'shot' | 'blast' | 'flash';
   seat: number;
   x: number;
   z: number;
 }
-const LIFE = { step: FX.signMs.step, shot: FX.signMs.shot, blast: FX.signMs.burst, flash: FX.signMs.burst } as const;
+const LIFE = { shot: FX.signMs.shot, blast: FX.signMs.burst, flash: FX.signMs.burst } as const;
 
 /** Small pictures, about 20 dots wide, with their middle at 0. */
 const PICTURE = {
-  // Two soles, one ahead of the other.
-  step: new Path2D('M-5.6 6.9a2 2 0 0 0 4 0l.1-1.700h-4.200ZM-5.800 4.100h4.400c.5-2.800 1-4.500.7-6.500-.3-2-1.500-3-2.700-3-1.700 0-3 1.600-3 4.100 0 1.900.4 3.300.6 5.400ZM1.600.9a2 2 0 0 0 4 0l.1-1.700H1.500ZM1.400-1.900h4.400c.2-2.100.6-3.500.6-5.400 0-2.500-1.300-4.100-3-4.100-1.200 0-2.400 1-2.700 3-.3 2 .2 3.700.7 6.500Z'),
   // A rifle, pointing right.
   shot: new Path2D('M-10-2.200-4.600-3H2.400V-4.200H4V-3H10.500V-1.300H4.400V.2H.9C1.100 2 1.800 3.400 2.800 4.700L.1 5.700C-1.200 4-1.900 2.200-2 .2H-3.600L-4.500 4H-6.800L-6 .3-9.800 2.200Z'),
   // A ball with its lever.
@@ -81,9 +79,9 @@ export class Radar {
   private wait = 0;
   private signs: (Sign & { at: number })[] = [];
 
-  /** Of every player only the last sign of each kind is shown. */
+  /** Of every player only the last shot is shown. */
   heard(s: Sign): void {
-    if (s.kind === 'step' || s.kind === 'shot') this.signs = this.signs.filter((o) => o.seat !== s.seat || o.kind !== s.kind);
+    if (s.kind === 'shot') this.signs = this.signs.filter((o) => o.seat !== s.seat || o.kind !== s.kind);
     this.signs.push({ ...s, at: performance.now() });
     if (this.signs.length > 40) this.signs.shift();
   }
@@ -231,7 +229,7 @@ export class Radar {
     }
   }
 
-  /** Steps, shots and explosions, fading. Beside an enemy who is seen the sign goes with them. */
+  /** Shots and explosions, fading. Beside an enemy who is seen the sign goes with them. */
   private heardNow(game: Shown, to: (x: number, z: number) => [number, number], px: number, w: number, h: number): void {
     const now = performance.now();
     this.signs = this.signs.filter((s) => now - s.at < LIFE[s.kind]);
@@ -249,11 +247,9 @@ export class Radar {
       const seen = game.marks.find((m) => m.seat === s.seat && m.seen);
       const body = game.team === null ? game.views.get(s.seat) : undefined;
       let [x, y] = this.keep(to(seen?.x ?? body?.x ?? s.x, seen?.z ?? body?.z ?? s.z), w, h, 10 * px);
-      // Above the mark of the enemy, and shots above steps.
+      // Above the mark of the enemy.
       if (seen || body) y -= 15 * px;
-      else if (s.kind === 'shot' && this.signs.some((o) => o.kind === 'step' && o.seat === s.seat)) y -= 13 * px;
-      if ((seen || body) && s.kind === 'step' && this.signs.some((o) => o.kind === 'shot' && o.seat === s.seat)) x += 17 * px;
-      this.draw(PICTURE[s.kind], x, y, (s.kind === 'shot' ? 21 : 17) * px, colour, strength);
+      this.draw(PICTURE[s.kind], x, y, 21 * px, colour, strength);
     }
   }
 

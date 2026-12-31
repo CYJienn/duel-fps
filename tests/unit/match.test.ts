@@ -316,6 +316,25 @@ describe('the bomb', () => {
     }
   });
 
+  it('is still seen by its team when nobody of them is left, with whoever comes to it', () => {
+    const sim = planting(HOME, 'B', 2);
+    hold(sim, 0, PLANT_TICKS + 4);
+    const { x, z } = sim.match.bomb;
+    put(sim, 1, [-16, 0]);
+    put(sim, 5, [x + 0.6, z]);
+    put(sim, 6, [16.5, 0]);
+    sim.players[0]!.state.hp = 0;
+    for (let i = 0; i < 120; i++) sim.step();
+    // Ann's team-mate lives, so she sees with his eyes and hears nothing of the enemy at the bomb.
+    expect(sim.snapshotFor(0, 0)).toMatchObject({ eyes: { seat: 1 } });
+    expect(sim.snapshotFor(0, 0).bodies.map((b) => b.seat)).toEqual([1]);
+    sim.players[1]!.state.hp = 0;
+    sim.step();
+    const { eyes, bodies, bomb } = sim.snapshotFor(0, 0);
+    expect([eyes, bomb?.state]).toEqual([null, 'planted']);
+    expect(bodies.filter((b) => b.alive).map((b) => [b.seat, b.hp])).toEqual([[5, 0]]);
+  });
+
   it('cannot be planted outside the zones, nor in the zone where the attackers started', () => {
     const outside = planting(HOME, 'A');
     put(outside, 0, [-16, 0]);

@@ -28,7 +28,7 @@ export class Above {
     const [a, b, c, d] = people.length > 0 ? [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)] : [west, east, north, south];
     this.x = (a + b) / 2;
     this.z = (c + d) / 2;
-    this.wish = this.far = clamp(Math.max((b - a) * 0.75, (d - c) * 1.15) + 12, 22, ABOVE.farM.max);
+    this.wish = this.far = clamp(Math.max((b - a) * 0.75, (d - c) * 1.15) + 12, 32, ABOVE.farM.max);
   }
 
   /** The mouse or a finger, to the right and down, in radians. */

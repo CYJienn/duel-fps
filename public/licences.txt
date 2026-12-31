@@ -130,8 +130,8 @@ Microsoft Rocketbox, Military_Female_02
 Microsoft Rocketbox, the hair of Male_Adult_01, _02, _04, _10, Female_Adult_01, _05, _08, _13, _17 and Sports_Male_03
   By: Copyright (c) 2020 Microsoft
   Source: https://github.com/microsoft/Microsoft-Rocketbox
-  Licence: MIT, the same text as in assets-src/opponent/LICENSE.md
-  Used for: The hair of both soldiers. Changed: cut out of the heads, fitted to ours, made grey so that it takes the colour of the player's choice, and the mohawk made of single strands (tools/bake/build_hair.py). The originals are too large for the repository: tools/assets/download.mjs gets them
+  Licence: MIT
+  Used for: The hair of both soldiers. Changed: cut out of the heads, fitted to ours, made grey so that it takes the colour of the player's choice, and the mohawk made of single strands
 
 ------------------------------------------------------------------------------
 SOUNDS

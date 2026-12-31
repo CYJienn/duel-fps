@@ -719,7 +719,7 @@ export const FX = {
   /** A grenade going off, how long the signs of it and of noises stay on the small map. */
   grenadeMs: 420,
   grenadeLight: 260,
-  signMs: { step: 1300, shot: 1800, burst: 1900 },
+  signMs: { shot: 1800, burst: 1900 },
   /** The small map: metres from side to side, and its share of the height of the screen. */
   radarM: 38,
   /** Names over team-mates get smaller with distance, down to this size. */

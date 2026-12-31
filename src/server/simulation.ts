@@ -714,6 +714,8 @@ export class Simulation {
     const damage = Math.min(state.hp, d.hp);
     state.hp -= damage;
     state.armour = Math.max(0, state.armour - d.armour);
+    // Without armour a helmet stops nothing. It is gone, so that everybody sees it.
+    if (state.armour === 0) state.helmet = false;
     state.slow = Math.max(state.slow, Math.round(1000 * (1 - WEAPONS[slot].tagSpeed)));
     const kick = ((d.armoured ? COMBAT.flinch.armoured : COMBAT.flinch.bare) * Math.PI) / 180;
     state.flinchUp = Math.round(kick * 1e5);

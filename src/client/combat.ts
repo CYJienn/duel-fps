@@ -176,7 +176,6 @@ export class Combat implements PracticeFeedback {
         const slot = mine ? (this.me?.slot ?? 0) : (game?.views.get(e.seat)?.slot ?? 0);
         this.audio.noise(e.noise, slot, groundAt(this.map.solids, e.x, e.y, e.z), mine ? null : [e.x, e.y, e.z], e.seat);
         if (e.noise === 'reload') renderer.bodyOf(e.seat)?.reload();
-        if (!mine && (e.noise === 'step' || e.noise === 'sprint' || e.noise === 'jump' || e.noise === 'land')) this.sign('step', e.seat, e.x, e.z);
         break;
       }
       case 'thrown': {
@@ -346,7 +345,7 @@ export class Combat implements PracticeFeedback {
     for (const v of game.views.values()) {
       if (!v.alive || v.seat === game.camera || (game.team !== null && teamOf(v.seat) !== mine)) continue;
       const at = this.project(v.x, v.y + 2.08, v.z);
-      if (at) out.push({ seat: v.seat, name: game.nameOf(v.seat), team: teamOf(v.seat)!, hp: v.hp, bomb: game.bomb?.state === 'carried' && game.bomb.seat === v.seat, ...at });
+      if (at) out.push({ seat: v.seat, name: game.nameOf(v.seat), team: teamOf(v.seat)!, hp: v.hp, bomb: game.bomb?.state === 'carried' && game.bomb.seat === v.seat, high: game.above !== null, ...at });
     }
     return out;
   }
@@ -452,6 +451,7 @@ export class Combat implements PracticeFeedback {
       this.showRound(game);
       this.hud.tags(this.tags(game));
       if (p) this.showTask(game, p);
+      else this.hud.task(null);
       this.hud.purse(game.money, game.table.shop && game.eyes === null);
       const other = game.eyes?.seat ?? null;
       const spectator = game.team === null;

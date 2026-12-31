@@ -25,6 +25,8 @@ export interface Tag {
   x: number;
   y: number;
   far: number;
+  /** Seen from above: as clear from far away, and with an arrow that points at them. */
+  high: boolean;
 }
 
 /** One line at the top right: who, with what, whom. */
@@ -52,6 +54,7 @@ export class Hud {
   private readonly board = byId<HTMLElement>('score');
   private readonly hp = byId<HTMLElement>('hp');
   private readonly armour = byId<HTMLElement>('armour');
+  private readonly helmet = byId<HTMLElement>('helmet');
   private readonly weapon = byId<HTMLElement>('weapon');
   private readonly ammo = byId<HTMLElement>('ammo');
   private readonly spare = byId<HTMLElement>('spare');
@@ -135,6 +138,7 @@ export class Hud {
     press('watch-near', () => this.onZoom(1 / ABOVE.step));
     press('watch-far', () => this.onZoom(ABOVE.step));
     this.clock.before(icon('fuse'));
+    this.helmet.prepend(icon('helmet'));
     byId<HTMLElement>('arms').replaceChildren(...this.arms.map((a) => a.row));
     this.weaponKeys(defaultKeys());
   }
@@ -271,8 +275,8 @@ export class Hud {
         this.over.append(el);
       }
       el.hidden = false;
-      const near = 1 - Math.min(1, t.far / FX.tagFarM);
-      el.className = `tag team${t.team}${t.bomb ? ' bomb' : ''}`;
+      const near = t.high ? 1 : 1 - Math.min(1, t.far / FX.tagFarM);
+      el.className = `tag team${t.team}${t.bomb ? ' bomb' : ''}${t.high ? ' high' : ''}`;
       set(el.firstElementChild as HTMLElement, t.name);
       el.style.setProperty('--hp', String(t.hp / COMBAT.hp));
       el.style.opacity = String(0.45 + 0.55 * near);
@@ -288,7 +292,7 @@ export class Hud {
     if (this.watch.className !== cls) this.watch.className = cls;
     set(this.watch.querySelector('b')!, who.name);
     set(this.watch.querySelector('span')!, who.note ?? (who.above
-      ? this.touch ? 'Left thumb moves, right one turns, two fingers zoom' : `${this.moveKeys} move, drag to turn, wheel to zoom`
+      ? this.touch ? 'Left thumb moves, right thumb turns' : `${this.moveKeys} move, drag to turn, wheel to zoom`
       : this.touch ? 'Watching' : `${this.sideKeys} change the player`));
     set(this.watchAbove.lastElementChild as HTMLElement, `${who.above ? 'Player view' : 'From above'}${this.touch ? '' : `  ${this.jumpKey}`}`);
   }
@@ -363,6 +367,8 @@ export class Hud {
     set(this.hp, String(p.hp));
     this.hp.classList.toggle('low', p.hp <= COMBAT.hp * 0.3);
     set(this.armour, String(p.armour));
+    set(this.helmet.lastElementChild as HTMLElement, p.helmet ? 'Yes' : 'No');
+    this.helmet.classList.toggle('off', !p.helmet);
     set(this.weapon, p.action === ACTION.reload ? 'Reloading' : WEAPONS[p.slot].name);
     const { slot } = p;
     this.ammo.hidden = this.spare.hidden = !isGun(slot);

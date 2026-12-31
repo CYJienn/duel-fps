@@ -93,6 +93,9 @@ html, body { margin: 0; height: 100%; background: #101316; color: var(--ink); ov
 .tag span { display: block; line-height: 1.2; }
 .tag.bomb span::before { content: ''; display: inline-block; width: 9px; height: 7px; margin-right: 5px; background: #ff5a47; box-shadow: 0 0 0 1px #000a; }
 .tag i { display: block; width: 44px; height: 4px; margin: 2px auto 0; background: linear-gradient(90deg, var(--team) calc(var(--hp) * 100%), #000a 0); box-shadow: 0 0 0 1px #0008; }
+.tag.high { padding: 0 6px 3px; background: #0b0f12b8; border-radius: 3px; }
+.tag.high i { width: 100%; min-width: 40px; }
+.tag.high::after { content: ''; position: absolute; left: 50%; top: 100%; translate: -50%; border: 7px solid transparent; border-top-color: var(--team); }
 #task { position: absolute; left: 50%; top: 69%; translate: -50%; width: min(330px, 70vw); text-align: center; font-weight: 600; text-shadow: 0 1px 4px #000; }
 #task i { display: none; height: 8px; margin-top: 8px; border-radius: 2px; background: linear-gradient(90deg, var(--accent) calc(var(--share) * 100%), #000a 0); box-shadow: 0 0 0 1px #0009; }
 #task.busy i { display: block; }
@@ -101,6 +104,7 @@ html, body { margin: 0; height: 100%; background: #101316; color: var(--ink); ov
 #watch button { display: grid; place-items: center; min-width: 52px; padding: 0 14px; border: 0; background: #ffffff1f; pointer-events: auto; }
 #watch button:hover { background: #ffffff3d; }
 #watch-above { grid-auto-flow: column; gap: 9px; font-size: 14px; }
+#watch :is(div, button) { white-space: nowrap; }
 #watch:not(.free) #watch-above, #watch:not(.above) :is(#watch-near, #watch-far), #watch.still button { display: none; }
 #watch :is(#watch-near, #watch-far) { font-size: 22px; }
 #watch.above b { color: var(--ink); }
@@ -175,6 +179,12 @@ html, body { margin: 0; height: 100%; background: #101316; color: var(--ink); ov
 @keyframes arrive { from { opacity: 0; translate: 16px; } }
 #health b, #gun b { font-size: 28px; line-height: 1; color: var(--ink); margin: 0 6px 0 2px; }
 #health b.low, #gun b.low { color: #ff7461; }
+/* The helmet has its own place beside the armour: armour alone does not protect the head. */
+#helmet { display: inline-flex; align-items: center; gap: 6px; margin-left: 6px; padding-left: 12px; border-left: 1px solid #ffffff2b; vertical-align: top; height: 28px; }
+#health #helmet b { margin: 0; font-size: 20px; color: var(--good); }
+#helmet .icon { color: var(--good); }
+#health #helmet.off b { color: #98a2aa; }
+#helmet.off .icon { color: #6d767d; }
 #middle { position: absolute; left: 0; right: 0; top: 11%; text-align: center; text-shadow: 0 2px 8px #000; }
 #banner { font-size: 36px; font-weight: 600; line-height: 1.25; }
 /* The team that has won the round. */
@@ -376,6 +386,10 @@ select.small { width: auto; padding: 5px 8px; font-size: 14px; }
 .touch #radar { pointer-events: auto; }
 .touch #health { bottom: calc(64px + env(safe-area-inset-bottom)); left: calc(50% - 6px); translate: -100%; padding: 3px 12px; font-size: 13px; white-space: nowrap; }
 .touch #health b, .touch #gun b { font-size: 20px; }
+/* On a phone the picture says it. */
+.touch #helmet { height: 20px; margin-left: 2px; padding-left: 8px; }
+.touch #helmet > span { display: none; }
+.touch #health #helmet b { font-size: 15px; }
 /* The weapon list is a row of three large buttons in the middle at the bottom, between the thumbs. */
 .touch #corner { right: auto; left: 50%; translate: -50%; bottom: calc(8px + env(safe-area-inset-bottom)); align-items: center; gap: 6px; }
 .touch #gun { position: absolute; left: calc(50% + 6px); bottom: 56px; padding: 3px 10px; font-size: 13px; white-space: nowrap; }
@@ -399,6 +413,7 @@ select.small { width: auto; padding: 5px 8px; font-size: 14px; }
 .touch #hud:has(#watch:not([hidden])) #arms { display: none; }
 .touch #watch div { min-width: 150px; padding: 4px 10px; }
 .touch #watch b { font-size: 17px; }
+.touch #watch span { font-size: 13px; }
 .touch #watch button { min-width: 64px; }
 .touch #watch #watch-above { padding: 0 10px; }
 .touch #cash { left: calc(50% - 6px); translate: -100%; bottom: calc(100px + env(safe-area-inset-bottom)); padding: 2px 12px; }
