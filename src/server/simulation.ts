@@ -49,6 +49,8 @@ export interface SimPlayer {
   tally: Tally;
   /** Damage taken in this life, by the seat that did it. */
   hurtBy: number[];
+  /** Enemies taken down in this round. */
+  downed: Set<number>;
   /** Until when the bomb cannot be picked up, after dropping it. */
   noBombUntil: number;
   /** The same for the gun they dropped last. */
@@ -161,7 +163,7 @@ export class Simulation {
   /** Furthest any shot was rewound since this was last read, for the F3 overlay. */
   rewindMs = 0;
   /** The seats that play, in order. */
-  readonly seats: readonly number[];
+  seats: readonly number[];
   /** By seat, with holes. */
   readonly players: SimPlayer[] = [];
   readonly watchers = new Map<number, Watcher>();
@@ -210,7 +212,7 @@ export class Simulation {
       this.players[seat] = {
         ...(old && intact ? { ...old, state: clonePlayer(old.state) } : this.atSpawn(seat, next.kit, old?.state.shotNumber)),
         queue: new InputQueue(), history: new History(), ping: null, events: [], noises: new NoiseMaker(), bot: null,
-        tally: { ...(saved?.tallies[i] ?? { kills: 0, deaths: 0, assists: 0 }) }, hurtBy: [], noBombUntil: 0, noGunUntil: 0, diedAt: -AFTERLIFE_TICKS,
+        tally: { ...(saved?.tallies[i] ?? { kills: 0, deaths: 0, assists: 0 }) }, hurtBy: [], downed: new Set(), noBombUntil: 0, noGunUntil: 0, diedAt: -AFTERLIFE_TICKS,
         money: next.money, buttons: 0, home: { x: spawn.x, z: spawn.z },
       };
     });
@@ -282,6 +284,21 @@ export class Simulation {
     const free = navOf(this.map).reachable().filter((p) => far(p) < 8 && attack.every((s) => Math.hypot(s.x - p[0], s.z - p[2]) > BOMB.pickupM + 0.6));
     const first = attack[0]!;
     return free.reduce((best, p) => (far(p) < far(best) ? p : best), free[0] ?? [first.x, first.y, first.z]);
+  }
+
+  /** Somebody takes an empty place at the start of a round, with about as much money as the rest of the team. */
+  addPlayer(seat: number): void {
+    if (this.players[seat]) return;
+    const mates = this.seats.filter((s) => teamOf(s) === teamOf(seat)).map((s) => this.players[s]!.money);
+    const { x, z } = this.spawnOf(seat);
+    this.players[seat] = {
+      ...this.atSpawn(seat, NOTHING), queue: new InputQueue(), history: new History(), ping: null, events: [], noises: new NoiseMaker(), bot: null,
+      tally: { kills: 0, deaths: 0, assists: 0 }, hurtBy: [], downed: new Set(), noBombUntil: 0, noGunUntil: 0, diedAt: -AFTERLIFE_TICKS,
+      money: Math.max(MONEY.start, Math.floor(mates.reduce((a, b) => a + b, 0) / Math.max(1, mates.length) / 50) * 50), buttons: 0, home: { x, z },
+    };
+    this.seats = [...this.seats, seat].sort((a, b) => a - b);
+    this.eyes[seat] = seat;
+    this.wish[seat] = null;
   }
 
   setBot(seat: number, bot: Bot | null): void {
@@ -361,7 +378,7 @@ export class Simulation {
       const p = this.players[seat]!;
       const { money, kit } = this.newStart(this.estateOf(seat));
       const { x, z } = this.spawnOf(seat);
-      Object.assign(p, this.atSpawn(seat, kit, p.state.shotNumber), { hurtBy: [], noBombUntil: 0, noGunUntil: 0, money, home: { x, z } });
+      Object.assign(p, this.atSpawn(seat, kit, p.state.shotNumber), { hurtBy: [], downed: new Set(), noBombUntil: 0, noGunUntil: 0, money, home: { x, z } });
     }
     this.items = [];
     this.grenades = [];
@@ -718,10 +735,18 @@ export class Simulation {
       this.players[by]!.tally.kills++;
       this.pay(by, rewardFor(weapon));
     }
-    target.hurtBy.forEach((damage, s) => {
-      if (s !== by && damage >= ASSIST_DAMAGE) this.players[s]!.tally.assists++;
-    });
-    for (const s of this.listeners()) this.eventsOf(s)!.push({ t: 'kill', seat: by, victim, weapon, headshot });
+    const helpers = this.seats.filter((s) => s !== by && teamOf(s) !== teamOf(victim) && (target.hurtBy[s] ?? 0) >= ASSIST_DAMAGE);
+    for (const s of helpers) this.players[s]!.tally.assists++;
+    const news: GameEvent[] = [{ t: 'kill', seat: by, victim, weapon, headshot, helpers }];
+    if (by !== null && teamOf(by) !== teamOf(victim)) {
+      const { downed } = this.players[by]!;
+      const before = downed.size;
+      downed.add(victim);
+      // The whole other team by one player. In a duel that is every kill, so there it says nothing.
+      const others = this.seats.filter((s) => teamOf(s) !== teamOf(by)).length;
+      if (downed.size > before && others > 1 && downed.size === others) news.push({ t: 'ace', seat: by });
+    }
+    for (const s of this.listeners()) this.eventsOf(s)!.push(...news);
   }
 
   /** Everybody who gets news. */

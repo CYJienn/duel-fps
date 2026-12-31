@@ -1,5 +1,6 @@
 import { runDurableObjectAlarm } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_LOOK } from '../../src/shared/look.ts';
 import { freshPlayer } from '../../src/shared/player.ts';
 import { HOME } from '../../src/shared/map.ts';
 import { BTN } from '../../src/shared/movement.ts';
@@ -8,7 +9,7 @@ import { Client, createRoom, expire, inSim, looping, skip, stubOf, until } from 
 const join = async (id: string, ...names: string[]): Promise<Client[]> => {
   const out: Client[] = [];
   for (const n of names) out.push(await Client.join(id, n));
-  await until(() => out.every((c) => c.room()?.seats.filter((s) => s?.connected).length === names.length));
+  await until(() => out.every((c) => c.room()?.seats.filter((s) => s?.connected && !s.bot).length === names.length));
   return out;
 };
 const names = (c: Client): (string | undefined)[] => c.room()!.seats.map((s) => s?.name);
@@ -40,13 +41,15 @@ describe('the lobby', () => {
   it('belongs to its owner, and passes on when they leave', async () => {
     const id = await createRoom('size=1');
     const [a, b, c] = await join(id, 'Ann', 'Ben', 'Cat') as [Client, Client, Client];
-    b.send({ t: 'setup', setup: { size: 5, map: 'random', bots: true, level: 'easy' } });
+    b.send({ t: 'setup', setup: { size: 5, map: 'random' } });
+    b.send({ t: 'bot', seat: null, level: 'easy' });
     b.send({ t: 'start' });
     await scheduler.wait(150);
     expect(a.room()).toMatchObject({ phase: 'lobby', owner: 0, setup: { size: 1 } });
+    expect(a.room()!.seats.some((x) => x?.bot)).toBe(false);
     a.send({ t: 'leave' });
     await until(() => b.room()?.owner === 5);
-    b.send({ t: 'setup', setup: { size: 3, map: 'random', bots: true, level: 'easy' } });
+    b.send({ t: 'setup', setup: { size: 3, map: 'random' } });
     await until(() => c.room()?.setup.size === 3);
   });
 
@@ -54,7 +57,7 @@ describe('the lobby', () => {
     const id = await createRoom('size=2');
     const [a, b, c] = await join(id, 'Ann', 'Ben', 'Cat') as [Client, Client, Client];
     expect(c.seat).toBe(1);
-    a.send({ t: 'setup', setup: { size: 1, map: 'depot', bots: true, level: 'easy' } });
+    a.send({ t: 'setup', setup: { size: 1, map: 'depot' } });
     await until(() => c.seat === 10);
     expect([a.seat, b.seat]).toEqual([0, 5]);
   });
@@ -63,14 +66,18 @@ describe('the lobby', () => {
     const id = await createRoom('size=1');
     const a = await Client.join(id, 'Ann', undefined, { look: { body: 'female', skin: 7 } });
     await until(() => a.room() !== undefined);
-    expect(a.room()!.seats[0]!.look).toEqual({ body: 'female', skin: 7 });
-    a.send({ t: 'look', look: { body: 'dragon', skin: 99 } });
+    expect(a.room()!.seats[0]!.look).toEqual({ ...DEFAULT_LOOK, body: 'female', skin: 7 });
+    const mine = { body: 'female', skin: 1, hair: 9, hairColour: 11, eyes: 4, eyeColour: 7, nose: 2, mouth: 3, shirt: 8, shoes: 4, gun: 9, bands: 6 };
+    a.send({ t: 'look', look: mine });
+    await until(() => a.room()!.seats[0]!.look.hair === 9);
+    expect(a.room()!.seats[0]!.look).toEqual(mine);
+    a.send({ t: 'look', look: { body: 'dragon', skin: 99, gun: '4', bands: -1 } });
     await until(() => a.room()!.seats[0]!.look.body === 'male');
-    expect(a.room()!.seats[0]!.look.skin).toBeLessThan(10);
+    expect(a.room()!.seats[0]!.look).toEqual(DEFAULT_LOOK);
   });
 
   it('needs somebody in both teams when there are no bots', async () => {
-    const id = await createRoom('size=2&bots=0');
+    const id = await createRoom('size=2');
     const [a, b] = await join(id, 'Ann', 'Ben') as [Client, Client];
     b.send({ t: 'sit', seat: 1 });
     await until(() => b.seat === 1);
@@ -87,7 +94,7 @@ describe('the lobby', () => {
 
 describe('a team match', () => {
   const start = async (...people: string[]): Promise<{ id: string; all: Client[] }> => {
-    const id = await createRoom('size=2&level=easy');
+    const id = await createRoom('size=2&bots=easy');
     const all = await join(id, ...people);
     all[0]!.send({ t: 'start' });
     await until(() => all.every((c) => c.snapshots.length > 0));

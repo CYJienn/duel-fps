@@ -171,7 +171,7 @@ export class Practice {
     score.kills++;
     if (head) score.heads++;
     score.points += points;
-    this.feedback.event({ t: 'kill', seat: 0, victim: view.seat, weapon, headshot: head });
+    this.feedback.event({ t: 'kill', seat: 0, victim: view.seat, weapon, headshot: head, helpers: [] });
     this.feedback.scored(points, head);
   }
 }

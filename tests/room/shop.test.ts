@@ -8,7 +8,7 @@ const table = (c: Client): TableMessage | undefined => c.messages.filter((m) => 
 const floor = (c: Client): FloorMessage | undefined => c.messages.filter((m) => m.t === 'floor').at(-1) as FloorMessage | undefined;
 
 /** Two against two, all people, with one spectator. */
-async function teams(query = 'size=2&bots=0'): Promise<{ id: string; a: Client; b: Client; c: Client; d: Client; e: Client }> {
+async function teams(query = 'size=2'): Promise<{ id: string; a: Client; b: Client; c: Client; d: Client; e: Client }> {
   const id = await createRoom(query);
   const [a, b, c, d, e] = [await Client.join(id, 'Ann'), await Client.join(id, 'Ben'), await Client.join(id, 'Cat'), await Client.join(id, 'Dan'), await Client.join(id, 'Eve')];
   await until(() => a.room()?.seats.filter(Boolean).length === 5);
@@ -90,14 +90,14 @@ describe('where the attackers start', () => {
 
 describe('deathmatch over the network', () => {
   it('has no bomb, and nobody is told where the others start', async () => {
-    const { a, b, e } = await teams('size=2&bots=0&mode=deathmatch');
+    const { a, b, e } = await teams('size=2&mode=deathmatch');
     expect(a.room()!.setup.mode).toBe('deathmatch');
     expect([a, b].map((x) => x.room()!.round!.layout)).toEqual([null, null]);
     for (const x of [a, b, e]) expect(x.snapshots.at(-1)!.bomb).toBeNull();
   });
 
   it('marks where people have fallen, for both teams', async () => {
-    const { id, a, b, c } = await teams('size=2&bots=0&mode=deathmatch');
+    const { id, a, b, c } = await teams('size=2&mode=deathmatch');
     await skip(id);
     await until(() => a.room()?.phase === 'live');
     await inSim(id, (sim) => {

@@ -1,3 +1,6 @@
+/** A round bomb with a burning fuse, about 20 wide, with its middle near 0. */
+export const BOMB_SHAPE = 'M-2.200-4.300A7 7 0 1 0 4.600 2.300L6.100.8 1.300-4-.2-2.500A7 7 0 0 0-2.200-4.300ZM3.300-4.300C4-6.700 5.600-7.400 7.200-6.500L8-7.900C5.300-9.500 2.600-8 1.900-5.200ZM9.900-11.600 9.300-9.300 7.100-9.900 8.300-8 6.700-6.400 8.900-6.500 9.300-4.300 10.300-6.300 12.400-5.700 11.200-7.600 12.700-9.200 10.500-9.200Z';
+
 /** Our own drawings. All weapons point to the right, at the victim. */
 const DRAWINGS = {
   rifle: [64, 22, '<path d="M1 8.2 12.6 6.8V11.6L9.6 12.2 2 15.4Z"/><path d="M13 5.8H33V11.6H13Z"/><path d="M21 1.6H28V5H26.4V5.8H22.6V5H21Z"/><path d="M15.8 11.6H20.2L18.6 18.4H14.4Z"/><path d="M24.2 11.6H30C30.3 14.8 31.6 17.4 33.4 19.8L28.6 21.6C26.2 18.8 24.6 15.4 24.2 11.6Z"/><path d="M33.6 6.9H46.6V10.8H33.6Z"/><path d="M33.6 5H48.4V6.2H33.6Z"/><path d="M46.6 7.8H63V9.5H46.6Z"/><path d="M54.2 7.8 54.8 4.4H56.6L57.2 7.8Z"/>'],
@@ -8,6 +11,7 @@ const DRAWINGS = {
   grenade: [18, 22, '<path d="M6.200 1H12.400L16.2 8.200 14.6 9 12 4.400H10.600V6.6H6.200Z"/><path d="M8.400 7.400a7 7 0 1 0 .01 0Z"/><path d="M1.400 14.4H15.400" stroke="#0009" stroke-width="1.2"/>'],
   flash: [16, 24, '<path d="M6 1H11.200L14.8 9 13.2 9.700 10.4 4.200H9.600V6H6Z"/><path d="M3.600 6.6H11.600V9H3.600ZM3.600 20.6H11.600V23H3.600ZM4.400 9.600H10.800V20H4.400Z"/><path d="M6 12.4H7M8.200 12.4H9.200M6 16.800H7M8.200 16.800H9.200" stroke="#0009" stroke-width="1.6"/>'],
   bomb: [30, 20, '<path d="M2 7H28V19H2Z"/><path d="M8.5 7V19M15 7V19M21.5 7V19" stroke="#000a" stroke-width="1.2"/><path d="M9 2H21V6H9Z"/><circle cx="18.4" cy="4" r="1.1" fill="#ff5a47"/>'],
+  fuse: [24, 24, `<path transform="translate(10.5 13.5)" d="${BOMB_SHAPE}"/>`],
   vest: [22, 22, '<path d="M5 1H8.4C8.8 3.4 13.2 3.4 13.6 1H17V7.4C17 8.8 18 9.6 19.4 9.900V21H2.6V9.900C4 9.6 5 8.8 5 7.4Z"/><path d="M6 13H16M6 17H16" stroke="#0009" stroke-width="1.4"/>'],
   helmet: [24, 20, '<path d="M2 14.5C1.6 6 6 1.4 12.2 1.4S22.6 6 22.2 13.4L20.4 14.600H16.4L15 17.4H11.6L10.8 14.600Z"/><path d="M4.4 15.600 6.600 18.8H10" fill="none" stroke="currentColor" stroke-width="1.6"/>'],
   cart: [20, 20, '<path d="M1 3H4.2L6.600 13H16.4L18.8 5.4H5.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="16.800" r="1.8"/><circle cx="15" cy="16.800" r="1.8"/>'],

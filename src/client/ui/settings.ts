@@ -1,5 +1,7 @@
-import { PRACTICE, QUALITY, SOUND, TEAM, TOUCH, VIEW, type BotLevel, type Mode, type Quality, type TeamSize } from '../../shared/config.ts';
-import { BODIES, lookFrom, SKINS, type BodyKind, type Look } from '../../shared/look.ts';
+import { BOT_LEVELS, isBotLevel, PRACTICE, QUALITY, SOUND, TEAM, TOUCH, VIEW, type BotLevel, type Mode, type Quality, type TeamSize } from '../../shared/config.ts';
+import {
+  BANDS, BODIES, EYE_COLOURS, EYES, GUN_COLOURS, HAIR_COLOURS, HAIRS, lookFrom, MOUTHS, NOSES, SHIRTS, SHOES, SKINS, type BodyKind, type Choice, type Look, type Paint,
+} from '../../shared/look.ts';
 import { MAP_IDS, MAPS } from '../../shared/map.ts';
 import { clamp } from '../../shared/math.ts';
 import { setupFrom, type Setup } from '../../shared/protocol.ts';
@@ -29,8 +31,15 @@ export const loadLook = (): Look => lookFrom(saved(LOOK));
 
 const SETUP = 'duel:setup';
 /** What the player chose for the last battle. */
-export const loadSetup = (): Setup => setupFrom(saved(SETUP)) ?? { size: 1, mode: 'classic', map: 'random', bots: true, level: 'easy' };
+export const loadSetup = (): Setup => setupFrom(saved(SETUP)) ?? { size: 1, mode: 'classic', map: 'random' };
 export const saveSetup = (setup: Setup): void => localStorage.setItem(SETUP, JSON.stringify(setup));
+
+const BOT_LEVEL = 'duel:bots';
+/** How good the next bots will be. */
+export const loadBotLevel = (): BotLevel => {
+  const level = localStorage.getItem(BOT_LEVEL);
+  return isBotLevel(level) ? level : 'easy';
+};
 
 const BRIEFED = 'duel:briefed';
 /** The guide opens by itself once, before the first battle. */
@@ -77,9 +86,27 @@ export function setupControls(now: Setup, set: (setup: Setup) => void): HTMLElem
     sizeControl(now.size, (size) => change({ size })),
     modeControl(now.mode, (mode) => change({ mode })),
     oneOf('map', 'Map', maps, now.map, (map) => change({ map })),
-    oneOf('bots', 'Empty places', { yes: ['Bots', ''], no: ['Stay empty', ''] }, now.bots ? 'yes' : 'no', (v) => change({ bots: v === 'yes' })),
-    ...(now.bots ? [oneOf('level', 'Bot level', BOT_TEXT, now.level, (level) => change({ level }))] : []),
   ];
+}
+
+/** How good new bots are, and two buttons for all places at once. A place without a bot stays empty. */
+export function botControls(empty: number, bots: number, all: (level: BotLevel) => void, fill: () => void, clear: () => void): HTMLElement {
+  return h('div', { cls: 'botbox' },
+    oneOf('level', 'All bots', BOT_TEXT, loadBotLevel(), (level) => {
+      localStorage.setItem(BOT_LEVEL, level);
+      all(level);
+    }),
+    h('div', { cls: 'row tight' },
+      h('button', { type: 'button', id: 'fill', cls: 'grow', disabled: empty === 0, onclick: fill }, 'Fill with bots'),
+      h('button', { type: 'button', id: 'clear', disabled: bots === 0, onclick: clear }, 'Remove all bots')));
+}
+
+/** How good one bot is, beside its name. */
+export function levelPick(seat: number, now: BotLevel, set: (level: BotLevel) => void): HTMLElement {
+  const pick = h('select', { id: `level-${seat}`, cls: 'small', ariaLabel: 'How good this bot is' },
+    ...BOT_LEVELS.map((v) => h('option', { value: v, selected: v === now }, BOT_TEXT[v][0])));
+  pick.onchange = () => set(pick.value as BotLevel);
+  return pick;
 }
 
 const BODY_TEXT: Record<BodyKind, readonly [string, string]> = {
@@ -87,30 +114,56 @@ const BODY_TEXT: Record<BodyKind, readonly [string, string]> = {
   // Take this text away when public/assets has the female soldier.
   female: ['Female', 'Stand-in: the female soldier is not in the game yet, so everybody sees the male one for now.'],
 };
-/** Gender and skin colour. Saved at once. change is called after every choice. */
+/** Many colours, or names of shapes, in a grid. */
+function grid(name: string, title: string, options: readonly (readonly [label: string, colour: string | null])[], now: number, set: (i: number) => void, shown: boolean): HTMLElement {
+  const wide = shown && options.length > 5 ? '' : ` in${options.length > 10 ? 6 : options.length === 8 ? 4 : 5}`;
+  return h('fieldset', { cls: `tones${shown ? ' words' : ''}${wide}` }, h('legend', {}, title), h('div', {}, ...options.map(([label, colour], i) => {
+    const pick = h('input', { type: 'radio', name, value: String(i), checked: i === now, ariaLabel: label, title: label });
+    pick.onchange = () => set(i);
+    const dot = h('span', {}, shown ? label : colour ? '' : label);
+    if (colour) dot.style.background = colour;
+    return h('label', {}, pick, dot);
+  })));
+}
+
+const HAIR_TEXT: Record<(typeof HAIRS)[number], string> = {
+  shaved: 'Shaved', buzz: 'Buzz cut', crop: 'Short', side: 'Side part', swept: 'Swept back', curly: 'Curly', mohawk: 'Mohawk', bun: 'Bun', ponytail: 'Ponytail', bob: 'Bob', long: 'Long',
+};
+const EYE_TEXT: Readonly<Record<string, string>> = { upturned: 'Cat', downturned: 'Soft' };
+const words = (list: readonly string[]): [string, null][] => list.map((w) => [EYE_TEXT[w] ?? w[0]!.toUpperCase() + w.slice(1), null]);
+
+/** The pages of the character: what is chosen there, and what the camera looks at. */
+export const PARTS = { body: ['Body', ''], hair: ['Hair', ''], face: ['Face', ''], clothes: ['Clothes', ''], gun: ['Guns', ''] } as const;
+export type Part = keyof typeof PARTS;
+let part: Part = 'body';
+export const lookPart = (): Part => part;
+
+/** Everything about the look. Saved at once. change is called after every choice. */
 export function lookControls(change: () => void): HTMLElement[] {
   const look = loadLook();
-  const save = (): void => {
+  const set = <K extends keyof Look>(what: K) => (v: Look[K]): void => {
+    look[what] = v;
     localStorage.setItem(LOOK, JSON.stringify(look));
     change();
   };
-  const tones = SKINS.map((tone, i) => {
-    const pick = h('input', { type: 'radio', name: 'skin', value: String(i), checked: i === look.skin, ariaLabel: `Skin tone ${i + 1} of ${SKINS.length}, from light to dark` });
-    pick.onchange = () => {
-      look.skin = i;
-      save();
-    };
-    const dot = h('span', {});
-    dot.style.background = tone;
-    return h('label', {}, pick, dot);
-  });
-  return [
-    oneOf('body', 'Gender', Object.fromEntries(BODIES.map((b) => [b, BODY_TEXT[b]])) as typeof BODY_TEXT, look.body, (body) => {
-      look.body = body;
-      save();
-    }),
-    h('fieldset', { cls: 'tones' }, h('legend', {}, 'Skin colour'), h('div', {}, ...tones)),
-  ];
+  const colours = (what: Choice, title: string, list: readonly Paint[]): HTMLElement => grid(what, title, list, look[what], set(what), false);
+  const shapes = (what: Choice, title: string, list: [string, null][]): HTMLElement => grid(what, title, list, look[what], set(what), true);
+  const pages: Record<Part, () => HTMLElement[]> = {
+    body: () => [
+      oneOf('body', 'Gender', Object.fromEntries(BODIES.map((b) => [b, BODY_TEXT[b]])) as typeof BODY_TEXT, look.body, set('body')),
+      grid('skin', 'Skin colour', SKINS.map((tone, i) => [`Skin tone ${i + 1} of ${SKINS.length}, from light to dark`, tone]), look.skin, set('skin'), false),
+    ],
+    hair: () => [shapes('hair', 'Hair style', HAIRS.map((s) => [HAIR_TEXT[s], null])), colours('hairColour', 'Hair colour', HAIR_COLOURS)],
+    face: () => [shapes('eyes', 'Eyes', words(EYES)), colours('eyeColour', 'Eye colour', EYE_COLOURS), shapes('nose', 'Nose', words(NOSES)), shapes('mouth', 'Mouth', words(MOUTHS))],
+    clothes: () => [colours('shirt', 'Shirt', SHIRTS), colours('shoes', 'Shoes', SHOES), colours('bands', 'Wristbands', BANDS)],
+    gun: () => [colours('gun', 'Gun colour', GUN_COLOURS)],
+  };
+  const page = h('div', { cls: 'page' }, ...pages[part]());
+  return [oneOf('part', 'What to change', PARTS, part, (p) => {
+    part = p;
+    page.replaceChildren(...pages[p]());
+    page.scrollTop = 0;
+  }), page];
 }
 
 const { points } = PRACTICE;

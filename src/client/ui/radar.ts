@@ -5,6 +5,7 @@ import type { Eye, Game } from '../game.ts';
 import type { Flights } from '../net/flights.ts';
 import { TEAM_COLOURS } from '../render/wardrobe.ts';
 import { byId } from './dom.ts';
+import { BOMB_SHAPE } from './icons.ts';
 
 /** Dots of the drawn map for each metre. */
 const DOTS = 12;
@@ -39,6 +40,7 @@ const PICTURE = {
   grenade: new Path2D('M-1.800-7.800H4.200L6.800-2.600 5.200-1.900 3-5.900H2.100V-4.300A6 6 0 1 1-2.100-4.300V-5.900H-1.800Z'),
   // A tube with two caps.
   flash: new Path2D('M-1.600-9H3.600L5.800-3.800 4.300-3.200 2.700-7H1.900V-5.600H3.400V-3.700H2.900V5.600H3.600V7.700H-3.600V5.600H-2.900V-3.700H-3.400V-5.600H-1.600Z'),
+  bomb: new Path2D(BOMB_SHAPE),
   burst: new Path2D('M0-10 2.200-4.400 7.600-6.700 5.200-1.500 10.500.8 5 2.600 6.200 8.400 1.500 5-1.800 10-2.900 4.500-8.700 5.800-5.400 1.200-10-2.200-4.300-2.600-5.600-8.200-1.500-4.400Z'),
 } as const;
 
@@ -255,21 +257,46 @@ export class Radar {
     }
   }
 
+  /** The attackers see where their bomb is. Once it is planted it blinks for everybody. */
   private bomb(game: Shown, to: (x: number, z: number) => [number, number], px: number): void {
     const { bomb } = game;
     if (!bomb || bomb.state === 'exploded') return;
-    const carrier = bomb.state === 'carried' && bomb.seat !== null ? game.views.get(bomb.seat) : null;
+    const carried = bomb.state === 'carried';
+    const carrier = !carried || bomb.seat === null ? null : bomb.seat === game.camera ? game.body : game.views.get(bomb.seat);
     if (!onFloor(bomb) && !carrier && bomb.state !== 'defused') return;
-    const [x, y] = this.keep(to(carrier?.x ?? bomb.x, carrier?.z ?? bomb.z), this.canvas.width, this.canvas.height, 8 * px);
-    const { g } = this;
-    const pulse = bomb.state === 'planted' ? 1 + 0.25 * Math.sin(performance.now() / 130) : 1;
-    g.fillStyle = bomb.state === 'defused' ? '#7fc58a' : BOMB;
-    g.strokeStyle = '#000b';
-    g.lineWidth = 1.5 * px;
-    const [bw, bh] = [11 * px * pulse, 8 * px * pulse];
-    const up = carrier ? 10 * px : 0;
-    g.fillRect(x - bw / 2, y - bh / 2 - up, bw, bh);
-    g.strokeRect(x - bw / 2, y - bh / 2 - up, bw, bh);
+    const { g, canvas } = this;
+    const planted = bomb.state === 'planted';
+    const r = (planted ? 13 : 10) * px;
+    const at = to(carrier?.x ?? bomb.x, carrier?.z ?? bomb.z);
+    // Beside whoever carries it, so that both can be seen.
+    if (carrier) at[1] -= 16 * px;
+    const [x, y] = this.keep(at, canvas.width, canvas.height, r + 2 * px);
+    const now = performance.now() / FX.bombBlinkMs;
+    const on = !planted || Math.floor(now) % 2 === 0;
+    if (planted) {
+      // A ring that runs outwards, twice for every blink.
+      const out = (now % 2) / 2;
+      g.globalAlpha = 1 - out;
+      g.beginPath();
+      g.arc(x, y, r * (1 + out), 0, 7);
+      g.lineWidth = 2.5 * px;
+      g.strokeStyle = BOMB;
+      g.stroke();
+      g.globalAlpha = 1;
+    }
+    g.beginPath();
+    g.arc(x, y, r, 0, 7);
+    g.fillStyle = bomb.state === 'defused' ? '#3f8a4e' : on ? '#e02a17' : '#2a0906';
+    g.fill();
+    g.lineWidth = 1.6 * px;
+    g.strokeStyle = on ? '#fff' : BOMB;
+    g.stroke();
+    g.save();
+    g.translate(x - 0.8 * px * (r / (10 * px)), y + 1.6 * px * (r / (10 * px)));
+    g.scale(r / 15.5, r / 15.5);
+    g.fillStyle = on ? '#fff' : BOMB;
+    g.fill(PICTURE.bomb);
+    g.restore();
   }
 
   /** What our own view covers. */

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { Client, createRoom, expire, inSim, looping, ORIGIN, skip, status, stubOf, until, winRound } from './helpers.ts';
 
 async function startBotMatch(level: string, size = 1): Promise<{ id: string; a: Client }> {
-  const id = await createRoom(`size=${size}&level=${level}`);
+  const id = await createRoom(`size=${size}&bots=${level}`);
   const a = await Client.join(id, 'Ann');
   a.send({ t: 'start' });
   await until(() => a.snapshots.length > 0);
@@ -12,7 +12,7 @@ async function startBotMatch(level: string, size = 1): Promise<{ id: string; a: 
 const levels = (id: string): Promise<(string | null)[]> => inSim(id, (sim) => sim.seats.map((s) => sim.players[s]!.bot?.spec.name ?? null));
 
 describe('a match with bots', () => {
-  it('fills every empty place, up to five against five', async () => {
+  it('can take every place, up to five against five', async () => {
     const { id, a } = await startBotMatch('hard', 5);
     expect(a.seat).toBe(0);
     expect(await levels(id)).toEqual([null, ...Array(9).fill('Hard bot')]);
@@ -26,23 +26,127 @@ describe('a match with bots', () => {
   });
 
   it('refuses levels, sizes and maps that do not exist', async () => {
-    for (const q of ['level=god', 'mode=race', 'size=6', 'size=0', 'map=nowhere']) {
+    for (const q of ['bots=god', 'bots=1', 'mode=race', 'size=6', 'size=0', 'map=nowhere']) {
       expect((await SELF.fetch(`${ORIGIN}/api/rooms?${q}`, { method: 'POST', headers: { Origin: ORIGIN } })).status, q).toBe(400);
     }
   });
 
-  it('changes level, size and map between matches, but not during one', async () => {
-    const id = await createRoom('size=1&level=easy');
+  const bots = (c: Client): (string | null)[] => c.room()!.seats.slice(0, 10).map((s) => (s?.gone ? 'gone' : s ? (s.bot ?? s.name) : null));
+
+  it('places without a person stay empty until the owner puts a bot there, each as good as they want', async () => {
+    const id = await createRoom('size=3');
+    const [a, b] = [await Client.join(id, 'Ann'), await Client.join(id, 'Ben')];
+    await until(() => a.room()?.seats[5]?.name === 'Ben');
+    expect(bots(a)).toEqual(['Ann', null, null, null, null, 'Ben', null, null, null, null]);
+    a.send({ t: 'bot', seat: 6, level: 'expert' });
+    a.send({ t: 'bot', seat: 1, level: 'easy' });
+    // Not on a person, not on a place that this size does not have, not among the spectators, and nothing that does not exist.
+    for (const [seat, level] of [[5, 'easy'], [0, 'easy'], [4, 'easy'], [11, 'easy'], [2, 'god'], [99, 'easy']]) a.send({ t: 'bot', seat, level });
+    b.send({ t: 'bot', seat: 7, level: 'hard' });
+    await until(() => a.room()?.seats[1]?.bot === 'easy');
+    await scheduler.wait(100);
+    expect(bots(a)).toEqual(['Ann', 'easy', null, null, null, 'Ben', 'expert', null, null, null]);
+    a.send({ t: 'bot', seat: 1, level: 'medium' });
+    await until(() => a.room()?.seats[1]?.bot === 'medium');
+    a.send({ t: 'start' });
+    await until(() => a.snapshots.length > 0);
+    expect(await inSim(id, (sim) => [...sim.seats])).toEqual([0, 1, 5, 6]);
+    expect(await levels(id)).toEqual([null, 'Medium bot', null, 'Expert bot']);
+    // Nothing of this can be changed while a match runs.
+    a.send({ t: 'bot', seat: null, level: 'easy' });
+    a.send({ t: 'bot', seat: 6, level: null });
+    a.send({ t: 'setup', setup: { size: 5, mode: 'classic', map: 'depot' } });
+    await scheduler.wait(150);
+    expect(a.room()!.setup.size).toBe(3);
+    expect(bots(a)).toEqual(['Ann', 'medium', null, null, null, 'Ben', 'expert', null, null, null]);
+  });
+
+  it('fills all empty places at once, and takes all bots away again', async () => {
+    const id = await createRoom('size=2');
     const a = await Client.join(id, 'Ann');
-    const setup = { size: 3, mode: 'deathmatch', map: 'depot', bots: true, level: 'expert' };
-    a.send({ t: 'setup', setup });
-    await until(() => a.room()?.setup.size === 3);
+    a.send({ t: 'bot', seat: 6, level: 'expert' });
+    a.send({ t: 'bot', seat: null, level: 'hard' });
+    await until(() => a.room()?.seats[5]?.bot === 'hard');
+    // The one who was there stays as they are.
+    expect(bots(a).filter(Boolean)).toEqual(['Ann', 'hard', 'hard', 'expert']);
+    // A friend comes before a bot, but takes an empty place first.
+    a.send({ t: 'bot', seat: 1, level: null });
+    await until(() => a.room()?.seats[1] === null);
+    const b = await Client.join(id, 'Ben');
+    expect(b.seat).toBe(1);
+    const c = await Client.join(id, 'Cat');
+    expect(c.seat).toBe(5);
+    // In a smaller match people keep a place, and bots make room for them.
+    a.send({ t: 'setup', setup: { size: 1, mode: 'classic', map: 'depot' } });
+    await until(() => a.room()?.setup.size === 1);
+    expect(bots(a).filter(Boolean)).toEqual(['Ann', 'Cat']);
+    a.send({ t: 'setup', setup: { size: 3, mode: 'classic', map: 'depot' } });
+    a.send({ t: 'bot', seat: null, level: 'easy' });
+    await until(() => bots(a).filter((x) => x === 'easy').length === 4);
+    a.send({ t: 'bot', seat: null, level: null });
+    await until(() => bots(a).filter(Boolean).length === 2);
+    // Without anybody on the other side nothing starts.
+    c.send({ t: 'sit', seat: 1 });
+    await until(() => c.seat === 1);
+    a.send({ t: 'start' });
+    await scheduler.wait(100);
+    expect(a.room()!.phase).toBe('lobby');
+  });
+
+  it('a bot finishes the match for somebody who leaves, and then the place is empty again', async () => {
+    const id = await createRoom('size=2');
+    const [a, b] = [await Client.join(id, 'Ann'), await Client.join(id, 'Ben')];
+    a.send({ t: 'bot', seat: 6, level: 'hard' });
+    a.send({ t: 'start' });
+    await until(() => a.snapshots.length > 0);
+    b.send({ t: 'leave' });
+    await until(() => a.room()?.seats[5]?.gone === true);
+    // As good as the others.
+    expect(await levels(id)).toEqual([null, 'Hard bot', 'Hard bot']);
+    await inSim(id, (sim) => void (sim.match.score = [6, 2]));
+    await winRound(id, a, 0);
+    await skip(id);
+    await until(() => a.room()?.phase === 'ended');
+    // Its row stays in the result, but the place is free for the next friend.
+    expect(bots(a)).toEqual(['Ann', null, null, null, null, 'gone', 'hard', null, null, null]);
+    const c = await Client.join(id, 'Cat');
+    expect(c.seat).toBe(5);
+    c.send({ t: 'leave' });
+    await until(() => a.room()?.seats[5] === null);
     a.send({ t: 'start' });
     await until(() => a.room()?.phase === 'freeze');
-    a.send({ t: 'setup', setup: { ...setup, level: 'easy' } });
-    await until(() => a.snapshots.length > 10);
-    expect(a.room()!.setup).toEqual(setup);
-    expect(await levels(id)).toEqual([null, ...Array(5).fill('Expert bot')]);
+    expect(await levels(id)).toEqual([null, 'Hard bot']);
+  });
+
+  it('a friend who comes late gets an empty place at the start of the next round', async () => {
+    const id = await createRoom('size=2&mode=deathmatch&map=depot');
+    const a = await Client.join(id, 'Ann');
+    a.send({ t: 'bot', seat: 5, level: 'easy' });
+    a.send({ t: 'start' });
+    await until(() => a.snapshots.length > 0);
+    await inSim(id, (sim) => void (sim.players[5]!.money = 5000));
+    const b = await Client.join(id, 'Ben');
+    expect([b.seat, b.room()!.seats[10]!.wants]).toEqual([10, 6]);
+    await skip(id);
+    await until(() => a.room()?.phase === 'live');
+    expect(await inSim(id, (sim) => [...sim.seats])).toEqual([0, 5]);
+    await inSim(id, (sim) => void (sim.players[5]!.state.hp = 0));
+    await until(() => a.room()?.phase === 'roundEnd');
+    await skip(id);
+    await until(() => b.seat === 6);
+    expect(await inSim(id, (sim) => [...sim.seats])).toEqual([0, 5, 6]);
+    b.snapshots = [];
+    await until(() => b.snapshots.length > 1);
+    expect(b.snapshots.at(-1)!.you).toMatchObject({ hp: 100, primary: null });
+    // About as much money as the rest of the team, and the bot stays where it was.
+    expect(await inSim(id, (sim) => sim.players[6]!.money)).toBeGreaterThan(5000);
+    expect(await levels(id)).toEqual([null, 'Easy bot', null]);
+    await skip(id);
+    await until(() => a.room()?.phase === 'live');
+    // And they really play: the round needs both of them down.
+    await inSim(id, (sim) => void (sim.players[5]!.state.hp = 0));
+    await scheduler.wait(100);
+    expect(a.room()!.phase).toBe('live');
   });
 
   it('starts at once, and the bot leaves its spawn', async () => {

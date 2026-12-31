@@ -25,9 +25,6 @@ export interface Setup {
   size: TeamSize;
   mode: Mode;
   map: MapId | 'random';
-  /** Bots take the empty places. */
-  bots: boolean;
-  level: BotLevel;
 }
 
 export type ClientMessage =
@@ -37,6 +34,8 @@ export type ClientMessage =
   | { t: 'sit'; seat: number }
   /** Only the owner, and only between matches. */
   | { t: 'setup'; setup: Setup }
+  /** The owner puts a bot on an empty place, changes how good it is, or takes it away with null. Without a seat: on all empty places, or all bots. */
+  | { t: 'bot'; seat: number | null; level: BotLevel | null }
   | { t: 'start' }
   /** This browser has the map and could play on it. */
   | { t: 'loaded'; map: MapId }
@@ -50,9 +49,9 @@ const seatFrom = (v: unknown): number | null => (Number.isInteger(v) && (v as nu
 export function setupFrom(raw: unknown): Setup | null {
   if (typeof raw !== 'object' || raw === null) return null;
   // A choice that was saved before there were two modes is a classic one.
-  const { size, mode = 'classic', map, bots, level } = raw as Record<string, unknown>;
-  if (!TEAM.sizes.includes(size as TeamSize) || !isMode(mode) || !(map === 'random' || isMapId(map)) || typeof bots !== 'boolean' || !isBotLevel(level)) return null;
-  return { size: size as TeamSize, mode, map, bots, level };
+  const { size, mode = 'classic', map } = raw as Record<string, unknown>;
+  if (!TEAM.sizes.includes(size as TeamSize) || !isMode(mode) || !(map === 'random' || isMapId(map))) return null;
+  return { size: size as TeamSize, mode, map };
 }
 
 /** Drops control and direction-override characters. The page still escapes names when showing them. */
@@ -86,6 +85,11 @@ export function parseClientMessage(text: string): ClientMessage | null {
       const setup = setupFrom(o.setup);
       return setup && { t: 'setup', setup };
     }
+    case 'bot': {
+      const seat = o.seat === null ? null : seatFrom(o.seat);
+      if ((seat === null && o.seat !== null) || (o.level !== null && !isBotLevel(o.level))) return null;
+      return { t: 'bot', seat, level: o.level };
+    }
     case 'start':
       return { t: 'start' };
     case 'buy':
@@ -109,6 +113,8 @@ export interface PlayerInfo {
   look: Look;
   /** Null for a person. */
   bot: BotLevel | null;
+  /** A bot that finishes the match for somebody who has left. After the match the place is empty again. */
+  gone: boolean;
   connected: boolean;
   /** Their browser does not have the map yet. */
   loading: boolean;
@@ -313,8 +319,10 @@ export type GameEvent =
   | { t: 'hit'; part: Part; damage: number; armoured: boolean; kill: boolean; blast?: boolean }
   /** The victim likewise. The angle points at the attacker, in world yaw. */
   | { t: 'damaged'; part: Part; damage: number; fromYaw: number }
-  /** Everybody. The seat is null when the bomb did it. */
-  | { t: 'kill'; seat: number | null; victim: number; weapon: Weapon; headshot: boolean }
+  /** Everybody. The seat is null when the bomb did it. helpers: who else has hurt the victim enough for an assist. */
+  | { t: 'kill'; seat: number | null; victim: number; weapon: Weapon; headshot: boolean; helpers: readonly number[] }
+  /** Everybody. This player has taken down the whole other team in this round. */
+  | { t: 'ace'; seat: number }
   /** Only those close enough to hear it. */
   | { t: 'noise'; seat: number; noise: Noise; x: number; y: number; z: number }
   /** A grenade flies from here on. Team-mates at once, enemies as soon as they can see or hear it. left: steps until it goes off. */
@@ -347,7 +355,7 @@ export interface Snapshot {
 }
 
 const FLAG = { ping: 1, you: 2, eyes: 4, bomb: 8 } as const;
-const EVENT_IDS = { shot: 1, hit: 2, damaged: 3, kill: 4, noise: 5, thrown: 6, burst: 7, blinded: 8 } as const;
+const EVENT_IDS = { shot: 1, hit: 2, damaged: 3, kill: 4, noise: 5, thrown: 6, burst: 7, blinded: 8, ace: 9 } as const;
 const MAX_EVENTS = 120;
 const NOBODY = 15;
 const BOMB_WEAPON = 7;
@@ -497,6 +505,11 @@ function putEvent(c: Cursor, e: GameEvent): void {
     case 'kill':
       c.pu8((e.seat ?? NOBODY) | (e.victim << 4));
       c.pu8((e.weapon === 'bomb' ? BOMB_WEAPON : e.weapon) | (e.headshot ? 8 : 0));
+      // One bit for every place in the teams.
+      c.pu16(e.helpers.reduce((all, s) => all | (1 << s), 0));
+      break;
+    case 'ace':
+      c.pu8(e.seat);
       break;
     case 'noise':
       c.pu8(e.seat | (NOISES.indexOf(e.noise) << 4));
@@ -534,10 +547,13 @@ function getEvent(c: Cursor): GameEvent | null {
       return part ? { t: 'damaged', part, damage, fromYaw } : null;
     }
     case EVENT_IDS.kill: {
-      const [who, f] = [c.u8(), c.u8()];
+      const [who, f, helped] = [c.u8(), c.u8(), c.u16()];
       const seat = who & 15;
-      return { t: 'kill', seat: seat === NOBODY ? null : seat, victim: who >> 4, weapon: (f & 7) === BOMB_WEAPON ? 'bomb' : slotOf(f & 7), headshot: (f & 8) !== 0 };
+      const helpers = Array.from({ length: TEAM.players }, (_, s) => s).filter((s) => helped & (1 << s));
+      return { t: 'kill', seat: seat === NOBODY ? null : seat, victim: who >> 4, weapon: (f & 7) === BOMB_WEAPON ? 'bomb' : slotOf(f & 7), headshot: (f & 8) !== 0, helpers };
     }
+    case EVENT_IDS.ace:
+      return { t: 'ace', seat: c.u8() };
     case EVENT_IDS.noise: {
       const f = c.u8();
       const noise = NOISES[f >> 4];

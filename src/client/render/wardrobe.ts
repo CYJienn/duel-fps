@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { TEAM, type Team } from '../../shared/config.ts';
-import { SKINS, type Look } from '../../shared/look.ts';
+import { BANDS, EYE_COLOURS, GUN_COLOURS, HAIR_COLOURS, HAIRS, SHIRTS, SHOES, SKINS, type Look, type Paint } from '../../shared/look.ts';
 
 /** The colour of each team, on armbands, helmets, names and the small map. */
 export const TEAM_COLOURS = ['#35c4cf', '#ff9a3d'] as const satisfies readonly string[] & { length: typeof TEAM.names.length };
@@ -14,25 +15,62 @@ const FACES: Readonly<Record<string, readonly [number, number, number]>> = {
 };
 /** How much of the team's colour each part takes: a little on the clothes, much on the helmet. The pattern stays. */
 const DYE: Readonly<Record<string, number>> = { body: 0.16, equipment: 0.42, helmet: 0.7 };
+/** How bright the pictures of the uniform and of the guns are on average, as linear light. */
+const GREY = { cloth: 0.062, gun: 0.032 } as const;
 
 type Standard = THREE.MeshStandardMaterial;
+interface Style {
+  geometry: THREE.BufferGeometry;
+  position: THREE.Vector3;
+  scale: THREE.Vector3;
+}
 
 /** Everybody wears the same few materials, so ten people cost no more pictures than one. */
 export class Wardrobe {
   private readonly made = new Map<string, THREE.Material>();
   /** Which of the files' materials each of ours was made from. */
   private readonly origin = new Map<THREE.Material, Standard>();
+  private readonly styles = new Map<string, Style>();
+  private hairs: Standard | null = null;
 
-  /** now: what the part wears at the moment. */
+  setHair(hair: GLTF): void {
+    hair.scene.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      this.hairs = o.material as Standard;
+      this.styles.set(o.name, { geometry: o.geometry, position: o.position.clone(), scale: o.scale.clone() });
+    });
+  }
+
+  /** Puts the chosen hair on this mesh, which hangs on the head. Under a helmet only the ends of long hair are left. */
+  comb(mesh: THREE.Mesh, look: Look, helmet: boolean): void {
+    const name = `${HAIRS[look.hair]}${helmet ? '-low' : ''}`;
+    // The styles were made on the man's head. A body with a file of its own can have its own.
+    const style = this.styles.get(`hair-${look.body}-${name}`) ?? this.styles.get(`hair-male-${name}`);
+    mesh.visible = style !== undefined;
+    if (!style) return;
+    mesh.geometry = style.geometry;
+    mesh.position.copy(style.position);
+    mesh.scale.copy(style.scale);
+    mesh.material = this.get(`hair ${look.hairColour}`, this.hairs!, (m) => paintHair(m, HAIR_COLOURS[look.hairColour]![1]!));
+  }
+
+  /** now: what the part wears at the moment. Works for the body and for guns. */
   material(now: THREE.Material, team: Team | null, look: Look): THREE.Material {
     const from = this.origin.get(now) ?? (now as Standard);
     const face = FACES[from.name];
-    const key = face ? `${from.uuid} skin ${look.skin}` : `${from.uuid} team ${team}`;
+    const kind = Object.keys(DYE).find((k) => from.name.endsWith(k));
+    if (face) return this.get(`${from.uuid} ${look.skin} ${look.hair} ${look.hairColour} ${look.eyeColour}`, from, (m) => paintSkin(m, face, look));
+    if (kind === 'body') return this.get(`${from.uuid} ${team} ${look.shirt} ${look.shoes} ${look.bands}`, from, (m) => paintCloth(m, team, look));
+    if (kind) return team === null ? from : this.get(`${from.uuid} ${team}`, from, (m) => paintTeam(m, team, kind));
+    if (GUNS.has(from.name)) return this.get(`${from.uuid} ${look.gun}`, from, (m) => paintGun(m, GUN_COLOURS[look.gun]!));
+    return from;
+  }
+
+  private get(key: string, from: Standard, paint: (m: Standard) => void): THREE.Material {
     let m = this.made.get(key);
     if (!m) {
       const made = from.clone();
-      if (face) paintSkin(made, face, SKINS[look.skin]!);
-      else if (team !== null) paintTeam(made, team, from.name);
+      paint(made);
       this.made.set(key, (m = made));
       this.origin.set(made, from);
     }
@@ -40,54 +78,113 @@ export class Wardrobe {
   }
 }
 
-/** Only what has the colour of skin takes the tone: hair, eyes, straps and collars stay as they are. */
-function paintSkin(m: Standard, face: readonly [number, number, number], tone: string): void {
-  const to = new THREE.Color(tone);
-  // Very light and very dark tones are pulled in a little: a real face is never plain white or black.
-  const ratio = new THREE.Vector3(to.r / face[0], to.g / face[1], to.b / face[2]);
+/** The materials of the guns that can be painted. Knife and sight stay as they are. */
+const GUNS: ReadonlySet<string> = new Set(['rifle', 'pistol', 'pistol-2', 'arms']);
+
+/** Adds uniforms and some lines right after the picture of the surface has been read. */
+function edit(m: Standard, name: string, uniforms: Record<string, THREE.IUniform>, declare: string, code: string, vertex?: readonly [string, string]): void {
   m.onBeforeCompile = (shader) => {
-    shader.uniforms.skinRatio = { value: ratio };
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 skinRatio;').replace('#include <map_fragment>', `#include <map_fragment>
-      {
+    Object.assign(shader.uniforms, uniforms);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${declare}`)
+      .replace('#include <map_fragment>', `#include <map_fragment>\n{ float light = dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );\n${code}\n}`);
+    if (vertex) shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${vertex[0]}`).replace('#include <uv_vertex>', `#include <uv_vertex>\n${vertex[1]}`);
+  };
+  m.customProgramCacheKey = () => name;
+}
+/** A chosen colour, and how much of it is used: nothing for "as it is in the file". */
+const paint = ([, hex]: Paint): THREE.Vector4 => {
+  const c = new THREE.Color(hex ?? '#000000');
+  return new THREE.Vector4(c.r, c.g, c.b, hex ? 1 : 0);
+};
+
+/** Only what has the colour of skin takes the tone: eyes, straps and collars stay as they are. */
+function paintSkin(m: Standard, face: readonly [number, number, number], look: Look): void {
+  const to = new THREE.Color(SKINS[look.skin]!);
+  const style = HAIRS[look.hair]!;
+  // A shaved head keeps a shadow of its hair. Under longer hair the scalp is dark, so that no gap shows.
+  const share = style === 'shaved' ? 0.12 : style === 'mohawk' ? 0.16 : 0.88;
+  const hair = new THREE.Color(HAIR_COLOURS[look.hairColour]![1]!).multiplyScalar(style === 'shaved' || style === 'buzz' || style === 'mohawk' ? 1 : 0.6);
+  edit(m, 'skin', {
+    skinRatio: { value: new THREE.Vector3(to.r / face[0], to.g / face[1], to.b / face[2]) },
+    hairPaint: { value: new THREE.Vector4(hair.r, hair.g, hair.b, share) },
+    eyePaint: { value: paint(EYE_COLOURS[look.eyeColour]!) },
+  }, 'uniform vec3 skinRatio;\nuniform vec4 hairPaint;\nuniform vec4 eyePaint;', `
         vec3 c = diffuseColor.rgb;
-        float light = max( max( c.r, c.g ), c.b );
+        light = max( max( c.r, c.g ), c.b );
         float warm = ( c.r - c.b ) / max( light, 0.001 );
         float isSkin = smoothstep( 0.28, 0.5, warm ) * smoothstep( 0.03, 0.09, light );
         // The lower left corner of the picture holds the eyes and the inside of the mouth.
         isSkin *= 1.0 - max( step( 0.72, vMapUv.y ), step( 0.59, vMapUv.y ) * step( vMapUv.x, 0.17 ) );
-        vec3 tone = min( c * skinRatio, vec3( 0.9 ) );
-        // Short dark hair above the forehead, the temples and the neck. The ears stay free.
+        // Very light and very dark tones are pulled in a little: a real face is never plain white or black.
+        // The beard in the picture is meant for darker skin. On light skin its shadow would look like dirt.
+        float beard = smoothstep( 0.29, 0.35, vMapUv.y ) * ( 1.0 - smoothstep( 0.56, 0.62, vMapUv.y ) );
+        vec3 tone = min( c * skinRatio * mix( 1.0, pow( clamp( light / 0.41, 0.12, 1.0 ), -0.42 ), beard ), vec3( 0.9 ) );
+        // Short hair above the forehead, the temples and the neck. The ears stay free.
         vec2 at = vec2( abs( vMapUv.x - 0.5 ), vMapUv.y );
         float line = at.x < 0.155 ? 0.148 : at.x < 0.2 ? mix( 0.148, 0.31, ( at.x - 0.155 ) / 0.045 ) : mix( 0.33, 0.415, ( at.x - 0.2 ) / 0.3 );
         float hair = 1.0 - smoothstep( line - 0.02, line + 0.012, at.y );
         hair *= smoothstep( 0.85, 1.15, length( ( at - vec2( 0.252, 0.345 ) ) / vec2( 0.05, 0.062 ) ) );
-        tone = mix( tone, vec3( 0.03, 0.022, 0.017 ) * ( 0.35 + 5.0 * light ), 0.86 * hair );
+        tone = mix( tone, hairPaint.rgb * ( 0.45 + 4.5 * light ), hairPaint.a * hair );
+        // The ring of the eye takes the colour. Its black middle and the reflections in it stay.
+        float iris = 1.0 - smoothstep( 0.0150, 0.0178, distance( vMapUv, vec2( 0.2633, 0.9322 ) ) );
+        c = mix( c, eyePaint.rgb * min( light * 9.0, 1.5 ), iris * ( 1.0 - smoothstep( 0.35, 0.6, light ) ) );
         // The lids shade the eyes, which the picture does not show.
         float eye = step( 0.83, vMapUv.y ) * step( 0.18, vMapUv.x );
-        diffuseColor.rgb = mix( c * ( 1.0 - 0.45 * eye ), tone, max( isSkin, hair ) );
-      }`);
-  };
-  m.customProgramCacheKey = () => 'skin';
+        diffuseColor.rgb = mix( c * ( 1.0 - ( 0.45 - 0.25 * iris ) * eye ), tone, max( isSkin, hair ) );`);
 }
 
-/** The team shows on two bands round the upper arms, on the helmet, and a little on everything else. */
-function paintTeam(m: Standard, team: Team, part: string): void {
-  const kind = Object.keys(DYE).find((k) => part.endsWith(k));
-  if (!kind) return;
-  const colour = new THREE.Color(TEAM_COLOURS[team]);
-  m.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { teamColour: { value: colour }, teamShare: { value: DYE[kind] } });
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 teamColour;\nuniform float teamShare;').replace('#include <map_fragment>', `#include <map_fragment>
-      {
-        float light = dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
+const TEAM_CODE = (kind: string): string => `
+        light = dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
         float share = teamShare;
         vec3 dyed = teamColour * light / dot( teamColour, vec3( 0.2126, 0.7152, 0.0722 ) );
         ${kind === 'helmet' ? 'dyed *= 1.7;' : ''}
         ${kind === 'body' ? `float band = step( 0.585, vMapUv.y ) * step( vMapUv.y, 0.645 ) * max( step( vMapUv.x, 0.29 ), step( 0.72, vMapUv.x ) );
-        dyed = mix( dyed, teamColour * ( 0.3 + 2.2 * light ), band );
-        share = mix( share, 0.95, band );` : ''}
-        diffuseColor.rgb = mix( diffuseColor.rgb, min( dyed, vec3( 0.9 ) ), share );
-      }`);
+        dyed = mix( dyed, teamColour * ( 0.3 + 2.2 * was ), band );
+        share = share > 0.0 ? mix( share, 0.95, band ) : 0.0;` : ''}
+        diffuseColor.rgb = mix( diffuseColor.rgb, min( dyed, vec3( 0.9 ) ), share );`;
+const teamUniforms = (team: Team | null, kind: string) => ({ teamColour: { value: new THREE.Color(TEAM_COLOURS[team ?? 0]) }, teamShare: { value: team === null ? 0 : DYE[kind]! } });
+
+/** The team shows on the helmet, and a little on the vest. */
+function paintTeam(m: Standard, team: Team, kind: string): void {
+  edit(m, `team ${kind}`, teamUniforms(team, kind), 'uniform vec3 teamColour;\nuniform float teamShare;', TEAM_CODE(kind));
+}
+
+/** Shirt, shoes and wristbands in the chosen colours. The bands round the upper arms always show the team. */
+function paintCloth(m: Standard, team: Team | null, look: Look): void {
+  edit(m, 'cloth', {
+    ...teamUniforms(team, 'body'), shirt: { value: paint(SHIRTS[look.shirt]!) }, shoes: { value: paint(SHOES[look.shoes]!) }, wrist: { value: paint(BANDS[look.bands]!) },
+  }, 'uniform vec3 teamColour;\nuniform float teamShare;\nuniform vec4 shirt;\nuniform vec4 shoes;\nuniform vec4 wrist;\nvarying vec2 vWear;', `
+        float was = light;
+        // Folds and pattern stay: the colour is darker and lighter where the grey picture is.
+        float fold = clamp( light / ${GREY.cloth.toFixed(3)}, 0.0, 2.2 );
+        float isShirt = step( abs( vWear.x - 1.0 ), 0.5 );
+        diffuseColor.rgb = mix( diffuseColor.rgb, shirt.rgb * ( 0.35 + 0.65 * fold ), 0.92 * shirt.a * isShirt );
+        diffuseColor.rgb = mix( diffuseColor.rgb, shoes.rgb * ( 0.3 + 0.7 * fold ), 0.94 * shoes.a * step( abs( vWear.x - 2.0 ), 0.5 ) );
+        // A knitted band over the sleeve, with a darker edge.
+        float ring = ( vWear.y - 0.82 ) / 0.07;
+        float knit = 0.78 + 0.22 * sin( vWear.y * 260.0 );
+        vec3 band_ = wrist.rgb * knit * ( 0.75 + 0.25 * fold ) * ( 1.0 - 0.55 * smoothstep( 0.8, 1.0, abs( ring ) ) );
+        float isBand = wrist.a * isShirt * step( abs( ring ), 1.0 );
+        ${TEAM_CODE('body')}
+        diffuseColor.rgb = mix( diffuseColor.rgb, band_, isBand );`,
+  ['attribute vec2 wear;\nvarying vec2 vWear;', 'vWear = wear;']);
+}
+
+/** Paint on the plastic and the painted metal. Bare steel, like the bolt, keeps most of its own colour. */
+function paintGun(m: Standard, colour: Paint): void {
+  edit(m, 'gun', { gunPaint: { value: paint(colour) } }, 'uniform vec4 gunPaint;', `
+        float steel = 0.0;
+        #ifdef USE_METALNESSMAP
+          steel = texture2D( metalnessMap, vMetalnessMapUv ).b;
+        #endif
+        diffuseColor.rgb = mix( diffuseColor.rgb, gunPaint.rgb * clamp( 0.35 + 0.65 * light / ${GREY.gun.toFixed(3)}, 0.2, 1.5 ), gunPaint.a * mix( 0.9, 0.35, smoothstep( 0.4, 0.9, steel ) ) );`);
+}
+
+function paintHair(m: Standard, hex: string): void {
+  m.color.set(hex).multiplyScalar(1.35);
+  m.onBeforeCompile = (shader) => {
+    // Both sides of a strip are lit like the outside of the head.
+    shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'));
   };
-  m.customProgramCacheKey = () => `team ${kind}`;
+  m.customProgramCacheKey = () => 'hair';
 }

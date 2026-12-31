@@ -5,9 +5,10 @@ import type { Look } from '../../shared/look.ts';
 import { clamp, lerp } from '../../shared/math.ts';
 import { eyeHeight } from '../../shared/movement.ts';
 import type { BodyView } from '../net/interpolation.ts';
-import { makeGuns, type Gun, type GunFiles, type Grip, type Guns } from './gun.ts';
+import { makeGuns, paintGun, type Gun, type GunFiles, type Grip, type Guns } from './gun.ts';
 import { axes, curlFingers, Limb, readBones, setWorldRotation } from './ik.ts';
 import { between, reloadPose, slicePose, type ReloadPose } from './reload.ts';
+import { faceOf } from './tailor.ts';
 import type { Wardrobe } from './wardrobe.ts';
 
 const RAD = Math.PI / 180;
@@ -68,6 +69,11 @@ export class OpponentModel {
   private skins: Wardrobe | null = null;
   private dressed = '';
   private readonly meshes: THREE.Mesh[] = [];
+  /** The heads as they are in the file. */
+  private readonly plain = new Map<THREE.Mesh, THREE.BufferGeometry>();
+  private readonly hair = new THREE.Mesh();
+  private look: Look | null = null;
+  private covered = false;
   /** Where the bomb hangs while they carry it. */
   readonly pack = new THREE.Object3D();
 
@@ -91,6 +97,7 @@ export class OpponentModel {
       if (!(o instanceof THREE.Mesh)) return;
       if ((o.material as THREE.Material).name === 'soldier-helmet') this.helmet.push(o);
       this.meshes.push(o);
+      if (o.geometry.userData.face) this.plain.set(o, o.geometry);
       o.castShadow = true;
       o.receiveShadow = true;
       // The skeleton moves far from where the file thinks the body is.
@@ -128,6 +135,14 @@ export class OpponentModel {
     for (const n of ['Spine', 'Spine1', 'Spine2', 'Neck', 'Head', 'L_Clavicle', 'R_Clavicle']) {
       this.calm.set(n, bone(n).getWorldQuaternion(new THREE.Quaternion()));
     }
+    // The hair is made in the place where the head is now.
+    this.hair.castShadow = this.hair.receiveShadow = true;
+    this.hair.visible = false;
+    const rack = new THREE.Object3D();
+    body.add(rack);
+    rack.add(this.hair);
+    body.updateMatrixWorld(true);
+    bone('Head').attach(rack);
     const spine = bone('Spine2');
     this.root.add(this.pack);
     this.pack.position.copy(spine.getWorldPosition(this.t1)).add(this.t2.set(0, 0.02, 0.2));
@@ -145,12 +160,18 @@ export class OpponentModel {
     for (const g of this.guns ?? []) g.root.visible = on;
   }
 
-  /** The colours of the team, and the skin that the player has chosen. */
+  /** The colours of the team, and everything that the player has chosen. */
   dress(team: Team | null, look: Look): void {
-    const key = `${team} ${look.body} ${look.skin}`;
-    if (!this.skins || key === this.dressed) return;
+    // The room sends new objects with the same choices all the time.
+    if (!this.skins || (this.look === look && this.dressed.startsWith(`${team} `))) return;
+    this.look = look;
+    const key = `${team} ${Object.values(look).join(' ')}`;
+    if (key === this.dressed) return;
     this.dressed = key;
     for (const m of this.meshes) m.material = this.skins.material(m.material as THREE.Material, team, look);
+    for (const [m, plain] of this.plain) m.geometry = faceOf(plain, look);
+    for (const g of this.guns ?? []) paintGun(g, this.skins, look);
+    this.skins.comb(this.hair, look, this.covered);
   }
 
   fired(slot: Slot): void {
@@ -181,6 +202,7 @@ export class OpponentModel {
       return;
     }
     for (const o of this.helmet) o.visible = v.helmet;
+    if (v.helmet !== this.covered && this.look) this.skins!.comb(this.hair, this.look, (this.covered = v.helmet));
     this.root.position.set(v.x, v.y, v.z);
     this.root.rotation.y = v.yaw;
     this.pivot.position.set(0, 0, 0);

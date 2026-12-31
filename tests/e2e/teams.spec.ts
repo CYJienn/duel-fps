@@ -8,17 +8,20 @@ test('friends choose places, swap, watch, and bots fill the rest', async ({ brow
   const proxy = await openProxy(30);
   const errors: string[] = [];
   const [{ page: a }, { page: b }, { page: c }] = [
-    await newPlayer(browser, proxy, errors, { setup: { size: 2, mode: 'classic', map: 'harbour', bots: true, level: 'easy' } }), await newPlayer(browser, proxy, errors), await newPlayer(browser, proxy, errors)];
+    await newPlayer(browser, proxy, errors, { setup: { size: 2, mode: 'classic', map: 'harbour' } }), await newPlayer(browser, proxy, errors), await newPlayer(browser, proxy, errors)];
   const link = await create(a, proxy, 'Ann');
   await accept(b, link, 'Ben');
   await accept(c, link, 'Cat');
   expect(await Promise.all([a, b, c].map(async (p) => (await look(p)).seat))).toEqual([0, 5, 1]);
   await expect(a.locator('#sit-6')).toHaveText('Join');
-  await expect(a.getByText('A bot takes this place')).toHaveCount(1);
+  // The last place stays empty until the host puts a bot there.
+  await expect(a.locator('#add-6')).toHaveText('Add bot');
+  await expect(a.locator('[id^=add-]')).toHaveCount(1);
 
   // Only the host chooses. Everybody sees the choice at once.
   await expect(b.locator('.setup')).toHaveCount(0);
-  await expect(b.getByText('Ann can change this.')).toBeVisible();
+  await expect(b.getByText('Ann can change this and add bots.')).toBeVisible();
+  await expect(b.locator('[id^=add-], #fill')).toHaveCount(0);
   await a.locator('label:has(input[name=size][value="3"])').click();
   await expect(b.getByText('3 against 3').first()).toBeVisible();
   await a.locator('label:has(input[name=map][value="oldtown"])').click();
@@ -34,12 +37,29 @@ test('friends choose places, swap, watch, and bots fill the rest', async ({ brow
   await a.screenshot({ path: 'test-results/swap.png' });
   await a.locator('#sit-10').click();
   await expect.poll(async () => [(await look(a)).seat, (await look(c)).seat]).toEqual([10, 0]);
+  // Bots: one that is expert, one that is hard, taken away again, and the rest at once. Everybody sees each of them.
+  await a.locator('label:has(input[name=level][value="hard"])').click();
+  await a.locator('#add-6').click();
+  await a.locator('#level-6').selectOption('expert');
+  await a.locator('#add-7').click();
+  await expect(b.getByText('Bot, expert')).toBeVisible();
+  await expect(b.getByText('Bot, hard')).toBeVisible();
+  await a.locator('#remove-7').click();
+  await expect(b.getByText('Bot, hard')).toHaveCount(0);
+  await a.locator('label:has(input[name=level][value="easy"])').click();
+  await a.locator('#fill').click();
+  // The buttons are for all bots at once, the list beside a name is for one.
+  await expect(b.getByText('Bot, easy')).toHaveCount(4);
+  await a.locator('#level-6').selectOption('expert');
+  await expect(b.getByText('Bot, easy')).toHaveCount(3);
+  await expect(a.locator('#fill')).toBeDisabled();
+  await a.screenshot({ path: 'test-results/bots.png' });
   // The host stays the host, also while watching.
   await expect(a.locator('#start')).toBeEnabled({ timeout: 40_000 });
   await a.locator('#start').click();
   for (const p of [a, b, c]) await p.locator('#play').click({ timeout: 40_000 });
   // Teal has Cat and two bots, orange has Ben and two bots.
-  expect(await inGame(c, 'game.room.seats.map((p) => p && [p.name, p.bot !== null]).slice(0, 10).map((p) => p && p[1])')).toEqual([false, true, true, null, null, false, true, true, null, null]);
+  expect(await inGame(c, 'game.room.seats.slice(0, 10).map((p) => p && (p.bot ?? p.name))')).toEqual(['Cat', 'easy', 'easy', null, null, 'Ben', 'expert', 'easy', null, null]);
   // Cat always sees her team, on the small map and by name. Nobody has a helmet in the first round.
   await phase(c, 'live', 30_000);
   for (const p of [a, b, c]) await expect.poll(() => closedOnFloor(p)).toBe(true);
@@ -127,7 +147,7 @@ test('friends choose places, swap, watch, and bots fill the rest', async ({ brow
 test('a phone: every button is in reach, two thumbs move, turn and shoot', async ({ browser }) => {
   test.setTimeout(120_000);
   const proxy = await openProxy(0);
-  const { page, errors } = await newPlayer(browser, proxy, [], { setup: { size: 2, mode: 'classic', map: 'depot', bots: true, level: 'easy' }, phone: true });
+  const { page, errors } = await newPlayer(browser, proxy, [], { setup: { size: 2, mode: 'classic', map: 'depot' }, phone: true });
   await page.goto(`${originOf(proxy)}/?test`);
   // The start page fits: nothing is cut off at the sides.
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -205,21 +225,98 @@ test('a phone: every button is in reach, two thumbs move, turn and shoot', async
   proxy.close();
 });
 
-test('the character page changes the soldier, and the choice stays', async ({ browser }) => {
-  const proxy = await openProxy(0);
-  const { page, errors } = await newPlayer(browser, proxy);
-  await page.goto(`${originOf(proxy)}/?test`);
-  await page.getByRole('button', { name: 'Your character' }).click();
-  await expect.poll(() => inGame<boolean>(page, 'renderer.map !== null'), { timeout: 40_000 }).toBe(true);
-  await page.locator('label:has(input[name=skin])').nth(7).click();
-  await page.locator('label:has(input[name=body][value=female])').click();
-  await page.waitForTimeout(500);
-  await page.screenshot({ path: 'test-results/character.png' });
-  await page.getByRole('button', { name: 'Done' }).click();
-  await page.reload();
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('duel:look')!))).toEqual({ body: 'female', skin: 7 });
-  await page.getByRole('button', { name: 'Your character' }).click();
-  await expect(page.locator('input[name=skin]').nth(7)).toBeChecked();
-  expect(errors).toEqual([]);
-  proxy.close();
-});
+for (const phone of [false, true]) {
+  test(`the character page${phone ? ' on a phone' : ''}: every part changes the soldier, and the choices stay`, async ({ browser }) => {
+    test.setTimeout(120_000);
+    const proxy = await openProxy(0);
+    const { page, errors } = await newPlayer(browser, proxy, [], { phone });
+    await page.goto(`${originOf(proxy)}/?test`);
+    await page.getByRole('button', { name: 'Your character' }).click();
+    await expect.poll(() => inGame<boolean>(page, 'renderer.map !== null'), { timeout: 60_000 }).toBe(true);
+    /** One page of choices. Whatever does not fit scrolls, and the buttons below stay in reach. */
+    const open = async (part: string): Promise<void> => {
+      await page.locator(`label:has(input[name=part][value=${part}])`).click();
+      await expect(page.getByRole('button', { name: 'Done' })).toBeInViewport({ ratio: 1 });
+      expect(await page.evaluate(() => document.querySelector('.page')!.scrollWidth <= document.querySelector('.page')!.clientWidth)).toBe(true);
+    };
+    const pick = (what: string, value: number | string): Promise<void> => page.locator(`label:has(input[name=${what}][value="${value}"])`).click();
+    const photo = async (part: string): Promise<void> => {
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: `test-results/character-${phone ? 'phone-' : ''}${part}.png` });
+    };
+    const soldier = <T>(what: string): Promise<T> => inGame<T>(page, `renderer.bodyOf(0).${what}`);
+    await page.locator('label:has(input[name=body][value=female])').click();
+    await pick('skin', 7);
+    await photo('body');
+    await open('hair');
+    await pick('hair', 8);
+    await pick('hairColour', 7);
+    await photo('hair');
+    // The ponytail hangs on the head now.
+    await expect.poll(() => soldier('hair.visible')).toBe(true);
+    await open('face');
+    const plain = await soldier<string>('meshes.find((m) => m.geometry.userData.face).geometry.uuid');
+    for (const [what, value] of [['eyes', 1], ['eyeColour', 4], ['nose', 2], ['mouth', 1]] as const) await pick(what, value);
+    await photo('face');
+    await expect.poll(() => soldier('meshes.find((m) => m.geometry.userData.face).geometry.uuid')).not.toBe(plain);
+    await open('clothes');
+    for (const [what, value] of [['shirt', 6], ['shoes', 5], ['bands', 8]] as const) await pick(what, value);
+    await photo('clothes');
+    await open('gun');
+    await pick('gun', 7);
+    await photo('gun');
+    await page.getByRole('button', { name: 'Done' }).click();
+    await page.reload();
+    const chosen = { body: 'female', skin: 7, hair: 8, hairColour: 7, eyes: 1, eyeColour: 4, nose: 2, mouth: 1, shirt: 6, shoes: 5, gun: 7, bands: 8 };
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('duel:look')!))).toEqual(chosen);
+    await page.getByRole('button', { name: 'Your character' }).click();
+    await expect(page.locator('input[name=skin]').nth(7)).toBeChecked();
+    // Everybody in the room gets the same choices from the server.
+    await page.getByRole('button', { name: 'Done' }).click();
+    await page.getByRole('button', { name: 'Battle with friends' }).click();
+    await expect.poll(() => inGame(page, 'game?.room?.seats[0]?.look')).toEqual(chosen);
+    expect(errors).toEqual([]);
+    proxy.close();
+  });
+}
+
+for (const phone of [false, true]) {
+  test(`news about kills and an ACE${phone ? ' on a phone, beside the buttons for the thumbs' : ''}`, async ({ browser }) => {
+    test.setTimeout(120_000);
+    const proxy = await openProxy(0);
+    const { page, errors } = await newPlayer(browser, proxy, [], { phone, setup: { size: 5, mode: 'classic', map: 'depot' } });
+    await page.goto(`${originOf(proxy)}/?test`);
+    await page.getByRole('button', { name: 'Play against bots' }).click();
+    await expect(page.locator('#start')).toBeEnabled({ timeout: 40_000 });
+    await page.locator('#start').click();
+    await page.locator('#play').click();
+    await phase(page, 'live');
+    // The same messages that the server sends. Who has helped comes right after the killer.
+    const event = (e: object): Promise<void> => page.evaluate((e) => (window as any).duel.combat.event(e), e);
+    await event({ t: 'kill', seat: 6, victim: 1, weapon: 3, headshot: true, helpers: [5, 7, 8] });
+    await event({ t: 'kill', seat: 0, victim: 6, weapon: 0, headshot: false, helpers: [2] });
+    const lines = page.locator('.killed');
+    await expect(lines).toHaveCount(2);
+    const name = (seat: number): Promise<string> => inGame<string>(page, `game.nameOf(${seat})`);
+    expect(await lines.nth(1).locator('span').allTextContents()).toEqual(['You', await name(2), await name(6)]);
+    expect(await lines.nth(0).locator('span').allTextContents()).toEqual(await Promise.all([6, 5, 7, 8, 1].map(name)));
+    const { width } = page.viewportSize()!;
+    const boxes = await Promise.all((await lines.all()).map((l) => l.boundingBox()));
+    for (const b of boxes) expect(b!.x >= 0 && b!.x + b!.width <= width).toBe(true);
+    if (phone) for (const button of await page.locator('#touch button:visible').all()) {
+      const t = (await button.boundingBox())!;
+      for (const b of boxes) expect(t.x >= b!.x + b!.width || b!.x >= t.x + t.width || t.y >= b!.y + b!.height || b!.y >= t.y + t.height, `${await button.getAttribute('aria-label')} is free`).toBe(true);
+    }
+    // One second, in the colour of the team, with a shout.
+    await event({ t: 'ace', seat: 6 });
+    await expect(page.locator('#ace')).toHaveClass('team1');
+    await expect(page.locator('#ace')).toContainText(`${await name(6)} took down the whole team`);
+    await expect(page.locator('#note')).toBeHidden();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `test-results/ace${phone ? '-phone' : ''}.png` });
+    await expect(page.locator('#ace')).toBeHidden({ timeout: 2000 });
+    expect(await inGame(page, 'combat.audio.counts.ace')).toBeTruthy();
+    expect(errors).toEqual([]);
+    proxy.close();
+  });
+}

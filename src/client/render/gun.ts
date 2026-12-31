@@ -4,6 +4,8 @@ import { FLASHBANG, GRENADE, HEAVY, isThrown, KNIFE, PISTOL, RIFLE, SNIPER, type
 import { nadeMesh } from './nade.ts';
 import { between } from './reload.ts';
 import { sightGlass } from './sight.ts';
+import type { Look } from '../../shared/look.ts';
+import type { Wardrobe } from './wardrobe.ts';
 
 export type Grip = 'grip-right' | 'grip-left' | 'grip-mag' | 'grip-bolt';
 /** eye: the middle of the sight, which comes in front of the eye when aiming. The muzzle of the knife is its tip. */
@@ -34,6 +36,11 @@ export const makeGuns = (files: GunFiles, own: boolean): Guns => {
   const make = (slot: Slot): Gun => new Gun(files, slot, own);
   return [make(RIFLE), make(PISTOL), make(KNIFE), make(SNIPER), make(HEAVY), make(GRENADE), make(FLASHBANG)];
 };
+
+/** The colour that the player has chosen for all guns. */
+export const paintGun = (gun: Gun, wardrobe: Wardrobe, look: Look): void => gun.root.traverse((o) => {
+  if (o instanceof THREE.Mesh) o.material = Array.isArray(o.material) ? o.material : wardrobe.material(o.material, null, look);
+});
 
 /** One weapon with its moving parts and the named points that hands, flashes and shells use. */
 export class Gun {

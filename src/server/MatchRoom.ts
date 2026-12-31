@@ -20,6 +20,8 @@ interface Seat {
   /** The secret with which a person comes back to this seat. Null for a bot. */
   token: string | null;
   bot: BotLevel | null;
+  /** This bot only finishes the match for somebody who has left. Afterwards the place is empty. */
+  gone: boolean;
   /** When a missing person loses this seat. Null while connected. */
   holdUntil: number | null;
   /** The seat this person would like to have. */
@@ -45,7 +47,7 @@ function drawMap({ map, size }: Setup, last: MapId | null): MapId {
 const NEWS_TICKS = 6;
 const randomNumber = (): number => crypto.getRandomValues(new Uint32Array(1))[0]!;
 const emptySeats = (): (Seat | null)[] => ALL_SEATS.map(() => null);
-export const DEFAULT_SETUP: Setup = { size: 1, mode: 'classic', map: 'random', bots: true, level: 'medium' };
+export const DEFAULT_SETUP: Setup = { size: 1, mode: 'classic', map: 'random' };
 
 /** Centimetres are enough for things on the floor. */
 const short = (m: number): number => Math.round(m * 100) / 100;
@@ -111,12 +113,14 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
 
   // ---- Called by the Worker
 
-  async create(setup: Setup = DEFAULT_SETUP): Promise<void> {
+  /** bots: how good the bots on all places are. Without it every place is empty. */
+  async create(setup: Setup = DEFAULT_SETUP, bots: BotLevel | null = null): Promise<void> {
     if (this.room) return;
     this.room = {
       protocol: PROTOCOL_VERSION, seed: 0, secret: 0, expiresAt: Date.now() + ROOM.expiryMs, phase: 'lobby', setup, map: drawMap(setup, null), owner: null,
       seats: emptySeats(), score: [0, 0], match: 0, saved: null, end: null,
     };
+    if (bots) this.fill(bots);
     await this.save();
     this.ctx.waitUntil(this.findColo());
   }
@@ -235,6 +239,11 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
         if (!owner || this.inMatch()) return;
         this.changeSetup(m.setup);
         break;
+      case 'bot':
+        if (!owner || this.inMatch()) return;
+        if (m.seat === null) this.fill(m.level);
+        else this.setBot(m.seat, m.level);
+        break;
       case 'loaded':
         if (mine.loaded === m.map) return;
         mine.loaded = m.map;
@@ -270,9 +279,9 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
       seat = this.placeForNewcomer();
       if (seat === null) return this.refuse(ws, 'full');
       const tally = room.seats[seat]?.tally ?? noTally();
-      room.seats[seat] = { name: m.name, look: m.look, token: randomId(), bot: null, holdUntil: null, wants: null, since: Date.now(), loaded: null, tally };
-      // During a match a newcomer watches until the next round and then takes over from a bot.
-      if (this.inMatch() && seat >= TEAM.players) room.seats[seat]!.wants = this.botToReplace();
+      room.seats[seat] = { name: m.name, look: m.look, token: randomId(), bot: null, gone: false, holdUntil: null, wants: null, since: Date.now(), loaded: null, tally };
+      // During a match a newcomer watches until the next round and then gets an empty place or a bot's.
+      if (this.inMatch() && seat >= TEAM.players) room.seats[seat]!.wants = this.placeInMatch();
     }
     const mine = room.seats[seat]!;
     this.attach(ws, seat);
@@ -335,25 +344,33 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
     return this.sockets[seat] !== null || (this.room?.seats[seat]?.token === null);
   }
 
-  /** Where somebody new sits: in the team with fewer people, or among the spectators. Null when there is no place. */
-  private placeForNewcomer(): number | null {
-    const room = this.room!;
-    const free = (all: readonly number[]): number[] => all.filter((s) => !this.person(s));
-    if (this.inMatch()) return free(SPECTATOR_SEATS)[0] ?? this.botToReplace();
-    const open = free(seatsFor(room.setup.size));
-    const people = (team: Team): number => PLAYER_SEATS.filter((s) => teamOf(s) === team && this.person(s)).length;
-    const team: Team = people(1) < people(0) ? 1 : 0;
-    return open.find((s) => teamOf(s) === team) ?? open[0] ?? free(SPECTATOR_SEATS)[0] ?? null;
+  /** Nobody has this place, or only a bot that has finished a match for somebody. */
+  private isEmpty(seat: number): boolean {
+    const s = this.room?.seats[seat];
+    return !s || (s.gone && !this.inMatch());
   }
 
-  /** A bot in the team with fewer people, for somebody who comes in the middle of a match. */
-  private botToReplace(): number | null {
-    const { seats } = this.room!;
-    const taken = new Set(seats.map((s) => s?.wants));
-    const bots = PLAYER_SEATS.filter((s) => seats[s]?.token === null && !taken.has(s));
+  /** The best of these places for one more person: an empty one before a bot's, and in the team with fewer people. */
+  private bestOf(seats: readonly number[]): number | null {
     const people = (team: Team): number => PLAYER_SEATS.filter((s) => teamOf(s) === team && this.person(s)).length;
     const team: Team = people(1) < people(0) ? 1 : 0;
-    return bots.find((s) => teamOf(s) === team) ?? bots[0] ?? null;
+    const worse = (s: number): number => (this.isEmpty(s) ? 0 : 2) + (teamOf(s) === team ? 0 : 1);
+    return [...seats].sort((a, b) => worse(a) - worse(b) || a - b)[0] ?? null;
+  }
+
+  /** Where somebody new sits: in a team, or among the spectators. Null when there is no place. */
+  private placeForNewcomer(): number | null {
+    const watching = SPECTATOR_SEATS.find((s) => !this.person(s)) ?? null;
+    if (this.inMatch()) return watching ?? this.placeInMatch(true);
+    return this.bestOf(seatsFor(this.room!.setup.size).filter((s) => !this.person(s))) ?? watching;
+  }
+
+  /** A place for somebody who comes in the middle of a match. In a duel nobody can join: it has two people or a person and a bot. */
+  private placeInMatch(now = false): number | null {
+    const { seats, setup } = this.room!;
+    const taken = new Set(seats.map((s) => s?.wants));
+    // An empty place can only be taken at the start of a round.
+    return this.bestOf(seatsFor(setup.size).filter((s) => !this.person(s) && !taken.has(s) && !(now && !seats[s])));
   }
 
   private sit(from: number, to: number): void {
@@ -366,9 +383,9 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
     }
     if (this.inMatch()) {
       const watching = from >= TEAM.players;
-      // Only a bot can be replaced in the middle of a match, and only at the start of a round.
+      // In the middle of a match only a place without a person can be taken, and only at the start of a round.
       if (to < TEAM.players) {
-        if (room.seats[to]?.token === null && (watching || room.setup.size > 1)) mine.wants = to;
+        if (seatsFor(room.setup.size).includes(to) && !there && (watching || room.setup.size > 1)) mine.wants = to;
         if (this.sim?.match.phase === 'freeze') this.grantWishes();
       } else if (!watching && !there && room.setup.size > 1) this.move(from, to);
       return;
@@ -391,9 +408,10 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
     this.sockets[from] = null;
     this.sim?.watchers.delete(from);
     if (this.sim && from < TEAM.players) {
-      room.seats[from] = { ...this.botSeat(from), tally: mine.tally };
+      room.seats[from] = { ...this.botSeat(from, this.usualLevel()), gone: true, tally: mine.tally };
       this.sim.setBot(from, this.newBot(from));
     }
+    if (this.sim && to < TEAM.players && !this.sim.players[to]) this.sim.addPlayer(to);
     if (this.sim?.players[to]) this.sim.setBot(to, null);
     else this.sim?.addWatcher(to);
     this.attach(ws, to);
@@ -417,11 +435,11 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
     }
   }
 
-  /** At the start of a round whoever asked for a bot's place gets it. */
+  /** At the start of a round whoever asked for an empty place or a bot's gets it. */
   private grantWishes(): void {
     for (const s of ALL_SEATS) {
       const wish = this.room!.seats[s]?.wants;
-      if (wish != null && this.sockets[s] && this.room!.seats[wish]?.token === null) this.move(s, wish);
+      if (wish != null && this.sockets[s] && !this.person(wish)) this.move(s, wish);
     }
   }
 
@@ -434,7 +452,7 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
     const playing = this.inMatch() && seat < TEAM.players;
     if (!playing) room.seats[seat] = null;
     else {
-      room.seats[seat] = { ...this.botSeat(seat), tally: mine.tally };
+      room.seats[seat] = { ...this.botSeat(seat, this.usualLevel()), gone: true, tally: mine.tally };
       const others = PLAYER_SEATS.some((s) => this.person(s));
       if (room.setup.size === 1) this.endMatch(others ? ((1 - teamOf(seat)!) as Team) : null, reason);
       else if (!others) this.endMatch(null, reason);
@@ -457,36 +475,56 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
     const room = this.room!;
     if (setup.map !== room.setup.map) room.map = drawMap(setup, null);
     room.setup = setup;
-    // Bots of the last match are only shown with its result.
-    for (const s of ALL_SEATS) if (room.seats[s]?.token === null) room.seats[s] = null;
     const used = seatsFor(setup.size);
+    // Whoever only finished the last match for somebody was shown with its result. Bots without a place go too.
+    for (const s of PLAYER_SEATS) if (room.seats[s]?.token === null && (room.seats[s]!.gone || !used.includes(s))) room.seats[s] = null;
     for (const s of PLAYER_SEATS) {
       const seat = this.person(s);
       if (!seat || used.includes(s)) continue;
-      const to = [...used.filter((u) => teamOf(u) === teamOf(s)), ...used, ...SPECTATOR_SEATS].find((u) => !room.seats[u]);
+      const places = [...used.filter((u) => teamOf(u) === teamOf(s)), ...used, ...SPECTATOR_SEATS];
+      // A person comes before a bot.
+      const to = places.find((u) => !room.seats[u]) ?? places.find((u) => !this.person(u));
       if (to === undefined) continue;
       if (this.sockets[s]) this.move(s, to);
       else [room.seats[to], room.seats[s]] = [seat, null];
     }
   }
 
-  /** Without bots both teams need somebody. */
+  /** Somebody has to play, and both teams need a person or a bot. */
   private canStart(): boolean {
-    const { size, bots } = this.room!.setup;
-    const people = seatsFor(size).filter((s) => this.sockets[s]);
-    return people.length > 0 && (bots || new Set(people.map(teamOf)).size === 2);
+    const used = seatsFor(this.room!.setup.size);
+    const people = used.filter((s) => this.sockets[s]);
+    return people.length > 0 && new Set(used.filter((s) => this.sockets[s] || (!this.isEmpty(s) && !this.person(s))).map(teamOf)).size === 2;
+  }
+
+  // ---- Bots, as the owner wants them
+
+  private setBot(seat: number, level: BotLevel | null): void {
+    const room = this.room!;
+    if (!seatsFor(room.setup.size).includes(seat) || this.person(seat)) return;
+    const now = this.isEmpty(seat) ? null : room.seats[seat];
+    room.seats[seat] = level && (now ? { ...now, bot: level } : this.botSeat(seat, level));
+  }
+
+  /** Bots on every empty place, or with null none at all. */
+  private fill(level: BotLevel | null): void {
+    for (const s of seatsFor(this.room!.setup.size)) if (level === null || this.isEmpty(s)) this.setBot(s, level);
+  }
+
+  /** For somebody who is away or has left: as good as the other bots of this room. */
+  private usualLevel(): BotLevel {
+    return this.room!.seats.find((s) => s?.bot && !s.gone)?.bot ?? 'medium';
   }
 
   // ---- Match
 
-  private botSeat(seat: number): Seat {
-    const { setup, match } = this.room!;
-    return { name: TEAM_BOT.names[seat % TEAM_BOT.names.length]!, look: botLook(seat, match), token: null, bot: setup.level, holdUntil: null, wants: null, since: 0, loaded: null, tally: noTally() };
+  private botSeat(seat: number, level: BotLevel): Seat {
+    return { name: TEAM_BOT.names[seat % TEAM_BOT.names.length]!, look: botLook(seat, this.room!.match), token: null, bot: level, gone: false, holdUntil: null, wants: null, since: 0, loaded: null, tally: noTally() };
   }
 
   private newBot(seat: number): Bot {
     const room = this.room!;
-    return new Bot(room.setup.level, seat, room.seed ^ (this.sim?.tick ?? 0));
+    return new Bot(room.seats[seat]?.bot ?? this.usualLevel(), seat, room.seed ^ (this.sim?.tick ?? 0));
   }
 
   /** A bot plays on for somebody who is away. */
@@ -502,9 +540,9 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
     room.phase = 'live';
     room.end = null;
     for (const s of ALL_SEATS) {
-      const used = seatsFor(setup.size).includes(s);
-      if (!this.person(s)) room.seats[s] = used && setup.bots ? this.botSeat(s) : null;
-      else Object.assign(room.seats[s]!, { wants: null, tally: noTally() });
+      const seat = room.seats[s];
+      if (seat?.gone) room.seats[s] = null;
+      else if (seat) Object.assign(seat, { wants: null, tally: noTally() });
     }
     this.sim = new Simulation({ seed: room.seed, secret: room.secret, mode: setup.mode, map: MAPS[room.map], size: setup.size, seats: seatsFor(setup.size).filter((s) => room.seats[s]) });
     this.fillSim();
@@ -746,7 +784,7 @@ export class MatchRoom extends DurableObject<Cloudflare.Env> {
     const team = teamOf(seat);
     const mayKnow = match?.mode === 'classic' && (team === null || team === attackersIn(match.round));
     const info = (seat: Seat | null, s: number): PlayerInfo | null => seat && {
-      name: seat.name, look: seat.look, bot: seat.bot, connected: this.isHere(s), wants: seat.wants,
+      name: seat.name, look: seat.look, bot: seat.bot, gone: seat.gone, connected: this.isHere(s), wants: seat.wants,
       loading: seat.token !== null && seat.loaded !== room.map,
       holdMs: seat.holdUntil === null ? null : Math.max(0, seat.holdUntil - now),
       ...(this.sim?.players[s]?.tally ?? seat.tally),

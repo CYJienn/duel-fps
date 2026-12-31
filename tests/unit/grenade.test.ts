@@ -240,7 +240,7 @@ describe('the blast', () => {
     expect(t.sim.players[0]!.tally).toMatchObject({ kills: 1, deaths: 0 });
     expect(t.sim.players[0]!.money).toBe(money + WEAPONS[GRENADE].reward);
     expect(t.of(0, 'hit')).toMatchObject([{ blast: true, kill: true }]);
-    expect(t.of(6, 'kill')).toEqual([{ t: 'kill', seat: 0, victim: 5, weapon: GRENADE, headshot: false }]);
+    expect(t.of(6, 'kill')).toEqual([{ t: 'kill', seat: 0, victim: 5, weapon: GRENADE, headshot: false, helpers: [] }]);
     // The red mark points at the grenade, not at the thrower.
     expect(t.of(0, 'damaged').length).toBe(1);
   });
@@ -253,7 +253,7 @@ describe('the blast', () => {
     t.bang(GRENADE, [0.5, 0.06, 0]);
     expect(t.hp(0)).toBe(0);
     expect(t.sim.players[0]).toMatchObject({ money, tally: { kills: 0, deaths: 1 } });
-    expect(t.of(1, 'kill')).toEqual([{ t: 'kill', seat: null, victim: 0, weapon: GRENADE, headshot: false }]);
+    expect(t.of(1, 'kill')).toEqual([{ t: 'kill', seat: null, victim: 0, weapon: GRENADE, headshot: false, helpers: [] }]);
   });
 
   it('is stopped by a wall, but not by a low box', () => {

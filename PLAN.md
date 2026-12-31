@@ -123,7 +123,7 @@ src/shared/          no DOM and no three.js in here
   maps/*.json        1    one file for each map: collision shapes, zones, places, layouts. The visual map is built from it
   map.ts             1    loads the maps and hashes them (both sides must match)
   bomb.ts            9    who may plant or defuse where, times, the blast, the beeping
-  look.ts            9    gender and skin colours
+  look.ts            9    everything a player can choose about the look: lists and checks
   rng.ts             2    seeded random numbers for spread
   weapons.ts         2    fire timing, recoil, inaccuracy, reload, aiming
   strike.ts          8    what one shot or slice meets: a wall or a body
@@ -179,7 +179,8 @@ src/client/
   render/post.ts     2    N8AO, bloom, AgX, SMAA
   render/lighting.ts 4    probe grid, shadow light, shader patch
   render/lamps/      4    where the lamps and the sun are, one file for each map, written by the map build
-  render/wardrobe.ts 9    colours of the teams and of the skin
+  render/wardrobe.ts 9    colours of teams, skin, clothes, guns and hair
+  render/tailor.ts   10   finds shirt, shoes and wrists on a body, and shapes eyes, nose and mouth
   render/marking.ts  9    the painted zones
   render/bomb.ts     9    the bomb, its lamp and the explosion
   render/items.ts   10    the guns on the floor
@@ -235,7 +236,7 @@ assets-src/          original downloads, never published
 
 | Request | Result |
 |---|---|
-| `POST /api/rooms` | `201 { id, path: "/r/<id>" }`. `429` if too many rooms are created. The ID is 128 random bits. `size` 1 to 5, `map` (`depot`, `harbour`, `oldtown`, `random`), `mode` (`classic`, `deathmatch`), `bots` 0 or 1 and `level` set up the room. `400` for anything else |
+| `POST /api/rooms` | `201 { id, path: "/r/<id>" }`. `429` if too many rooms are created. The ID is 128 random bits. `size` 1 to 5, `map` (`depot`, `harbour`, `oldtown`, `random`), `mode` (`classic`, `deathmatch`) set up the room. `bots` (`easy` to `expert`) fills it with bots of this level. `400` for anything else |
 | `GET /api/rooms/:id` | `{ status: "open" \| "full" \| "expired", map }`. Never takes a seat, so chat link previews are safe |
 | `GET /api/rooms/:id/ws` | WebSocket upgrade. `403` for a wrong `Origin`, `404` for a room that was never created |
 
@@ -244,9 +245,10 @@ assets-src/          original downloads, never published
 | From client | Fields |
 |---|---|
 | `join` | `protocol, name (max 16), mapHash, look, reconnectToken?` |
-| `look` | `look: { body, skin }`: the character |
+| `look` | `look: { body, skin, hair, hairColour, eyes, eyeColour, nose, mouth, shirt, shoes, gun, bands }`: the character. Numbers are places in the lists of `src/shared/look.ts`. Anything that is not in a list becomes the normal one |
 | `sit` | `seat`: 0 to 4 and 5 to 9 are the teams, 10 to 13 watch. For a place somebody has, it asks them. They agree by asking for ours |
-| `setup` | `setup: { size, mode, map, bots, level }`. Only the owner, only between matches |
+| `setup` | `setup: { size, mode, map }`. Only the owner, only between matches |
+| `bot` | `seat`, `level`: a bot of this level on this place, or another level for the one that is there. `level: null` takes it away. `seat: null` means all empty places, or all bots. Only the owner, only between matches |
 | `buy` | `good`: `rifle`, `sniper`, `heavy`, `vest`, `full`, `grenade` or `flash`. The server checks the money, the time and the place |
 | `start` | none. Only the owner |
 | `loaded` | `map`: this browser could play on it |
@@ -258,7 +260,7 @@ assets-src/          original downloads, never published
 | `welcome` | `seat, reconnectToken, view: { yaw, pitch, life }, colo` |
 | `refused` | `code`: `full`, `expired`, `version`, `map` |
 | `seat` | `seat`: we have moved |
-| `room` | `phase, setup, map, owner, seats: [{ name, look, bot, connected, loading, holdMs, wants, kills, deaths, assists }], score, round: { number, layout, liveTicks, result: { winner, reason } }, match, seed, end`. `phase` is `lobby`, `freeze`, `live`, `roundEnd`, `paused` or `ended`. `seed` changes every match and decides the random spread. `layout` is null for the defenders, and for everybody in a deathmatch. It is drawn from a second number that never leaves the server. Sides and pistol rounds follow from the round number. Sent whenever anything in the room changes |
+| `room` | `phase, setup, map, owner, seats: [{ name, look, bot, gone, connected, loading, holdMs, wants, kills, deaths, assists }], score, round: { number, layout, liveTicks, result: { winner, reason } }, match, seed, end`. `phase` is `lobby`, `freeze`, `live`, `roundEnd`, `paused` or `ended`. `seed` changes every match and decides the random spread. `layout` is null for the defenders, and for everybody in a deathmatch. It is drawn from a second number that never leaves the server. Sides and pistol rounds follow from the round number. Sent whenever anything in the room changes |
 | `table` | `tally`: kills, deaths and assists by seat. `money`: only of the own team. `shop`: we can buy now. Sent when it changes, up to 10 times a second |
 | `floor` | `items: [{ id, gun, x, y, z }]`, `fallen: [{ seat, x, z }]`. Before the start only the guns of the own team |
 | `loop` | `p50, p95, max`: server timer gaps in ms, and `rewindMs`: the furthest rewind, every 5 s |
@@ -279,7 +281,7 @@ assets-src/          original downloads, never published
 
 The client never sends a position, a hit or damage.
 
-**SNAPSHOT, server to client, 30 per second** (protocol version 10, since the grenades). Everybody gets their own, with only what they may know.
+**SNAPSHOT, server to client, 30 per second** (protocol version 11, since bots are added one by one). Everybody gets their own, with only what they may know.
 
 | Block | Fields |
 |---|---|
@@ -296,7 +298,8 @@ The client never sends a position, a hit or damage.
 | shot | everybody | shooter, weapon, shot number, start, end, what it met. The start is rough when the shooter is hidden |
 | hit | the shooter and who watches them | body part, damage, armour, kill and blast flags |
 | damaged | the victim and who watches them | damage, direction, body part |
-| kill | everybody | killer or bomb, victim, weapon, headshot |
+| kill | everybody | killer or bomb, victim, weapon, headshot, one bit for each helper |
+| ace | everybody | who has taken down the whole other team in this round |
 | noise | those who can hear it | step, step of a sprint, jump, landing, reload, gun change or bomb, and the position |
 | thrown | the own team at once, enemies when they see it or are close | number, thrower, kind, time left, place and speed. The browser works out the flight |
 | burst | everybody | number, thrower, kind, place |
@@ -877,6 +880,34 @@ Real pictures of both grenades in the hand, the throw, the explosions, the oppon
 
 The test with friends and bots failed once meanwhile. It counted every body on the map, also that of a bot that had fallen less than a second before. It now looks at the right one, and passed five times in a row.
 
+### Bots on request, your own character, countdown, assists, ACE (31 December 2026)
+
+| You asked for | What it is now |
+|---|---|
+| No bots on empty places by themselves. "Add bots" or "fill with bots", with a level for each | **Add bot** on every empty place, **Fill with bots**, **Remove all bots**, and a list with the four levels beside every bot. The buttons Easy to Expert set all bots at once. Only the host can do it |
+| Hair, eyes, nose and mouth | Eleven hair styles, twelve hair colours, five shapes each for eyes, nose and mouth, eight eye colours |
+| Colours of shirt, shoes, guns, wristbands | Ten for each. The wristbands and the gun are also in your own hands |
+| The woman | **Still the male soldier.** The research is in [reports/](reports/), "Female soldier and character options". It needs a download of 133 MB, see section 9 |
+| Another key for the table of players | It is in the list of keys, normally Tab |
+| A planted bomb keeps the round going, with a countdown | The rule was already so on the server; a test now holds it. New: the clock counts the 40 seconds down for everybody, and the defenders read "Nobody guards the bomb any more" |
+| A bomb symbol on the small map, blinking once planted | A white bomb in a red circle. Before the plant only the attackers get it from the server. Afterwards it blinks for everybody, about twice a second, with a ring that runs outwards |
+| Kill messages like in Valorant | The killer at the left, then the helpers with a +, the weapon and the victim. A helper has done at least 40 damage, the same rule as for the assists in the table |
+| ACE | One second on every screen, in the colour of the team, with a shout. From 2v2 on |
+
+**How it is made.**
+- **Hair** grows in Blender from the shape of the head (`tools/bake/build_hair.py`): flat strips with painted strands. 0.7 MB for all styles, 2,300 to 4,400 triangles each. Under a helmet other, much smaller pieces are used.
+- **Faces:** the corners around eyes, nose and mouth move by up to a centimetre when somebody is dressed. The code finds them by the bones of the face, so it will work for another head too. Nothing is worked out while playing.
+- **Colours** are numbers in the shader, no new pictures. Turquoise and orange are not offered for shirts, and nothing nearly black or white. A test checks that.
+- **The shout** is worked out by `tools/audio/voice.py`: a throat, a mouth and breath, one voice in front and three behind. Nobody was recorded. A small speech recogniser (PocketSphinx) hears "ace" as the best of 25 similar words. No person has judged it yet.
+
+**Decided for you:** when somebody leaves in the middle of a match, a bot still finishes it for them, and then the place is empty. Somebody who comes late gets an empty place at the start of the next round, with the average money of the team. There is no ACE in 1v1, because every round would have one.
+
+**Tests in the cloud:** 269 unit tests and 49 server tests pass. **All 38 browser tests passed in one run of 26.5 minutes.** After small changes to ACE and the kill lines on phones, the 13 tests for lobby, phone, character page, rounds, bomb, practice and the new messages (2 of them new) passed again. They ran with `DUEL_NO_PICTURE=1`: the 3D scene is prepared but not drawn. Real pictures of every hair style, every face shape, every colour, the character page and the messages, on laptop and phone, were looked at one by one.
+
+**Not tested:** the frame rate on a real graphics chip with ten different people, a real phone, several real people in one match.
+
+**Found while testing:** with the table on another key, Tab made the browser jump to its next button and freed the mouse in the middle of a fight. Tab now stays in the game also when it does nothing.
+
 ---
 
 ## 8. Risks
@@ -917,6 +948,8 @@ You no longer need to ask the uploader about the arms in those files. We use the
 The weapons get invented names in the game, and any maker logos are removed.
 
 ### Still open: the female soldier
+
+Everything else about the character page is done. The code already takes a hair file with styles for a second head.
 
 **Needs your OK before I download it.** From [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox/tree/master/Assets/Avatars/Professions/Military_Female_02), MIT licence, about 133 MB together, into `assets-src/opponent-female/`: `Military_Female_02.fbx` (0.8 MB) and the twelve pictures `sf004_*.tga` in the folder `Textures` (132 MB).
 

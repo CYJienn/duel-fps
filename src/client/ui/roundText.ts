@@ -34,9 +34,9 @@ export const minutes = (ticks: number): string => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
 
-/** The round clock. It stands still before the start and after the end. While the bomb ticks nobody is told how long. */
+/** The round clock. It stands still before the start and after the end. Once the bomb is planted it shows how long that still ticks. */
 export function clockText(v: RoundView, frozenTicks: number): string {
-  if (v.bomb && ['planted', 'defused', 'exploded'].includes(v.bomb.state)) return 'Bomb';
+  if (v.bomb?.state === 'exploded') return '0:00';
   return minutes(v.phase === 'freeze' ? v.round.liveTicks : v.phase === 'live' ? v.ticksLeft : v.round.result?.reason === 'time' ? 0 : frozenTicks);
 }
 

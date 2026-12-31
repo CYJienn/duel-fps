@@ -23,6 +23,7 @@ export const ACTIONS = {
   /** Not buttons of the soldier: they only change our own screen. */
   shop: ['Shop', 0, 'KeyB'],
   map: ['Large map', 0, 'KeyM'],
+  table: ['Show the players', 0, 'Tab'],
 } as const;
 export type Action = keyof typeof ACTIONS;
 export const ACTION_LIST = Object.keys(ACTIONS) as Action[];
@@ -33,7 +34,7 @@ export type Keys = Record<Action, string>;
 const SPARE: Record<string, Action> = { ArrowUp: 'forward', ArrowDown: 'back', ArrowLeft: 'left', ArrowRight: 'right', ShiftRight: 'walk' };
 
 /** Actions that keys saved before December 2026 do not know, and keys for them when their normal one is already taken. */
-const NEWER: readonly Action[] = ['aim', 'slot3', 'slot4', 'slot5', 'use', 'drop', 'toss', 'shop', 'map'];
+const NEWER: readonly Action[] = ['aim', 'slot3', 'slot4', 'slot5', 'use', 'drop', 'toss', 'shop', 'map', 'table'];
 const FREE = ['Mouse1', 'KeyQ', 'KeyE', 'KeyF', 'KeyV', 'KeyX', 'KeyZ', 'KeyG', 'KeyT', 'KeyH', 'KeyB', 'KeyN', 'Mouse3', 'Mouse4'] as const;
 
 const STORE = 'duel:keys';
@@ -42,7 +43,7 @@ export const defaultKeys = (): Keys => Object.fromEntries(ACTION_LIST.map((a) =>
 /** Why a key cannot be used, or null when it can. */
 export function refused(code: string): string | null {
   if (/^(Control|Meta|Alt)/.test(code)) return 'Ctrl, Alt and the Windows key cannot be used: with W, for example, Ctrl closes the browser tab.';
-  if (/^(Escape|Tab|F\d+|PrintScreen|)$/.test(code)) return 'This key belongs to the browser or the game.';
+  if (/^(Escape|F\d+|PrintScreen|)$/.test(code)) return 'This key belongs to the browser or the game.';
   return null;
 }
 

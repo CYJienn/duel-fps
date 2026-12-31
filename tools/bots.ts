@@ -26,11 +26,11 @@ const { values: args } = parseArgs({
 });
 const base = new URL(args.url).origin;
 const people = Number(args.people);
-const fill = people < Number(args.size) * 2 ? 1 : 0;
+const fill = people < Number(args.size) * 2 ? '&bots=medium' : '';
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 async function create(hint?: 'none'): Promise<string> {
-  const r = await fetch(`${base}/api/rooms?size=${args.size}&map=${args.map}&bots=${fill}${hint ? '&hint=none' : ''}`, { method: 'POST', headers: { Origin: base } });
+  const r = await fetch(`${base}/api/rooms?size=${args.size}&map=${args.map}${fill}${hint ? '&hint=none' : ''}`, { method: 'POST', headers: { Origin: base } });
   if (!r.ok) throw new Error(`Could not create a room: ${r.status}`);
   return ((await r.json()) as { id: string }).id;
 }

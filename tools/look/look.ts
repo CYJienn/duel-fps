@@ -4,7 +4,7 @@ import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
 import { trace } from '../../src/shared/collision.ts';
 import { MAPS, type MapId } from '../../src/shared/map.ts';
 import { navOf } from '../../src/shared/nav.ts';
-import type { Look } from '../../src/shared/look.ts';
+import { DEFAULT_LOOK, type Look } from '../../src/shared/look.ts';
 import type { Item } from '../../src/shared/protocol.ts';
 import type { Team } from '../../src/shared/config.ts';
 import type { BodyView } from '../../src/client/net/interpolation.ts';
@@ -22,7 +22,7 @@ const mapId = (params.get('map') ?? 'depot') as MapId;
 const MAP = MAPS[mapId];
 const p = freshPlayer(MAP.spawns[0]);
 /** The soldier in the pictures sits in this place. */
-let dress: { team: Team; look: Look } = { team: 1, look: { body: 'male', skin: 3 } };
+let dress: { team: Team; look: Look } = { team: 1, look: DEFAULT_LOOK };
 const SEAT = 5;
 const person = (view: Partial<BodyView> | null, seconds: number): void => r.people(new Map(view ? [[SEAT, { seat: SEAT, hp: 100, busy: false, ...view } as BodyView]] : []), () => dress, seconds);
 const soldier = () => r.bodyOf(SEAT)!;
@@ -34,6 +34,8 @@ export interface Shot {
   /** Share of the reload that has passed. */
   reload?: number;
   noGun?: boolean;
+  /** Our own sleeves and guns. */
+  look?: Partial<Look>;
   /** No bullets left in the magazine. */
   empty?: boolean;
   /** Draws the hitboxes over the opponent. */
@@ -64,7 +66,7 @@ export interface Shot {
   after?: number;
   /** Looks at our own gun from another place: position and target, seen from the eye. */
   from?: [[number, number, number], [number, number, number]];
-  foe?: { x: number; y: number; z: number; yaw: number; pitch?: number; crouch?: number; slot?: Slot; alive?: boolean; vx?: number; vz?: number; seconds?: number; reload?: number; slice?: number; toss?: number; bare?: boolean; busy?: boolean; team?: Team; look?: Look };
+  foe?: { x: number; y: number; z: number; yaw: number; pitch?: number; crouch?: number; slot?: Slot; alive?: boolean; vx?: number; vz?: number; seconds?: number; reload?: number; slice?: number; toss?: number; bare?: boolean; busy?: boolean; team?: Team; look?: Partial<Look> };
 }
 const actions = { reload: 1, ticks: [150, 126, 1, 198, 312, 1, 1] } as const;
 const overlay = new THREE.Group();
@@ -237,7 +239,8 @@ function look(s: Shot): void {
   }
   if (s.noGun) r.viewmodel.scene.visible = false;
   const f = s.foe;
-  if (f) dress = { team: f.team ?? 1, look: f.look ?? { body: 'male', skin: 3 } };
+  if (f) dress = { team: f.team ?? 1, look: { ...DEFAULT_LOOK, ...f.look } };
+  r.viewmodel.dress({ ...DEFAULT_LOOK, ...s.look });
   person(null, 0);
   if (f) {
     // A reload starts that long ago, so the picture shows the wanted share of it.

@@ -50,6 +50,17 @@ test('practice: points, own keys and sensitivity, and both stay for a real match
   await expect(page.getByRole('status')).toContainText('cannot be used');
   await page.keyboard.press('Space');
   await expect(page.getByRole('status')).toContainText('"Jump" now uses R');
+  // The table of players goes to another key, and Tab can be given to it again.
+  await key('Show the players').click();
+  await page.keyboard.press('KeyQ');
+  await expect(key('Show the players')).toHaveText('Q');
+  await expect(page.locator('.keyline')).toContainText('Q players');
+  await key('Show the players').click();
+  await page.keyboard.press('Tab');
+  await expect(key('Show the players')).toHaveText('Tab');
+  await key('Show the players').click();
+  await page.keyboard.press('KeyQ');
+  await expect(key('Show the players')).toHaveText('Q');
   await key('Crouch').click({ button: 'left' });
   await key('Crouch').click({ button: 'right' });
   await expect(key('Crouch')).toHaveText('Right click');
@@ -118,6 +129,16 @@ test('practice: points, own keys and sensitivity, and both stay for a real match
     return Math.hypot(me!.x - start.x, me!.z - start.z);
   }).toBeGreaterThan(1);
   await page.keyboard.up('KeyT');
+  // The table is on its new key for as long as that is held, and Tab does nothing any more.
+  await page.keyboard.down('Tab');
+  await page.waitForTimeout(300);
+  await expect(page.locator('#table')).toBeHidden();
+  await page.keyboard.up('Tab');
+  expect((await look(page)).locked).toBe(true);
+  await page.keyboard.down('KeyQ');
+  await expect(page.locator('#table')).toBeVisible();
+  await page.keyboard.up('KeyQ');
+  await expect(page.locator('#table')).toBeHidden();
   expect(errors).toEqual([]);
   proxy.close();
 });

@@ -14,17 +14,20 @@ test('one player alone: choose a level, fight the bot, and play again', async ({
   await page.getByRole('button', { name: 'Play against bots' }).click();
 
   await expect(page.getByRole('heading', { name: '1 against 1' })).toBeVisible();
-  await expect(page.getByRole('radio', { name: 'Easy' })).toBeChecked();
+  // The bot is there already. How good it is stands beside its name.
+  await expect(page.locator('#level-5')).toHaveValue('easy');
   await page.getByRole('radio', { name: 'Expert' }).click();
-  await expect(page.getByText('goes for the head')).toBeVisible();
-  await expect(page.getByText('A bot takes this place')).toHaveCount(1);
+  await expect(page.locator('#level-5')).toHaveValue('expert');
+  await expect.poll(() => page.evaluate(() => (window as any).duel.game.room.seats[5].bot)).toBe('expert');
   await page.screenshot({ path: 'test-results/bot-lobby.png' });
   // With the keyboard, one step at a time, without losing the place.
-  await page.getByRole('radio', { name: 'Expert' }).focus();
-  await page.keyboard.press('ArrowLeft');
-  await expect(page.getByRole('radio', { name: 'Hard' })).toBeChecked();
+  await page.getByRole('radio', { name: '1v1' }).focus();
   await page.keyboard.press('ArrowRight');
-  await expect(page.getByRole('radio', { name: 'Expert' })).toBeChecked();
+  await expect(page.getByRole('heading', { name: '2 against 2' })).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.getByRole('heading', { name: '1 against 1' })).toBeVisible();
+  await expect(page.getByRole('radio', { name: '1v1' })).toBeChecked();
+  await expect(page.locator('#level-5')).toHaveValue('expert');
 
   await expect(page.locator('#start')).toBeEnabled({ timeout: 30_000 });
   await page.locator('#start').click();
