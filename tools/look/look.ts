@@ -61,6 +61,8 @@ export interface Shot {
   bang?: { at: [number, number, number]; flash?: boolean; ms: number };
   /** The decoration for Chinese New Year, and for how many seconds its fireworks have been going. */
   newYear?: number;
+  /** Blinded by a flashbang, 0 to 1. */
+  white?: number;
   /** Bullets that hit the map: where from and where to. */
   hits?: [[number, number, number], [number, number, number]][];
   /** A planted bomb. blast: milliseconds since it has gone off. */
@@ -196,6 +198,8 @@ function look(s: Shot): void {
   overlay.clear();
   r.effects.clearDecals();
   r.newYear(s.newYear !== undefined);
+  r.dazzle(s.white ?? 0);
+  document.body.style.setProperty('--white', String(s.white ?? 0));
   for (let i = 0; i < (s.newYear ?? 0) * 60; i++) r.world.festive.update(1 / 60, true);
   r.camera.position.set(...s.at);
   r.camera.rotation.set(s.pitch ?? 0, s.yaw, 0);

@@ -102,6 +102,9 @@ for (const rtt of [0, 150]) {
     await expect(b.getByText('You lose 2 : 7')).toBeVisible();
     expect((await look(a)).locked).toBe(false);
     if (rtt === 0) await b.screenshot({ path: 'test-results/match-end.png' });
+    // Ben has to be ready again for the next match.
+    await expect(a.locator('#start')).toBeDisabled();
+    await b.locator('#ready').click();
     await a.getByRole('button', { name: 'Play again', exact: true }).click();
     for (const p of [a, b]) await p.locator('#play').click();
     await Promise.all([phase(a, 'live'), phase(b, 'live')]);

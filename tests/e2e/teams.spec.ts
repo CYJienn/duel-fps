@@ -42,16 +42,18 @@ test('friends choose places, swap, watch, and bots fill the rest', async ({ brow
   await a.locator('#add-6').click();
   await a.locator('#level-6').selectOption('expert');
   await a.locator('#add-7').click();
-  await expect(b.getByText('Bot, expert')).toBeVisible();
-  await expect(b.getByText('Bot, hard')).toBeVisible();
+  const bots = (level: string) => b.locator('li.bot').filter({ hasText: level });
+  await expect(bots('Expert')).toBeVisible();
+  await expect(bots('Expert')).toContainText('BOT');
+  await expect(bots('Hard')).toBeVisible();
   await a.locator('#remove-7').click();
-  await expect(b.getByText('Bot, hard')).toHaveCount(0);
+  await expect(bots('Hard')).toHaveCount(0);
   await a.locator('label:has(input[name=level][value="easy"])').click();
   await a.locator('#fill').click();
   // The buttons are for all bots at once, the list beside a name is for one.
-  await expect(b.getByText('Bot, easy')).toHaveCount(4);
+  await expect(bots('Easy')).toHaveCount(4);
   await a.locator('#level-6').selectOption('expert');
-  await expect(b.getByText('Bot, easy')).toHaveCount(3);
+  await expect(bots('Easy')).toHaveCount(3);
   await expect(a.locator('#fill')).toBeDisabled();
   await a.screenshot({ path: 'test-results/bots.png' });
   // The host stays the host, also while watching.

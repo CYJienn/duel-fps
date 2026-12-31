@@ -323,7 +323,7 @@ export function lobby(game: Game, ways: LobbyWays): void {
       ended && scoreTable(game),
       seatLists(game),
       locked && h('p', { cls: 'keys locked' }, `Only ${owner} can change what follows.`),
-      h('div', { cls: 'setup' }, ...setupControls(setup, (s) => {
+      h('div', { cls: 'setup' }, ...setupControls(game.choice, (s) => {
         saveSetup(s);
         game.setup(s);
       }, locked), botControls(used.filter((s) => !holder(game, s)).length, bots.length,

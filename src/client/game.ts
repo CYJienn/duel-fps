@@ -59,6 +59,7 @@ export const hasSeat = (id: string): boolean => sessionStorage.getItem(tokenKey(
 /** One player's connection to one room, plus the prediction and smoothing that hide its delay. */
 export class Game {
   link: Link = 'connecting';
+  private wish: { setup: Setup; until: number } | null = null;
   room: RoomMessage | null = null;
   seat = 0;
   colo = '';
@@ -267,8 +268,16 @@ export class Game {
     this.say({ t: 'start' });
   }
 
+  /** What the owner has just chosen is shown at once. Without this a second quick click would take the first one back, because the answer to that one is still on its way. */
   setup(setup: Setup): void {
+    this.wish = { setup, until: performance.now() + 3000 };
     this.say({ t: 'setup', setup });
+    this.onChange();
+  }
+
+  /** The choices for the next match: ours as long as the server has not answered. */
+  get choice(): Setup {
+    return this.isOwner && this.wish && performance.now() < this.wish.until ? this.wish.setup : this.room!.setup;
   }
 
   sit(seat: number): void {
@@ -424,6 +433,7 @@ export class Game {
         this.prediction.seed = m.seed;
         this.prediction.seat = this.seat;
         this.room = m;
+        if (JSON.stringify(m.setup) === JSON.stringify(this.wish?.setup)) this.wish = null;
         this.prediction.map = this.map;
         this.prediction.stage = this.stage;
         this.roomAt = performance.now();
