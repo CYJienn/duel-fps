@@ -4,7 +4,7 @@ Labels: **[read]** page checked in research, **[seen]** search only. No files we
 
 ## Download list for the user
 
-Put originals in `assets-src/` and keep the repo **private**.
+Put originals in `assets-src/`. The repo is **public** since 31 December 2026, so only files whose licence allows sharing the original may go there: CC0, CC BY and MIT are fine. Mixamo, Sonniss and most shops are not.
 
 | # | Asset | Licence | Folder |
 |---|---|---|---|
@@ -42,7 +42,7 @@ Sketchfab and Mixamo need the user's own login.
 
 ## CREDITS.md format
 
-Also show CC BY credits on a Credits screen in the game.
+CC BY credits must be where people can find them: the section "Credits" in the README, and `/licences.txt` beside the game.
 
 ```
 "AK-74M Animations (Blender)" by LokitoBlu

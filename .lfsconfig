@@ -1,0 +1,3 @@
+[lfs]
+	# 194 MB that only the sound tool needs. Without this line every clone would download it.
+	fetchexclude = assets-src/audio/guns.7z

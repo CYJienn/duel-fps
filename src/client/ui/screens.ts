@@ -114,7 +114,6 @@ export const briefing = (keys: Keys, text: string, done: () => void): void =>
 
 export const settings = (controls: HTMLElement[], back: () => void): void =>
   void show('solid', '', h('h2', {}, 'Settings'), h('div', { cls: 'settings' }, ...controls),
-    h('p', { cls: 'keys links' }, h('a', { href: '/licences.txt', target: '_blank', rel: 'noopener' }, 'Licences')),
     h('div', { cls: 'row' }, h('button', { cls: 'primary', onclick: back }, 'Back')));
 
 export function invite(join: (name: string) => void, ways: Pick<Ways, 'character'>): void {

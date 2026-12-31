@@ -218,7 +218,7 @@ describe('art files', () => {
     for (const by of ['Military_Male_04', 'Military_Female_02', 'FJH', 'TORI106', 'LokitoBlu']) expect(file).toContain(by);
   });
 
-  it('keeps the notices that the licences ask for within reach of every player', () => {
+  it('keeps the notices that the licences ask for in the file beside the game', () => {
     const file = readFileSync('CREDITS.md', 'utf8');
     const page = readFileSync('public/licences.txt', 'utf8');
     // Written by tools/licences.mjs. When this fails, run it again.
@@ -226,6 +226,9 @@ describe('art files', () => {
     const used = file.replace(/### Not in the game[\s\S]*?(?=\n## )/, '');
     for (const [, link] of used.matchAll(/(https?:\/\/[^\s)>|:]+[^\s)>|:,.])/g)) expect(page).toContain(link);
     for (const text of ['Apache License', 'Copyright (c) 2020 Microsoft', 'Creative Commons Attribution', 'Sound effects by DailySounds (dailysounds.org)', 'Yann Collet, Facebook', 'Binomial LLC', 'Industrial Light']) expect(page).toContain(text);
+    // The first page of the repository names everybody whose licence asks for a credit.
+    const readme = readFileSync('README.md', 'utf8');
+    for (const by of ['LokitoBlu', 'FJH', 'TORI106', 'DailySounds', 'congusbongus', 'swuing', 'Eelke', 'Microsoft']) expect(readme).toContain(by);
     // Nothing about our own files.
     expect(page).not.toMatch(/assets-src|tools\//);
   });

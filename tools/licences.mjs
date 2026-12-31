@@ -33,9 +33,9 @@ export function licences() {
   return [
     'DUEL: LICENCES',
     '',
-    "(c) 2026 the maker of Duel. The game's own code, maps and artwork may not be copied",
-    'or redistributed. The parts below were made by other people and keep their own licences.',
-    'Their makers do not endorse this game.',
+    "(c) 2026 the maker of Duel. You may read, clone and fork the code on GitHub. Every other",
+    "use of the game's own code, maps and artwork needs permission. The parts below were made",
+    'by other people and keep their own licences. Their makers do not endorse this game.',
     '',
     block('MODELS, TEXTURES AND MOVEMENT',
       `${md.match(/\*\*Changes to the two guns:\*\*(.*)/)[0].replace(/\*\*/g, '').replace(/ \(`tools[^)]*\)/, '')}`,

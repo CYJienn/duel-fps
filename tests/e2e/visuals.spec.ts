@@ -51,17 +51,19 @@ test('the map, guns and opponent load, and the first shot does not freeze the ga
   proxy.close();
 });
 
-test('a player whose map does not load is told so, and the licences have a page of their own', async ({ browser }) => {
+test('a player whose map does not load is told so, and the game shows no licences, but their page answers', async ({ browser }) => {
   const proxy = await openProxy(0);
   const { page } = await newPlayer(browser, proxy, [], { setup: DUEL });
   await page.route('**/assets/maps/depot/map.glb', (r) => r.abort());
   await page.goto(`${originOf(proxy)}/?test`);
-  // Nothing on the start page says where the parts of the game come from. The licences ask for a place, so there is a small link.
-  await expect(page.getByText(/credits/i)).toHaveCount(0);
+  // The credits are in the README on GitHub and in a text file beside the game. The game itself does not show them.
+  const nothing = (): Promise<void> => expect(page.getByText(/credits|licen[cs]e/i)).toHaveCount(0);
+  await nothing();
   await page.getByRole('button', { name: 'Settings' }).click();
-  const [licences] = await Promise.all([page.waitForEvent('popup'), page.getByRole('link', { name: 'Licences' }).click()]);
-  await expect(licences.getByText('Microsoft Rocketbox')).toBeVisible();
-  await licences.close();
+  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
+  await nothing();
+  const file = await page.request.get(new URL((await page.locator('link[rel=license]').getAttribute('href'))!, page.url()).href);
+  expect(await file.text()).toContain('Microsoft Rocketbox');
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await page.getByRole('button', { name: 'Battle with friends' }).click();
   await expect(page.getByText('The map could not be loaded')).toBeVisible();

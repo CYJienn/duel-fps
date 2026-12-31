@@ -1,6 +1,6 @@
 # Credits
 
-Every asset needs an entry here before it is added to the game. `node tools/licences.mjs` turns this list into `public/licences.txt`, the page behind the link at the bottom of the settings. That page must stay reachable for every player, because the licences below ask for it. The main page of the game does not show it.
+Every asset needs an entry here before it is added to the game. `node tools/licences.mjs` turns this list into `public/licences.txt`, which is delivered with the game at `/licences.txt`. The licences below ask for the credits and notices, so three things must stay: that file, its `<link rel="license">` in `index.html`, and the section "Credits" in the README. The game itself does not show them.
 
 ## Our own work
 
