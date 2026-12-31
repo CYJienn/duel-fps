@@ -41,8 +41,8 @@ If Blender is not available in the session, say so and ask the user. Do not sile
 
 ### The larger Depot (built 30 December 2026, again larger on 1 January 2027)
 
-- `sh tools/bake/bake.sh depot <work folder> 64`. The walls and floors have a light picture of 3072², trims and props one of 2560², about 21 pixels per metre. With the denoiser 64 samples are enough. On two processor cores without a graphics chip this takes @@BAKE@@.
-- **Size:** @@SIZE@@. The light is packed at quality 60 (1% average error on walls), the pictures of floor and concrete have 1536 pixels, those of small props 512.
+- `sh tools/bake/bake.sh depot <work folder> 64`. The walls and floors have a light picture of 3072², trims and props one of 2560², about 21 pixels per metre. With the denoiser 64 samples are enough. On two processor cores without a graphics chip this takes about 90 minutes, or longer when something else runs.
+- **Size:** 19.4 MB instead of 14.9 MB. With everything else a first start on Depot downloads 37 MB. The light is packed at quality 60 (1% average error on walls), the pictures of floor and concrete have 1536 pixels, those of small props 512.
 - The two loading bays are 5.8 m high, the rest stays at 4.2 m. Containers in the bays are 2.6 m high: nobody gets on top of them, and the view from above looks over them.
 
 ### Explosions (1 January 2027)

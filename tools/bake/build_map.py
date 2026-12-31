@@ -292,11 +292,12 @@ def cabinet(x, z, facing, w=0.7, h=0.95, y=0.95, d=0.16):
         add('cabinet', a, b, 'cabinet', bevel=0.012, density=0.7)
         f = 0.004
         p = (cx + ox * (d + f), cz + oz * (d + f))
-        door = lambda x0, y0, x1, y1, mat: add('cabinet-door', (min(p[0] - half[0] * x0, p[0] - half[0] * x1) - abs(ox) * f, y + y0 * h, min(p[1] - half[1] * x0, p[1] - half[1] * x1) - abs(oz) * f),
+        # The handle and the sticker stand out from the door. In one plane with it they would flicker and get no light.
+        door = lambda x0, y0, x1, y1, mat, f=f: add('cabinet-door', (min(p[0] - half[0] * x0, p[0] - half[0] * x1) - abs(ox) * f, y + y0 * h, min(p[1] - half[1] * x0, p[1] - half[1] * x1) - abs(oz) * f),
                                                (max(p[0] - half[0] * x0, p[0] - half[0] * x1) + abs(ox) * f, y + y1 * h, max(p[1] - half[1] * x0, p[1] - half[1] * x1) + abs(oz) * f), mat, density=0.7)
         door(-0.9, 0.06, 0.9, 0.94, 'cabinet')
-        door(0.72, 0.42, 0.8, 0.58, 'black')
-        door(-0.35, 0.68, 0.05, 0.84, 'yellow')
+        door(0.72, 0.42, 0.8, 0.58, 'black', 0.012)
+        door(-0.35, 0.68, 0.05, 0.84, 'yellow', 0.0065)
         tube((cx + ox * 0.06, y + h, cz + oz * 0.06), (cx + ox * 0.06, H - 0.01, cz + oz * 0.06), 0.022, 'steel', 8)
 
 

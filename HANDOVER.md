@@ -29,7 +29,7 @@ What is still open. The results of the last update are at the end of section 7 i
 - For some seconds after an upload the site can answer with the start page instead of its new code, and the page stays dark. Loading it again helps. The wrong answer is not stored.
 - Windows puts programs without a window on four energy-saving cores. `tests/e2e/setup.ts` deals with it. On battery everything is slower, and with the lid closed the laptop sleeps.
 - Never run browser tests on the laptop or deploy while the user is playing.
-- In the cloud Blender works as the Python module `bpy` 5.3.1, on the processor only. Baking Depot takes @@BAKE@@ there. Smoke and fire simulations of Blender fail in that module, so `tools/bake/explosion.py` has its own. Heavy work beside the browser tests makes them fail.
+- In the cloud Blender works as the Python module `bpy` 5.3.1, on the processor only. Baking Depot takes about 90 minutes there. Smoke and fire simulations of Blender fail in that module, so `tools/bake/explosion.py` has its own. Heavy work beside the browser tests makes them fail.
 - A test must not keep its own process busy for seconds: the delay proxy lives in it, and the game loses its connection.
 
 ## Not tested by anybody yet

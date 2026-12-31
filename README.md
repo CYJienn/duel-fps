@@ -13,6 +13,8 @@ A tactical shooter that runs in the browser: plant the bomb or stop it, or play 
 | ![The large map](docs/images/large-map.jpg) | ![The character page](docs/images/character.jpg) |
 | **On a phone** | **Depot, the first map** |
 | ![Playing on a phone](docs/images/phone.jpg) | ![Firing the rifle](docs/images/rifle-firing.jpg) |
+| **Chinese New Year in Old Town** | **A grenade in the loading bay of Depot** |
+| ![Old Town with lanterns](docs/images/new-year.jpg) | ![An explosion](docs/images/explosion.jpg) |
 
 CS:GO is only the reference for how movement and shooting *feel*. The maps, spray pattern and rules values are our own. Models, textures and sounds are our own or licensed; see [Credits](#credits).
 
