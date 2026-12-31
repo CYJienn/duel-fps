@@ -116,7 +116,7 @@ export class Practice {
     if (shot) {
       this.begun = true;
       this.feedback.fired(shot);
-      if (isThrow(shot)) this.flights.own(0, startOf(HOME, shot.slot, shot.origin, shot.dir, shot.vel));
+      if (isThrow(shot)) this.flights.own(0, startOf(HOME, shot));
       else this.resolve(shot);
     }
     this.feedback.stepped(me);

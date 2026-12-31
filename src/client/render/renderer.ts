@@ -2,11 +2,11 @@ import { N8AOPostPass } from 'n8ao';
 import type { EffectComposer } from 'postprocessing';
 import * as THREE from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
-import { ABOVE, LIGHT, QUALITY, VIEW, type Quality, type Team } from '../../shared/config.ts';
+import { ABOVE, FX, LIGHT, QUALITY, VIEW, type Quality, type Team } from '../../shared/config.ts';
 import { BODIES, DEFAULT_LOOK, type BodyKind, type Look } from '../../shared/look.ts';
 import { MAPS, type MapId } from '../../shared/map.ts';
 import type { BodyView } from '../net/interpolation.ts';
-import { loadAssets, loadMap, type Assets } from './assets.ts';
+import { loadAssets, loadMap, loadPicture, type Assets } from './assets.ts';
 import { BombModel } from './bomb.ts';
 import { Effects, flashTexture } from './effects.ts';
 import { FloorGuns } from './items.ts';
@@ -50,6 +50,11 @@ export class Renderer {
   private common: Promise<Assets> | null = null;
   /** The map that is wanted. A newer wish replaces one that has not begun yet. */
   private wanted: MapId | null = null;
+  /** The decoration: whether it is wanted, and on which map it hangs. */
+  private party = false;
+  private hung: MapId | null = null;
+  /** How bright this map is shown when nothing dazzles us. */
+  private exposure = 1;
   private working: Promise<void> | null = null;
   /** A soldier that has never moved, for making more of them. */
   private another: ((kind: BodyKind) => OpponentModel) | null = null;
@@ -108,7 +113,7 @@ export class Renderer {
       // Another map is wanted by now.
       if (this.wanted !== id) continue;
       await this.world.build(this.gl, MAPS[id], files);
-      this.gl.toneMappingExposure = sunOf(MAPS[id]) ? LIGHT.sunExposure : 1;
+      this.exposure = this.gl.toneMappingExposure = sunOf(MAPS[id]) ? LIGHT.sunExposure : 1;
       this.effects.map = MAPS[id];
       this.effects.clearDecals();
       if (first) await this.prepare(assets);
@@ -125,12 +130,15 @@ export class Renderer {
         this.nades.warm(on);
       });
       this.map = id;
+      this.newYear(this.party);
     }
   }
 
   /** Soldiers, guns and hands, which every map uses. */
   private async prepare(assets: Assets): Promise<void> {
     const { soldier, woman } = assets;
+    // Nobody has to wait for the film of the explosions. Until it is here they are only light and stones.
+    void loadPicture('/assets/blast.webp').then((film) => this.effects.blasts.film(film)).catch((e: unknown) => console.warn(e));
     this.wardrobe.setHair(assets.hair, { male: measure(soldier.scene), female: measure(woman.scene) });
     this.viewmodel.setModels(soldier, assets, this.wardrobe);
     this.floor.setModels(assets);
@@ -216,6 +224,20 @@ export class Renderer {
   /** Close to a face the shadow of an arm is too coarse. */
   shadows(on: boolean): void {
     this.world.key.shadow.intensity = on && QUALITY[this.quality].shadowMap > 0 ? this.world.shade : 0;
+  }
+
+  /** Whether this battle has the decoration for Chinese New Year. */
+  newYear(on: boolean): void {
+    this.party = on;
+    const map = on ? this.map : null;
+    if (map === this.hung) return;
+    this.hung = map;
+    this.world.festive.show(map, map !== null && sunOf(MAPS[map]) !== null).catch((e: unknown) => console.warn(e));
+  }
+
+  /** After a flashbang: white 0 to 1. The picture itself is far too bright then, as for real eyes. */
+  dazzle(white: number): void {
+    this.gl.toneMappingExposure = this.exposure * (1 + FX.dazzle * white * white);
   }
 
   /** Whether the last picture was one from above. */

@@ -3,7 +3,7 @@ import {
   BODY, BOT, BOT_BODY, FLASHBANG, GRENADE, HEAVY, isGun, isThrown, PISTOL, pouchOf, SNIPER, TEAM_BOT, teamOf, TICK_RATE, WEAPONS,
   type BotLevel, type BotSpec, type Team, type ThrownSlot,
 } from '../../shared/config.ts';
-import { flightOf, fuseTicks, landing, startOf } from '../../shared/grenade.ts';
+import { flightOf, landing, startOf, stepFlight } from '../../shared/grenade.ts';
 import type { GameMap, Rect, Vec3 } from '../../shared/map.ts';
 import { clamp, lerp, packPitch, packYaw, unpackYaw } from '../../shared/math.ts';
 import { BTN, eyeHeight } from '../../shared/movement.ts';
@@ -12,7 +12,7 @@ import type { PlayerState } from '../../shared/player.ts';
 import type { GameEvent } from '../../shared/protocol.ts';
 import { shotRandom } from '../../shared/rng.ts';
 import { gunOf, wishes } from '../../shared/shop.ts';
-import { ACTION, ammoOf, coneOf, isWoundUp, recoilOffset, throwFrom } from '../../shared/weapons.ts';
+import { ACTION, ammoOf, coneOf, fuseTicks, isBurning, recoilOffset, throwFrom } from '../../shared/weapons.ts';
 import type { Simulation } from '../simulation.ts';
 import { flat } from './sites.ts';
 import { squadOf, type Order } from './squad.ts';
@@ -59,6 +59,8 @@ interface Toss {
   slot: ThrownSlot;
   yaw: number;
   pitch: number;
+  /** It lets go when the fuse has burnt down to this. */
+  letGoAt: number;
   /** It gives up after this. */
   until: number;
 }
@@ -403,7 +405,7 @@ export class Bot {
     const { spec, fight } = this;
     this.toss = null;
     // Nobody fights with a grenade in the hand.
-    if (isThrown(me.slot)) return this.takeGun(me) | this.dodge(me, at);
+    if (isThrown(me.slot)) return isBurning(me) ? this.dodge(me, at) : this.takeGun(me) | this.dodge(me, at);
     this.gun = me.slot;
     const track = this.target!;
     const seen = this.picture(track);
@@ -493,7 +495,7 @@ export class Bot {
   /** Whoever stands behind a corner is reached by what lands at the corner. */
   private roundCorner(map: GameMap, slot: ThrownSlot, at: Vec3, eye: Vec3, to: Vec3): Toss | null {
     const corner = this.corner(eye, this.nav.findPath(at, to) ?? []);
-    if (!corner || flat(corner, to) > (slot === GRENADE ? 5.5 : 9) || flat(corner, at) < BOT_BODY.throwM[0]) return null;
+    if (!corner || flat(corner, to) > (slot === GRENADE ? 7 : 11) || flat(corner, at) < BOT_BODY.throwM[0]) return null;
     return this.aimThrow(map, slot, at, eye, [corner[0], corner[1] - 1.5, corner[2]]);
   }
 
@@ -504,14 +506,19 @@ export class Bot {
     for (const loft of LOFTS) {
       const pitch = loft * RAD;
       const { dir, vel } = throwFrom({ vx: 0, vz: 0 }, yaw, pitch, false);
-      const end = landing(map, startOf(map, slot, eye, dir, vel));
+      const end = landing(map, startOf(map, { slot, origin: eye, dir, vel, left: fuseTicks(slot) }));
       if (flat(end, at) < BOT_BODY.fleeM) continue;
       const off = flat(end, to) + Math.abs(end[1] - to[1]);
       if (!best || off < best.off) best = { off, pitch };
     }
-    if (!best || best.off > (slot === GRENADE ? 3.5 : 6)) return null;
+    if (!best || best.off > (slot === GRENADE ? 4.5 : 7)) return null;
     const wrong = this.spec.throwErrorDeg * RAD;
-    return { slot, yaw: yaw + this.gauss() * wrong, pitch: best.pitch + this.gauss() * wrong * 0.5, until: this.tick + ticks(2600) };
+    // Good players hold it until it goes off soon after it lands.
+    const { dir, vel } = throwFrom({ vx: 0, vz: 0 }, yaw, best.pitch, false);
+    const f = startOf(map, { slot, origin: eye, dir, vel, left: fuseTicks(slot) });
+    while (f.left > 0 && !f.still) stepFlight(map, f);
+    const spare = this.spec.clever ? Math.max(0, f.left - ticks(BOT_BODY.throwSpareMs)) : 0;
+    return { slot, letGoAt: fuseTicks(slot) - Math.round(spare), yaw: yaw + this.gauss() * wrong, pitch: best.pitch + this.gauss() * wrong * 0.5, until: this.tick + ticks(2600) + spare };
   }
 
   /** Takes it out, stands still, pulls the pin and lets go. Null when it has nothing to throw. */
@@ -526,11 +533,11 @@ export class Bot {
     const flatly = Math.cos(toss.pitch) * 10;
     const left = this.turn(eye, [eye[0] - Math.sin(toss.yaw) * flatly, eye[1] + Math.sin(toss.pitch) * 10, eye[2] - Math.cos(toss.yaw) * flatly], this.spec.turnGain);
     if (me.slot !== toss.slot) return (toss.slot === GRENADE ? BTN.slot4 : BTN.slot5) | this.stop(me);
-    if (isWoundUp(me) && me.actionTicks === 0 && left < 0.03 && Math.hypot(me.vx, me.vz) < 0.8) {
+    if (isBurning(me) && me.actionTicks <= toss.letGoAt && left < 0.03 && Math.hypot(me.vx, me.vz) < 0.8) {
       this.toss = null;
       // Then it waits: nobody runs into their own grenade.
       const ahead: Vec3 = [eye[0] - Math.sin(toss.yaw) * 6, eye[1], eye[2] - Math.cos(toss.yaw) * 6];
-      this.plan = { kind: 'hold', until: this.tick + fuseTicks(toss.slot) + 6, watch: ahead };
+      this.plan = { kind: 'hold', until: this.tick + me.actionTicks + 6, watch: ahead };
       this.path = [];
       return 0;
     }

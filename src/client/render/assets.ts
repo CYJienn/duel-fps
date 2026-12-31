@@ -113,3 +113,13 @@ export const loadMap = (gl: THREE.WebGLRenderer, id: MapId, onProgress: OnShare)
   const [model, props, map, sky] = await Promise.all([read(get('model')), lightmap(get('props')), lightmap(get('map')), files.sky ? skyPicture(get('sky')) : null]);
   return { model, light: { map, props }, sky };
 });
+
+/** A picture that is not part of a model, turned the way WebGL wants it. Its numbers stay as they are. */
+export async function loadPicture(url: string): Promise<THREE.Texture> {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`Cannot load ${url} (${r.status})`);
+  const t = new THREE.Texture(await createImageBitmap(await r.blob(), { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
+  t.flipY = false;
+  t.needsUpdate = true;
+  return t;
+}

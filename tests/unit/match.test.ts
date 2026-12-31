@@ -256,7 +256,7 @@ describe('the bomb', () => {
     expect(sim.match.bomb.state).toBe('planted');
     const [x, z] = [sim.match.bomb.x, sim.match.bomb.z];
     put(sim, 0, [16.5, 0]);
-    put(sim, 5, [x + BOMB.defuseM + 0.1, z]);
+    put(sim, 5, [x - BOMB.defuseM - 0.1, z]);
     hold(sim, 5, 60);
     expect(sim.players[5]!.state.use).toBe(0);
     put(sim, 5, [x + 0.6, z]);

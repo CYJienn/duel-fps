@@ -247,27 +247,30 @@ export const THROW = {
   slide: 0.75,
   /** Slower than this on the floor it lies still. */
   restSpeed: 0.7,
-  /** From the throw to the bang, for each. */
-  fuseMs: [1700, 1500],
+  /**
+   * From the moment the pin is out to the bang, for each. It burns in the hand too: whoever holds it longer throws
+   * something that goes off sooner, and whoever holds it too long still has it in the hand when it does.
+   */
+  fuseMs: [3500, 2400],
   /** An enemy hears it fall this close, also round a corner. */
   hearM: 11,
 } as const;
 
 /** The blast of a grenade: weaker with distance, and nothing at the end of its reach. Walls stop it. */
-export const BLAST = { reachM: 8.5, fullM: 1 } as const;
+export const BLAST = { reachM: 12, fullM: 2 } as const;
 
 /** Being blinded by a flashbang. */
 export const BLIND = {
-  mostMs: 3800,
+  mostMs: 4200,
   /** Up to here it is as strong as can be, and it gets weaker as far as this. */
-  nearM: 7,
-  farM: 34,
+  nearM: 12,
+  farM: 46,
   /** What is left at the far end, and for somebody who looks away. */
-  farShare: 0.3,
-  awayShare: 0.14,
+  farShare: 0.4,
+  awayShare: 0.18,
   /** Looking at it means inside the first angle. Outside the second one somebody looks away. */
-  seenDeg: 48,
-  awayDeg: 115,
+  seenDeg: 58,
+  awayDeg: 125,
   /** The picture stays white for this share of the time and then comes back. */
   whole: 0.4,
 } as const;
@@ -507,11 +510,13 @@ export const BOT_BODY = {
   /** Shots from further away than this are somebody else's fight. */
   shotRangeM: 28,
   /** Throwing: from this far to that far away, how long it remembers a place well enough, and how long it thinks between two ideas. */
-  throwM: [8, 25],
+  throwM: [10, 26],
   throwMemoryMs: 3500,
+  /** A good one holds it so long that it goes off this soon after it lands. */
+  throwSpareMs: 450,
   throwThinkMs: [500, 1100],
   /** It runs from a grenade that will go off this close. */
-  fleeM: 6.5,
+  fleeM: 8.5,
   /** Being blinded, it sees again after this share of the time. */
   blindShare: 0.8,
 } as const;
@@ -592,6 +597,27 @@ export const LIGHT = {
   shadowStrength: 0.75,
   /** With several people around, one shadow picture covers everybody this close to the camera. */
   groupM: 15,
+} as const;
+
+/** The Chinese New Year decoration. It is only seen: nothing of it stops a bullet or hides anybody. */
+export const FESTIVE = {
+  lanternM: 0.46,
+  tasselM: 0.2,
+  /** One lantern for so many metres of rope, and how far the rope hangs down for each metre of its length. */
+  everyM: 1.5,
+  sag: 0.045,
+  /** Nothing hangs lower than this: a jumping player does not touch it, and no head is in front of it. */
+  lowestM: 3,
+  /** The long papers beside a door, and how far their middles are from the middle of the door. */
+  line: { w: 0.42, h: 1.68, gap: 0.92 },
+  paperM: 0.7,
+  yearM: 1.7,
+  /** From the wall. */
+  offM: 0.025,
+  /** How much light the papers throw back, and how bright the lanterns and the fireworks are. */
+  paper: 0.9,
+  glow: 1,
+  fireworks: 1.1,
 } as const;
 
 /** The view from above for spectators, and beside the bomb for a team that is down. */
@@ -718,8 +744,15 @@ export const FX = {
   killLines: 5,
   /** A grenade going off, how long the signs of it and of noises stay on the small map. */
   grenadeMs: 420,
+  /** How bright the fire of an explosion is, and how much light its smoke throws back: it is nearly black. */
+  fireHeat: 7,
+  blastSmoke: 0.3,
   grenadeLight: 260,
   signMs: { shot: 1800, burst: 1900 },
+  /** With less shake and flash the white of a flashbang takes so long to come up. */
+  softFlashMs: 450,
+  /** While the eyes get used to it again, the picture is up to this many times too bright. Without that, white over it looks grey. */
+  dazzle: 14,
   /** The small map: metres from side to side, and its share of the height of the screen. */
   radarM: 38,
   /** Names over team-mates get smaller with distance, down to this size. */

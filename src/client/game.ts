@@ -609,7 +609,7 @@ export class Game {
     };
     const shot = this.prediction.apply(command);
     if (shot) {
-      if (isThrow(shot)) this.flights.own(this.seat, startOf(this.map, shot.slot, shot.origin, shot.dir, shot.vel));
+      if (isThrow(shot)) this.flights.own(this.seat, startOf(this.map, shot));
       else this.ownShots.set(shot.number, shot);
       this.feedback.fired(shot);
     }

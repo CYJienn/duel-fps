@@ -79,6 +79,8 @@ export interface Grenade extends Flight {
   seat: number;
   /** Who has been told about it. */
   told: Set<number>;
+  /** It was held too long. */
+  burnt?: boolean;
 }
 
 /** Somebody in a seat for spectators. */
@@ -338,9 +340,11 @@ export class Simulation {
       if (commands.length === 0 && p.queue.starvedTicks > NET.starvedTicksBeforeIdle) {
         // A short break in the connection must not cost seven seconds of defusing: the work waits.
         // Neither may it throw a grenade whose pin is out.
-        const { use } = p.state;
+        // Neither may it burn away in the hand meanwhile.
+        const { use, actionTicks } = p.state;
         stepPlayer(this.map, p.state, use > 0 ? BTN.crouch : isWoundUp(p.state) ? BTN.fire : 0, p.yaw, p.pitch, this.seed, seat);
         if (p.state.hp > 0) p.state.use = use;
+        if (isWoundUp(p.state)) p.state.actionTicks = actionTicks;
         this.listen(seat);
       }
     }
@@ -592,8 +596,8 @@ export class Simulation {
 
   // ---- Grenades
 
-  private launch(seat: number, { slot, origin, dir, vel }: Throw): void {
-    const g: Grenade = { ...startOf(this.map, slot, origin, dir, vel), id: this.nextGrenade, seat, told: new Set() };
+  private launch(seat: number, thrown: Throw): void {
+    const g: Grenade = { ...startOf(this.map, thrown), burnt: thrown.burnt, id: this.nextGrenade, seat, told: new Set() };
     this.nextGrenade = (this.nextGrenade + 1) & 0xff;
     this.grenades.push(g);
     this.tellOf(g);
@@ -652,7 +656,8 @@ export class Simulation {
       const height = bodyHeight(state.crouch);
       const nearest = clamp(from[1], state.y, state.y + height);
       const far = Math.hypot(state.x - from[0], nearest - from[1], state.z - from[2]);
-      const d = blastFor(far, state.armour);
+      // Whoever still holds it has no chance.
+      const d = g.burnt && s === g.seat ? { hp: 999, armour: 0, armoured: false } : blastFor(far, state.armour);
       if (d.hp <= 0 || !reached(this.map.solids, from, [state.x, state.y, state.z], height)) continue;
       this.hurt(s, g.seat, GRENADE, 'chest', d, from, true);
     }

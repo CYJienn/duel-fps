@@ -60,7 +60,7 @@ export function guideParts(keys: Keys, onEnd: (() => void) | null): HTMLElement[
         `${k('use')} plants and defuses while you hold it. ${k('drop')} drops the bomb for a team-mate.`,
         'The small map shows your team, and enemies that somebody sees. A gun stands for shots you hear. Steps are never shown: listen. ' + `${k('map')} makes it large.`,
         `Press ${k('forward')} twice and hold it to sprint. On a phone, push the stick forward twice. Everybody hears it from further away.`,
-        `${k('slot4')} takes the grenade and ${k('slot5')} a flashbang. You can carry ${THROW.most[0]} grenade and ${THROW.most[1]} flashbangs. Hold ${k('fire')} and let go to throw, or ${k('aim')} for a short throw. Look away from your own flashbang.`,
+        `${k('slot4')} takes the grenade and ${k('slot5')} a flashbang. You can carry ${THROW.most[0]} grenade and ${THROW.most[1]} flashbangs. Hold ${k('fire')} and let go to throw, or ${k('aim')} for a short throw. The fuse burns while you hold it: the ring shows how long. Look away from your own flashbang.`,
         `Hold ${k('table')} to see the kills, deaths and assists of everybody. On a phone, tap the button beside the pause button.`,
         `Stand still when you shoot, and aim at head height. ${k('aim')} brings the gun to your eye for as long as you hold it.`,
         `${k('slot3')} takes the knife. Two slices kill, and from behind one is enough.`,

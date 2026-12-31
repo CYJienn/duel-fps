@@ -9,7 +9,7 @@ import type { PlayerState } from '../shared/player.ts';
 import type { GameEvent } from '../shared/protocol.ts';
 import { groundAt, NoiseMaker, surfaceOf } from '../shared/sounds.ts';
 import { strikeFirst } from '../shared/strike.ts';
-import { aimShare, isThrow, isWoundUp, recoilOffset, type Shot } from '../shared/weapons.ts';
+import { aimShare, fuseTicks, isBurning, isThrow, isWoundUp, recoilOffset, type Shot } from '../shared/weapons.ts';
 import type { AudioEngine } from './audio/engine.ts';
 import type { Eye, Game } from './game.ts';
 import type { Mouse } from './input/mouse.ts';
@@ -133,10 +133,10 @@ export class Combat implements PracticeFeedback {
     this.audio.clink(at, fast);
   }
 
-  /** A sign on the small map for something an enemy did, or anybody when we only watch. */
+  /** A sign on the small map: for what our own team threw, or for everything when we only watch. Nothing of an enemy is ever shown there. */
   private sign(kind: Sign['kind'], seat: number, x: number, z: number): void {
     const { game } = this;
-    if (game && (game.isFoe(seat) || game.team === null)) this.radar.heard({ kind, seat, x, z });
+    if (!game || game.team === null || (kind !== 'shot' && teamOf(seat) === game.team)) this.radar.heard({ kind, seat, x, z });
   }
 
   event(e: GameEvent, hit?: BodyView): void {
@@ -193,7 +193,7 @@ export class Combat implements PracticeFeedback {
         const flash = e.slot === FLASHBANG;
         this.audio.bang(e.slot, at);
         effects.bang(at, flash);
-        this.radar.heard({ kind: flash ? 'flash' : 'blast', seat: e.seat, x: e.x, z: e.z });
+        this.sign(flash ? 'flash' : 'blast', e.seat, e.x, e.z);
         const far = Math.hypot(e.x - renderer.camera.position.x, e.y - renderer.camera.position.y, e.z - renderer.camera.position.z);
         if (!flash && far < 14) this.shake = { pitch: 0, yaw: 0, roll: 1.6 * (1 - far / 14) * RAD, left: FX.shakeMs * 3.5 };
         break;
@@ -446,6 +446,11 @@ export class Combat implements PracticeFeedback {
     this.audio.update([here.x, here.y, here.z], yaw, above ? 0 : pitch, views);
     // The dot in the sight of the rifle takes the place of the crosshair.
     this.hud.update(p, yaw, frameMs, showAim, p !== null && (p.slot === RIFLE || p.slot === SNIPER) && this.aimed > 0.5, camera.fov, scoped);
+    renderer.world.festive.update(seconds, game !== null && game.phase !== 'live');
+    renderer.dazzle(this.hud.white);
+    // How long the grenade in the hand has left.
+    const fuse = p && alive && !above && isThrown(p.slot) && isBurning(p) ? fuseTicks(p.slot) : 0;
+    this.hud.fuse(fuse > 0 ? { share: 1 - p!.actionTicks / fuse, seconds: p!.actionTicks / TICK_RATE } : null);
     this.radar.update(game ?? alone(this.map, p, this.practice!.flights), { ...eye, ...here }, yaw, seconds);
     if (game) {
       this.showRound(game);

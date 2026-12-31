@@ -1,7 +1,8 @@
 import { blocked, trace } from './collision.ts';
-import { BLIND, DT, THROW, TICK_RATE, pouchOf, type ThrownSlot } from './config.ts';
+import { BLIND, DT, THROW, type ThrownSlot } from './config.ts';
 import type { GameMap, Solid, Vec3 } from './map.ts';
 import { clamp, lerp } from './math.ts';
+import type { Throw } from './weapons.ts';
 
 /*
  * A grenade in the air. The browser and the server take the same steps from the same rounded start, so the
@@ -28,7 +29,6 @@ const QUIET = 1.2;
 /** The same rounding as in the messages. */
 const place = (m: number): number => Math.round(m * 512) / 512;
 const speed = (v: number): number => Math.round(v * 1000) / 1000;
-export const fuseTicks = (slot: ThrownSlot): number => Math.round((THROW.fuseMs[pouchOf(slot)] / 1000) * TICK_RATE);
 
 export const flightOf = (slot: ThrownSlot, at: Vec3, vel: Vec3, left: number, still = false): Flight =>
   ({ slot, x: place(at[0]), y: place(at[1]), z: place(at[2]), vx: speed(vel[0]), vy: speed(vel[1]), vz: speed(vel[2]), left, still });
@@ -52,10 +52,10 @@ function wallsOf(map: GameMap): Solid[] {
 }
 
 /** Where a throw begins: a little ahead of the eye, but never behind a wall. */
-export function startOf(map: GameMap, slot: ThrownSlot, eye: Vec3, dir: Vec3, vel: Vec3): Flight {
+export function startOf(map: GameMap, { slot, origin: eye, dir, vel, left }: Pick<Throw, 'slot' | 'origin' | 'dir' | 'vel' | 'left'>): Flight {
   const free = trace(wallsOf(map), eye, dir, AHEAD_M)?.dist ?? AHEAD_M;
   const ahead = Math.max(0, free - 0.01);
-  return flightOf(slot, [eye[0] + dir[0] * ahead, eye[1] + dir[1] * ahead, eye[2] + dir[2] * ahead], vel, fuseTicks(slot));
+  return flightOf(slot, [eye[0] + dir[0] * ahead, eye[1] + dir[1] * ahead, eye[2] + dir[2] * ahead], vel, left);
 }
 
 /** One 1/60 s step. Returns how fast it met a wall or the floor, or 0. */

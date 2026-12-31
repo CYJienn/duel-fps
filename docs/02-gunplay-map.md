@@ -88,13 +88,13 @@ The user asked for the last two: a sniper with few rounds and much damage, and a
 | | Grenade | Flashbang |
 |---|---|---|
 | Price / carried at most | 300 / 1 | 200 / 2 |
-| Time from the throw | 1.7 s | 1.5 s |
-| Effect | 98 HP within 1 m, 0.57 of it through armour, bell-shaped down to nothing at 8.5 m. Walls stop it. Enemies and the thrower, not team-mates | White for up to 3.8 s within 7 m, 30% of that at 34 m. 14% for somebody who looks away. Friend and enemy |
+| Fuse, from the moment the pin is out | 3.5 s | 2.4 s |
+| Effect | 98 HP within 2 m, 0.57 of it through armour, bell-shaped down to nothing at 12 m. Walls stop it. Enemies and the thrower, not team-mates | White for up to 4.2 s within 12 m, 40% of that at 46 m. 18% for somebody who looks away. Friend and enemy |
 
-- **Throwing:** keys 4 and 5. The button pulls the pin (0.22 s), and letting it go throws: 15.5 m/s with the fire button, 7 m/s with the aim button, 9° above the crosshair, plus 80% of the own speed. Another weapon puts the pin back. A broken connection throws nothing.
+- **Throwing:** keys 4 and 5. The button pulls the pin (0.22 s), then the fuse burns in the hand, and letting go throws. A ring round the crosshair fills with it and shows the seconds that are left. Whoever holds it to the end dies of the grenade, or is blinded. Thrown it flies 15.5 m/s with the fire button, 7 m/s with the aim button, 9° above the crosshair, plus 80% of the own speed. Another weapon only helps until the pin is out. While a connection is broken the fuse waits and nothing is thrown.
 - **The flight** (`src/shared/grenade.ts`) is the same code in the browser and on the server, so the server says once where a throw began, and every screen works out the rest. Own team at once; an enemy when they see it or are within 11 m. Everybody hears the bang.
 - **Sprint:** the forward key twice within 0.32 s, or the stick of a phone pushed forward twice. 1.28 times the running speed for as long as it stays down. Firing, aiming, crouching, walking, planting and going back end it. Its steps carry 32 m instead of 24.
-- **Bots** buy both, throw them where they know or expect somebody, wait until they have gone off, run away from a grenade, turn away from a flashbang, and see nothing while they are blinded.
+- **Bots** buy both, throw them where they know or expect somebody (the good ones hold them until about half a second after the landing is left), wait until they have gone off, run away from a grenade, turn away from a flashbang, and see nothing while they are blinded.
 
 **Original spray pattern:** shots 1 to 8 climb about 6° with under 0.5° sideways; 9 to 16 drift one way about 2.5°; 17 to 24 swing back about 4°; 25 to 30 return slightly. Write it by hand; do not trace a CS pattern.
 
@@ -170,7 +170,7 @@ Rules for a map, partly from [Mapcore](https://www.mapcore.org/forums/thread/193
 - **Money** (`MONEY` in `config.ts`): win 3250, or 3500 by the bomb; loss 1900, 2400, 2900, 3400 for every further loss in a row; kill 300 (sniper 100, knife 1500); alive at the end 300; plant or defuse 300; 800 for the attackers when it was planted and they lose. At most 16000. At 6 to 6 everybody has 10000 and no gear.
 - **Shop:** in the freeze, and for 15 s after it within 9 m of the start. A new gun leaves the old one on the floor.
 - **Guns on the floor:** dropped with a key, left behind by the fallen, taken by walking over them without a big gun, or swapped with the use key. Anybody can take them, also an enemy. What is left in the magazine stays in it. At most 16 lie around.
-- **Signs on the small map:** feet for steps, a gun for shots, the shape of the grenade while it flies, and a star where it went off. They stand where the browser was told a noise came from, so they show nothing that could not be heard, and fade after 1.3 to 1.9 s.
+- **Signs on the small map:** only what the own team throws, in green: the shape of it while it flies, and a star where it went off. Steps, shots and grenades of enemies are never shown (the user's rule since 1 January 2027): one has to hear them. Spectators see both teams, so they also see the shots.
 - **Who sees what:** kills, deaths, assists and the place of every death for everybody; money only for the own team, not even for spectators.
 - No friendly fire. The dead watch their own team. Spectators can watch everybody.
 - After 3 rounds in a row in which no person touched anything, the match ends.

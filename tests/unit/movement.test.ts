@@ -178,6 +178,7 @@ describe('collision', () => {
   it('never gets stuck in or escapes the real map: 40 players, 60 s of random input', () => {
     let seed = 12345;
     const rand = (): number => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+    const [west, north, east, south] = HOME.bounds;
     for (let p = 0; p < 40; p++) {
       const s = spawnState(HOME.spawns[p % 2 as 0 | 1]);
       let buttons = 0;
@@ -188,7 +189,7 @@ describe('collision', () => {
           yaw = Math.floor(rand() * 65536);
         }
         stepMovement(HOME, s, buttons, yaw);
-        if (!fits(HOME.solids, s.x, s.y, s.z, bodyHeight(s.crouch)) || Math.abs(s.x) > 26 || Math.abs(s.z) > 18 || s.y < 0) {
+        if (!fits(HOME.solids, s.x, s.y, s.z, bodyHeight(s.crouch)) || s.x < west || s.x > east || s.z < north || s.z > south || s.y < 0) {
           throw new Error(`player ${p} tick ${i} in a bad place: ${JSON.stringify(s)}`);
         }
       }

@@ -237,6 +237,7 @@ const showGuide = (): void => screens.guide(keyboard.keys, showHome, openPractic
 function openPractice(): void {
   isBest = false;
   wantMap(HOME.id);
+  renderer.newYear(false);
   practice = new Practice(mouse, keyboard, combat, () => {
     isBest = practice!.left !== null && saveBest(choice.kind, practice!.score.points);
     audio.signal('won');
@@ -317,6 +318,7 @@ function refresh(): void {
   const { room, link } = game;
   if (room && link === 'joined') {
     wantMap(room.map);
+    renderer.newYear(room.setup.newYear);
     if (renderer.has(room.map)) game.loaded(room.map);
   }
   const mapReady = room !== null && renderer.has(room.map);

@@ -14,6 +14,8 @@ const EDGE = 2;
 /** Team-mates by their place in the team. Easy to tell apart, also for the colour-blind. */
 export const MATE_COLOURS = ['#6cc4f5', '#2fc79a', '#f3df4d', '#e08fc0', '#b7a0ff'] as const;
 const ENEMY = '#ff4b38';
+/** What our own team has thrown. */
+const OURS = '#5be08a';
 const BOMB = '#ff5a47';
 
 /** What the maps show. In practice there is only the player. */
@@ -21,7 +23,10 @@ export type Shown = Pick<Game, 'map' | 'layout' | 'marks' | 'bomb' | 'views' | '
 export const alone = (map: GameMap, body: Game['body'], flights: Flights): Shown =>
   ({ map, flights, layout: null, marks: [], bomb: null, views: new Map(), camera: 0, team: 0, body, nameOf: () => '', floor: { items: [], fallen: [] } });
 
-/** A shot or something that went off, and where. Steps are never shown: whoever wants to know has to listen. */
+/**
+ * Something that went off, and where: only what the own team threw. What enemies do can be heard and never read off the map.
+ * Shots are only for spectators, who see everybody anyway.
+ */
 export interface Sign {
   kind: 'shot' | 'blast' | 'flash';
   seat: number;
@@ -218,12 +223,13 @@ export class Radar {
   }
 
   private colourOf({ team }: Shown, seat: number): string {
-    return team === null ? TEAM_COLOURS[teamOf(seat)!]! : teamOf(seat) === team ? '#ffffff' : ENEMY;
+    return team === null ? TEAM_COLOURS[teamOf(seat)!]! : teamOf(seat) === team ? OURS : ENEMY;
   }
 
-  /** Grenades on their way. */
+  /** Grenades of the own team on their way. */
   private thrown(game: Shown, to: (x: number, z: number) => [number, number], px: number, w: number, h: number): void {
     for (const { seat, f } of game.flights.list) {
+      if (game.team !== null && teamOf(seat) !== game.team) continue;
       const [x, y] = this.keep(to(f.x, f.z), w, h, 8 * px);
       this.draw(f.slot === FLASHBANG ? PICTURE.flash : PICTURE.grenade, x, y, 17 * px, this.colourOf(game, seat));
     }
@@ -240,8 +246,8 @@ export class Radar {
       if (s.kind === 'blast' || s.kind === 'flash') {
         const [x, y] = to(s.x, s.z);
         const grow = 0.6 + 0.4 * Math.min(1, age * 9);
-        this.draw(PICTURE.burst, x, y, 27 * px * grow, s.kind === 'flash' ? '#ffffff' : '#ff9d3b', strength);
-        this.draw(s.kind === 'flash' ? PICTURE.flash : PICTURE.grenade, x, y, 12 * px * grow, s.kind === 'flash' ? '#5b6b76' : '#5a1c08', strength);
+        this.draw(PICTURE.burst, x, y, 27 * px * grow, colour, strength);
+        this.draw(s.kind === 'flash' ? PICTURE.flash : PICTURE.grenade, x, y, 12 * px * grow, '#0d2417', strength);
         continue;
       }
       const seen = game.marks.find((m) => m.seat === s.seat && m.seen);

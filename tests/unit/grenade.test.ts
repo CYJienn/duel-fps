@@ -4,7 +4,7 @@ import { throwPose } from '../../src/client/render/reload.ts';
 import { Simulation } from '../../src/server/simulation.ts';
 import { BLAST, BLIND, FLASHBANG, GRENADE, KNIFE, MONEY, PISTOL, RIFLE, THROW, TICK_RATE, WEAPONS, type Mode, type TeamSize, type ThrownSlot } from '../../src/shared/config.ts';
 import { blastFor } from '../../src/shared/damage.ts';
-import { blindMs, flightOf, fuseTicks, landing, startOf, stepFlight, whiteness } from '../../src/shared/grenade.ts';
+import { blindMs, flightOf, landing, startOf, stepFlight, whiteness } from '../../src/shared/grenade.ts';
 import { HOME, MAP_IDS, MAPS, type GameMap, type Solid, type Vec3 } from '../../src/shared/map.ts';
 import { packPitch, packYaw } from '../../src/shared/math.ts';
 import { BTN } from '../../src/shared/movement.ts';
@@ -12,7 +12,7 @@ import { navOf } from '../../src/shared/nav.ts';
 import { freshPlayer, NOTHING, stepPlayer, type PlayerState } from '../../src/shared/player.ts';
 import type { GameEvent } from '../../src/shared/protocol.ts';
 import { shotRandom } from '../../src/shared/rng.ts';
-import { ACTION, isThrow, throwFrom, type Throw } from '../../src/shared/weapons.ts';
+import { ACTION, fuseTicks, isBurning, isThrow, throwFrom, type Throw } from '../../src/shared/weapons.ts';
 
 const RAD = Math.PI / 180;
 const EAST = -Math.PI / 2;
@@ -69,11 +69,13 @@ describe('throwing', () => {
     press(p, BTN.slot4, 1);
     expect(p.slot).toBe(GRENADE);
     press(p, 0, 40);
-    // As long as the button is held nothing happens.
-    expect(press(p, BTN.fire, 200)).toBe(null);
+    // As long as the button is held it stays in the hand, and the fuse burns.
+    expect(press(p, BTN.fire, 120)).toBe(null);
     expect(p).toMatchObject({ action: ACTION.pin, pouch: [1, 2] });
     const shot = press(p, 0, 1)!;
-    expect(shot.slot).toBe(GRENADE);
+    expect(shot).toMatchObject({ slot: GRENADE, burnt: false });
+    const pin = Math.round((THROW.pinMs / 1000) * TICK_RATE);
+    expect(shot.left).toBe(fuseTicks(GRENADE) - (120 - pin));
     expect(Math.hypot(...shot.vel)).toBeCloseTo(THROW.speed, 1);
     expect(p.pouch).toEqual([0, 2]);
     // The hand is empty for a moment and then takes the rifle again.
@@ -95,20 +97,64 @@ describe('throwing', () => {
     expect(p).toMatchObject({ slot: FLASHBANG, pouch: [1, 1] });
     press(p, BTN.aim, 1);
     const soft = press(p, 0, 30)!;
-    const way = (s: Throw): number => landing(field(), startOf(field(), s.slot, [0, 1.63, 0], s.dir, s.vel))[0];
+    const way = (s: Throw): number => landing(field(), startOf(field(), { ...s, origin: [0, 1.63, 0] }))[0];
     expect(way(soft)).toBeGreaterThan(2);
     expect(way(soft)).toBeLessThan(way(hard) / 2);
     expect(p.pouch).toEqual([1, 0]);
   });
 
-  it('another weapon puts the pin back', () => {
+  it('a short click burns next to nothing of the fuse', () => {
     const p = me();
+    press(p, BTN.slot4, 1);
+    press(p, 0, 40);
+    press(p, BTN.fire, 1);
+    expect(isBurning(p)).toBe(false);
+    expect(press(p, 0, 30)!.left).toBe(fuseTicks(GRENADE));
+  });
+
+  it('another weapon only helps as long as the pin is in', () => {
+    const p = me();
+    press(p, BTN.slot4, 1);
+    press(p, 0, 40);
+    press(p, BTN.fire, 8);
+    expect(press(p, BTN.fire | BTN.slot2, 1)).toBe(null);
+    expect(press(p, 0, 60)).toBe(null);
+    expect(p).toMatchObject({ slot: PISTOL, pouch: [1, 2] });
+    // Once it is out there is no way back.
     press(p, BTN.slot4, 1);
     press(p, 0, 40);
     press(p, BTN.fire, 30);
     expect(press(p, BTN.fire | BTN.slot2, 1)).toBe(null);
-    expect(press(p, 0, 60)).toBe(null);
-    expect(p).toMatchObject({ slot: PISTOL, pouch: [1, 2] });
+    expect(p).toMatchObject({ slot: GRENADE, action: ACTION.pin });
+    expect(press(p, BTN.slot2, 1)).toMatchObject({ slot: GRENADE });
+  });
+
+  it('goes off in the hand of whoever holds it too long', () => {
+    for (const slot of [GRENADE, FLASHBANG] as const) {
+      const t = match();
+      t.put(0, 0, 0, EAST);
+      t.put(1, 1.5, 0, EAST);
+      t.put(5, 6, 0, -EAST);
+      t.give(0, [1, 1]);
+      Object.assign(t.sim.players[0]!.state, { armour: 100, helmet: true });
+      t.run(1, 0, slot === GRENADE ? BTN.slot4 : BTN.slot5, EAST);
+      t.run(40, 0, 0, EAST);
+      t.run(fuseTicks(slot) + 12, 0, BTN.fire, EAST);
+      expect([t.hp(0), t.of(0, 'burst').length]).toEqual([100, 0]);
+      t.run(6, 0, BTN.fire, EAST);
+      expect(t.of(0, 'burst').length).toBe(1);
+      const { x, z } = t.of(0, 'burst')[0]!;
+      expect(Math.hypot(x, z)).toBeLessThan(0.4);
+      if (slot === GRENADE) {
+        expect([t.hp(0), t.hp(1)]).toEqual([0, 100]);
+        expect(t.hp(5)).toBeLessThan(60);
+        expect(t.of(1, 'kill')).toMatchObject([{ seat: null, victim: 0 }]);
+      } else {
+        expect(t.of(0, 'blinded')[0]!.ms).toBe(BLIND.mostMs);
+        expect(t.hp(0)).toBe(100);
+      }
+      expect(t.sim.players[0]!.state.pouch[slot === GRENADE ? 0 : 1]).toBe(0);
+    }
   });
 
   it('carries on without a gun, and never throws before the start', () => {
@@ -134,15 +180,16 @@ describe('throwing', () => {
     expect(sim.grenades).toEqual([]);
   });
 
-  it('a short break in the connection does not throw what is in the hand', () => {
+  it('a short break in the connection does not throw what is in the hand, and the fuse waits', () => {
     const t = match();
     t.give(0, [1, 0]);
     t.run(1, 0, BTN.slot4);
     t.run(40);
     t.run(30, 0, BTN.fire);
-    for (let i = 0; i < 90; i++) t.sim.step();
+    const { actionTicks } = t.sim.players[0]!.state;
+    for (let i = 0; i < 240; i++) t.sim.step();
     expect(t.sim.grenades.length).toBe(0);
-    expect(t.sim.players[0]!.state.pouch).toEqual([1, 0]);
+    expect(t.sim.players[0]!.state).toMatchObject({ pouch: [1, 0], actionTicks });
   });
 
   it('the hands go back, and forward with the throw', () => {
@@ -178,7 +225,8 @@ describe('flight', () => {
       for (let n = 0; n < 160; n++) {
         const p = cells[Math.floor(random() * cells.length)]!;
         const { dir, vel } = throwFrom({ vx: 0, vz: 0 }, random() * 7, (random() - 0.4) * 2.4, random() < 0.3);
-        const f = startOf(map, random() < 0.5 ? GRENADE : FLASHBANG, [p[0], p[1] + 1.63, p[2]], dir, vel);
+        const slot = random() < 0.5 ? GRENADE : FLASHBANG;
+        const f = startOf(map, { slot, origin: [p[0], p[1] + 1.63, p[2]], dir, vel, left: fuseTicks(slot) });
         while (f.left > 0) stepFlight(map, f);
         const where = `${id}: ${[f.x, f.y, f.z].map((v) => v.toFixed(2)).join(', ')}`;
         expect(f.x > west && f.x < east && f.z > north && f.z < south && f.y > -0.5, where).toBe(true);
@@ -195,7 +243,7 @@ describe('flight', () => {
     const map = MAPS.depot;
     const { dir, vel } = throwFrom({ vx: 3, vz: -2 }, 2, 0.3, false);
     const from = navOf(map).reachable()[300]!;
-    const server = startOf(map, GRENADE, [from[0], from[1] + 1.63, from[2]], dir, vel);
+    const server = startOf(map, { slot: GRENADE, origin: [from[0], from[1] + 1.63, from[2]], dir, vel, left: 100 });
     const [own, other] = [new Flights(), new Flights()];
     own.own(0, { ...server });
     const quiet = (): void => undefined;
@@ -216,11 +264,13 @@ describe('flight', () => {
 
 describe('the blast', () => {
   it('kills nobody with full health and armour, hurts less with distance, and ends', () => {
-    const bare = [0, 2, 4, 6, 8, 9].map((d) => blastFor(d, 0).hp);
+    const bare = [0, 2, 4, 6, 8, 10, 12].map((d) => blastFor(d, 0).hp);
     expect(bare).toEqual([...bare].sort((a, b) => b - a));
     expect(bare[0]).toBeGreaterThan(90);
     expect(bare[0]).toBeLessThan(100);
     expect(bare.at(-1)).toBe(0);
+    // Whoever is within five metres and has no armour loses more than half.
+    expect(blastFor(5, 0).hp).toBeGreaterThan(55);
     expect(blastFor(1, 100).hp).toBeLessThan(bare[0]! * 0.65);
     expect(blastFor(BLAST.reachM, 100)).toEqual({ hp: 0, armour: 0, armoured: false });
   });
@@ -288,7 +338,7 @@ describe('the flash', () => {
     expect(beside).toBeLessThan(looking);
     expect(away).toBeLessThan(beside);
     expect(away).toBeLessThan(BLIND.mostMs * 0.2);
-    expect(blindMs([], eye, EAST, 0, [25, 0.5, 0])).toBeLessThan(looking * 0.7);
+    expect(blindMs([], eye, EAST, 0, [36, 0.5, 0])).toBeLessThan(looking * 0.7);
     expect(blindMs([], eye, EAST, 0, [BLIND.farM + 1, 0.5, 0])).toBe(0);
     expect(blindMs([box([2, 0, -3], [2.2, 3, 3])], eye, EAST, 0, at)).toBe(0);
   });
@@ -314,7 +364,7 @@ describe('the flash', () => {
     expect(ms[1]).toBeGreaterThan(2500);
     expect(ms[2]).toBeGreaterThan(2500);
     // This one looks the other way.
-    expect(ms[3]).toBeLessThan(700);
+    expect(ms[3]).toBeLessThan(BLIND.mostMs * 0.2);
     expect([0, 1, 5, 6].map(t.hp)).toEqual([100, 100, 100, 100]);
   });
 });
@@ -336,7 +386,7 @@ describe('who knows about a grenade', () => {
     expect(t.of(1, 'thrown').length).toBe(1);
     expect(t.of(6, 'thrown').length).toBe(1);
     expect(t.of(5, 'thrown').length).toBe(0);
-    t.run(TICK_RATE * 2, 0, 0, EAST);
+    t.run(TICK_RATE * 4, 0, 0, EAST);
     // Nobody is told twice. Behind the wall it is only heard when it goes off.
     expect([0, 1, 5, 6].map((s) => t.of(s, 'thrown').length)).toEqual([1, 1, 0, 1]);
     expect([0, 1, 5, 6].map((s) => t.of(s, 'burst').length)).toEqual([1, 1, 1, 1]);

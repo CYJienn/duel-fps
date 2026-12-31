@@ -4,6 +4,7 @@ import { FX } from '../../shared/config.ts';
 import { HOME, type GameMap, type Vec3 } from '../../shared/map.ts';
 import { clamp, lerp } from '../../shared/math.ts';
 import { surfaceOf, type Surface } from '../../shared/sounds.ts';
+import { Blasts } from './blast.ts';
 import { lampLight, newKeyLight } from './lighting.ts';
 
 type Pixel = (x: number, y: number) => readonly [number, number, number, number];
@@ -86,7 +87,14 @@ const HOLES: Record<Surface, { size: number; at: (r: number, x: number, y: numbe
   } },
 };
 
-/** What build_map.py makes of each part. */
+/** Soot: black in the middle, with rays where more of it was blown away. */
+const SCORCH = { size: 1, at: (r: number, x: number, y: number): number => {
+  const a = Math.atan2(y, x);
+  const [cx, cy] = [Math.cos(a), Math.sin(a)];
+  const reach = 0.34 + 0.5 * noise(cx * 3.1 + 5, cy * 3.1 + 5, 61) * noise(cx * 9 + 9, cy * 9 + 9, 62) + 0.12 * noise(cx * 17 + 20, cy * 17 + 20, 63);
+  const soot = clamp(1 - r / (reach * 1.25), 0, 1) ** 0.75 * (0.62 + 0.6 * clouds(x * 6 + 3, y * 6 + 3, 64));
+  return 0.5 - 0.44 * clamp(soot, 0, 1);
+} };
 
 interface Puff {
   sprite: THREE.Sprite;
@@ -203,7 +211,11 @@ export class Effects {
   private readonly shells: Flying;
   private readonly chips: Flying;
   private readonly sparks: Flying;
-  private readonly lights: { light: THREE.PointLight; left: number; strength: number }[] = [];
+  private readonly lights: { light: THREE.PointLight; left: number; long: number; strength: number }[] = [];
+  /** Fire and smoke of what explodes. */
+  readonly blasts = new Blasts(5);
+  /** Burnt floor under an explosion. */
+  private readonly scorch: { mesh: THREE.InstancedMesh; next: number };
   private readonly blast: { sprite: THREE.Sprite; left: number; long: number; size: number };
   private readonly enemyFlash: THREE.Sprite;
   private enemyFlashLeft = 0;
@@ -215,9 +227,9 @@ export class Effects {
   map: GameMap = HOME;
 
   constructor(flash: THREE.Texture) {
-    const decal = (kind: Surface): { mesh: THREE.InstancedMesh; next: number } => {
-      const { size, at } = HOLES[kind];
-      const map = picture(64, false, (x, y) => {
+    const decal = (kind: Surface | 'scorch', count: number = FX.decals): { mesh: THREE.InstancedMesh; next: number } => {
+      const { size, at } = kind === 'scorch' ? SCORCH : HOLES[kind];
+      const map = picture(kind === 'scorch' ? 256 : 64, false, (x, y) => {
         const r = Math.hypot(x, y);
         // The edge of the picture must be exactly neutral.
         const v = lerp(at(r, x, y), 0.5, smooth(clamp((r - 0.72) / 0.24, 0, 1)));
@@ -227,11 +239,12 @@ export class Effects {
         map, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, toneMapped: false,
         blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.SrcColorFactor, blendEquation: THREE.AddEquation,
         blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
-      }), FX.decals);
+      }), count);
       mesh.frustumCulled = false;
       return { mesh, next: 0 };
     };
     this.decals = { stone: decal('stone'), wood: decal('wood'), metal: decal('metal') };
+    this.scorch = decal('scorch', 6);
     this.clearDecals();
     const soft = smokeTexture();
     for (let i = 0; i < 24; i++) {
@@ -248,12 +261,12 @@ export class Effects {
       this.tracers.push({ mesh, from: new THREE.Vector3(), dir: new THREE.Vector3(), length: 0, at: 0 });
     }
     this.shells = new Flying(16, caseGeometry(), new THREE.MeshStandardMaterial({ color: 0xb98a3c, roughness: 0.32, metalness: 0.95 }), 0.38);
-    this.chips = new Flying(40, new THREE.TetrahedronGeometry(0.007), new THREE.MeshBasicMaterial(), 0.3);
-    this.sparks = new Flying(30, new THREE.BoxGeometry(0.005, 0.005, 0.06), new THREE.MeshBasicMaterial({ color: new THREE.Color(20, 10, 3) }), 0.4, true);
+    this.chips = new Flying(90, new THREE.TetrahedronGeometry(0.007), new THREE.MeshBasicMaterial(), 0.3);
+    this.sparks = new Flying(70, new THREE.BoxGeometry(0.005, 0.005, 0.06), new THREE.MeshBasicMaterial({ color: new THREE.Color(20, 10, 3) }), 0.4, true);
     // Always in the scene at zero brightness: adding a light later would recompile every material.
     for (let i = 0; i < 2; i++) {
       const light = new THREE.PointLight(0xffb566, 0, 9, 1.6);
-      this.lights.push({ light, left: 0, strength: FX.flashLight });
+      this.lights.push({ light, left: 0, long: 1, strength: FX.flashLight });
     }
     this.enemyFlash = new THREE.Sprite(new THREE.SpriteMaterial({
       map: flash, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, color: new THREE.Color(4, 3, 1.8),
@@ -261,12 +274,13 @@ export class Effects {
     this.enemyFlash.visible = false;
     this.blast = { left: 0, long: FX.blastMs, size: 14, sprite: new THREE.Sprite(new THREE.SpriteMaterial({ map: flash, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, color: new THREE.Color(9, 5, 2) })) };
     this.blast.sprite.visible = false;
-    this.group.add(this.blast.sprite, ...Object.values(this.decals).map((d) => d.mesh), this.enemyFlash, ...this.puffs.map((p) => p.sprite), ...this.tracers.map((t) => t.mesh),
+    this.group.add(this.blast.sprite, this.blasts.root, this.scorch.mesh, ...Object.values(this.decals).map((d) => d.mesh), this.enemyFlash, ...this.puffs.map((p) => p.sprite), ...this.tracers.map((t) => t.mesh),
       this.shells.mesh, this.chips.mesh, this.sparks.mesh, ...this.lights.map((l) => l.light));
   }
 
   /** Puts one of everything in sight for the warm-up. */
   show(on: boolean): void {
+    this.blasts.warm(on);
     for (const o of [this.blast.sprite, this.enemyFlash, this.puffs[0]!.sprite, this.tracers[0]!.mesh, this.shells.mesh, this.chips.mesh, this.sparks.mesh]) o.visible = on;
     for (const l of this.lights) l.light.intensity = on ? 0.01 : 0;
   }
@@ -276,14 +290,19 @@ export class Effects {
       for (let i = 0; i < FX.decals; i++) mesh.setMatrixAt(i, m.makeScale(0, 0, 0));
       mesh.instanceMatrix.needsUpdate = true;
     }
+    for (let i = 0; i < this.scorch.mesh.count; i++) this.scorch.mesh.setMatrixAt(i, m.makeScale(0, 0, 0));
+    this.scorch.mesh.instanceMatrix.needsUpdate = true;
+    this.blasts.clear();
   }
 
   light(which: 0 | 1, at: THREE.Vector3): void {
     if (this.calm) return;
     const l = this.lights[which]!;
     l.light.position.copy(at);
-    l.left = FX.flashMs;
+    l.left = l.long = FX.flashMs;
     l.strength = FX.flashLight;
+    l.light.color.set(0xffb566);
+    l.light.distance = 9;
   }
 
   muzzleFlash(at: THREE.Vector3): void {
@@ -294,47 +313,65 @@ export class Effects {
     this.light(1, at);
   }
 
-  /** The bomb goes off. */
-  explosion(at: Vec3): void {
-    const middle = new THREE.Vector3(at[0], at[1] + 0.6, at[2]);
-    this.blast.sprite.position.copy(middle);
-    this.blast.left = this.blast.long = FX.blastMs;
-    this.blast.size = 14;
-    this.light(1, middle);
-    this.lights[1]!.left = this.calm ? 0 : FX.blastMs * 0.6;
-    this.lights[1]!.strength = FX.blastLight;
-    for (let i = 0; i < 16; i++) {
-      const around = (i / 16) * Math.PI * 2;
-      const out = 0.6 + Math.random() * 2.2;
-      this.v.set(middle.x + Math.cos(around) * out, middle.y + Math.random() * 1.6, middle.z + Math.sin(around) * out);
-      this.puff(this.v.clone(), i % 3 === 0 ? 0x4a4038 : 0x8d877d, 3.2 + Math.random() * 2.4, 2.2 + Math.random() * 1.4, 0.75, 0.7);
-    }
-    for (let i = 0; i < 24; i++) this.sparks.throw(middle, this.v.set(Math.random() - 0.5, Math.random() * 0.9, Math.random() - 0.5).multiplyScalar(18), 0.4 + Math.random() * 0.7, 0.005, 2.5);
-    for (let i = 0; i < 30; i++) this.chips.throw(middle, this.v.set(Math.random() - 0.5, Math.random(), Math.random() - 0.5).multiplyScalar(13), 1 + Math.random(), 0.005, 1.5 + Math.random() * 2, this.colour.set(0x5b554c));
+  /** The bright moment itself, and the light that it throws on everything around. */
+  private burstLight(middle: THREE.Vector3, size: number, ms: number, strength: number, far: number, colour: THREE.Color): void {
+    const { blast } = this;
+    blast.sprite.position.copy(middle);
+    blast.sprite.material.color.copy(colour).multiplyScalar(9);
+    blast.sprite.material.rotation = Math.random() * 6;
+    blast.left = blast.long = ms;
+    blast.size = size;
+    const l = this.lights[1]!;
+    l.light.position.copy(middle).setY(middle.y + 0.35);
+    l.light.color.copy(colour);
+    l.light.distance = far;
+    l.left = l.long = this.calm ? 0 : ms * 3.2;
+    l.strength = strength;
   }
 
-  /** A grenade: a short fire and a cloud of dust. A flashbang: only light and thin smoke. */
+  /** Burning pieces and stones. */
+  private debris(middle: THREE.Vector3, sparks: number, stones: number, fast: number): void {
+    const out = (up: number, by: number): THREE.Vector3 => this.v.set(Math.random() - 0.5, Math.random() * up, Math.random() - 0.5).normalize().multiplyScalar(by * (0.25 + 0.75 * Math.random()));
+    for (let i = 0; i < sparks; i++) this.sparks.throw(middle, out(0.9, fast * 1.5), 0.25 + Math.random() * 0.75, 0.005, 1.4 + Math.random() * 1.6);
+    const light = brightness(middle, new THREE.Color());
+    for (let i = 0; i < stones; i++) this.chips.throw(middle, out(1.1, fast), 0.8 + Math.random() * 1.2, 0.005, 0.8 + Math.random() ** 3 * 5, this.colour.set(i % 3 === 0 ? 0x2b2622 : 0x6a645b).multiply(light));
+  }
+
+  /** Soot on the floor below. */
+  private burn(at: Vec3, wide: number): void {
+    const floor = trace(this.map.solids, [at[0], at[1] + 0.1, at[2]], [0, -1, 0], 1.2);
+    if (!floor || floor.normal[1] < 0.99) return;
+    q.setFromUnitVectors(FORWARD, this.n.set(0, 1, 0)).multiply(this.spin.setFromAxisAngle(FORWARD, Math.random() * 6));
+    this.scorch.mesh.setMatrixAt(this.scorch.next++ % this.scorch.mesh.count, m.compose(this.v.set(at[0], at[1] + 0.1 - floor.dist + 0.006, at[2]), q, scale.setScalar(wide)));
+    this.scorch.mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  /** The bomb goes off. */
+  explosion(at: Vec3): void {
+    const middle = new THREE.Vector3(at[0], at[1] + 0.8, at[2]);
+    this.burstLight(middle, 26, FX.blastMs * 0.4, FX.blastLight, 34, this.colour.set(1, 0.62, 0.28));
+    const light = brightness(middle, new THREE.Color()).multiplyScalar(FX.blastSmoke);
+    // One great fireball, and two smaller ones that make it uneven.
+    this.blasts.start(at, 19, 1.5, light);
+    for (const side of [-1, 1]) this.blasts.start([at[0] + side * (1.6 + Math.random()), at[1], at[2] + (Math.random() - 0.5) * 3], 11 + Math.random() * 3, 1.25, light);
+    this.debris(middle, 60, 70, 15);
+    this.burn(at, 8);
+  }
+
+  /** A grenade: fire, black smoke, flying stones and soot on the floor. A flashbang: only white light and thin smoke. */
   bang(at: Vec3, flash: boolean): void {
-    const middle = new THREE.Vector3(at[0], at[1] + 0.15, at[2]);
-    this.blast.sprite.position.copy(middle);
-    this.blast.left = this.blast.long = flash ? FX.grenadeMs * 0.5 : FX.grenadeMs;
-    this.blast.size = flash ? 4.5 : 6;
-    this.light(1, middle);
-    this.lights[1]!.left = this.calm ? 0 : this.blast.long * 0.45;
-    this.lights[1]!.strength = FX.grenadeLight * (flash ? 1.6 : 1);
+    const middle = new THREE.Vector3(at[0], at[1] + 0.2, at[2]);
     if (flash) {
-      for (let i = 0; i < 4; i++) this.puff([at[0] + (Math.random() - 0.5) * 0.7, at[1] + 0.2 + Math.random() * 0.5, at[2] + (Math.random() - 0.5) * 0.7], 0xd6dadc, 1 + Math.random() * 0.6, 1.1 + Math.random() * 0.5, 0.4, 0.5);
-      for (let i = 0; i < 10; i++) this.sparks.throw(middle, this.v.set(Math.random() - 0.5, Math.random() * 0.8, Math.random() - 0.5).multiplyScalar(9), 0.2 + Math.random() * 0.3, 0.005, 1.4);
+      this.burstLight(middle, 11, FX.grenadeMs * 0.5, FX.grenadeLight * 2.4, 30, this.colour.set(1, 1, 1));
+      for (let i = 0; i < 7; i++) this.puff([at[0] + (Math.random() - 0.5) * 1.1, at[1] + 0.2 + Math.random() * 0.8, at[2] + (Math.random() - 0.5) * 1.1], 0xe6eaec, 1.4 + Math.random() * 0.9, 1.3 + Math.random() * 0.7, 0.42, 0.5);
+      for (let i = 0; i < 22; i++) this.sparks.throw(middle, this.v.set(Math.random() - 0.5, Math.random() * 0.8, Math.random() - 0.5).multiplyScalar(13), 0.2 + Math.random() * 0.35, 0.005, 1.6);
+      this.burn(at, 1.1);
       return;
     }
-    for (let i = 0; i < 9; i++) {
-      const around = (i / 9) * Math.PI * 2;
-      const out = 0.2 + Math.random() * 1.1;
-      this.v.set(at[0] + Math.cos(around) * out, at[1] + 0.2 + Math.random() * 0.9, at[2] + Math.sin(around) * out);
-      this.puff(this.v.clone(), i % 3 === 0 ? 0x544a40 : 0x99938a, 1.7 + Math.random() * 1.1, 1.2 + Math.random() * 0.8, 0.7, 0.6);
-    }
-    for (let i = 0; i < 14; i++) this.sparks.throw(middle, this.v.set(Math.random() - 0.5, Math.random() * 0.8, Math.random() - 0.5).multiplyScalar(15), 0.25 + Math.random() * 0.4, 0.005, 1.9);
-    for (let i = 0; i < 16; i++) this.chips.throw(middle, this.v.set(Math.random() - 0.5, Math.random(), Math.random() - 0.5).multiplyScalar(9), 0.7 + Math.random() * 0.7, 0.005, 1 + Math.random() * 1.6, this.colour.set(0x4f4a42));
+    this.burstLight(middle, 9.5, FX.grenadeMs * 0.3, FX.grenadeLight, 24, this.colour.set(1, 0.66, 0.33));
+    this.blasts.start(at, 9, 1, brightness(middle, new THREE.Color()).multiplyScalar(FX.blastSmoke));
+    this.debris(middle, 46, 46, 11);
+    this.burn(at, 3.4);
   }
 
   puff(at: Vec3 | THREE.Vector3, colour: number, size: number, life: number, opacity: number, rise = 0.25): void {
@@ -405,7 +442,8 @@ export class Effects {
   update(dt: number): void {
     const ms = dt * 1000;
     for (const l of this.lights) {
-      l.light.intensity = l.left > 0 ? l.strength : 0;
+      // A blast dies away, the flash of a gun is just on and off.
+      l.light.intensity = l.left <= 0 ? 0 : l.long > FX.flashMs ? l.strength * (l.left / l.long) ** 1.6 : l.strength;
       l.left -= ms;
     }
     this.enemyFlash.visible = this.enemyFlashLeft > 0;
@@ -443,6 +481,8 @@ export class Effects {
       t.mesh.lookAt(this.v.copy(t.mesh.position).add(t.dir));
       t.at += FX.tracerSpeed * dt;
     }
+    this.blasts.calm = this.calm;
+    this.blasts.update(dt);
     this.shells.update(dt);
     this.chips.update(dt);
     this.sparks.update(dt);

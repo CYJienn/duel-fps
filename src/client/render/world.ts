@@ -3,6 +3,7 @@ import type { LightProbeGridWebGL } from 'three/addons/lighting/LightProbeGridWe
 import { ABOVE, LIGHT } from '../../shared/config.ts';
 import type { GameMap } from '../../shared/map.ts';
 import type { MapAssets } from './assets.ts';
+import { Festive } from './festive.ts';
 import { breathe, captureProbes, captureReflections, easeKeyLight, lampLight, lightFrom, LIGHTMAP_SCALE, newKeyLight, sunOf } from './lighting.ts';
 import { Marking } from './marking.ts';
 
@@ -43,6 +44,9 @@ export class World {
   /** Lids over everything that is cut off for the view from above, so that nobody looks into hollow walls. */
   private lids: THREE.InstancedMesh | null = null;
 
+  /** Lanterns and papers for Chinese New Year. */
+  readonly festive = new Festive();
+
   constructor() {
     this.scene.background = NIGHT;
     const { key } = this;
@@ -52,7 +56,7 @@ export class World {
     key.shadow.bias = -0.0008;
     key.shadow.radius = 3;
     this.cover(1.9);
-    this.scene.add(key, key.target, this.marking.group);
+    this.scene.add(key, key.target, this.marking.group, this.festive.root);
   }
 
   /** Takes the last map out and frees the graphics memory it used. */

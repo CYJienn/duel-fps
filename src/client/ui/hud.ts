@@ -98,6 +98,7 @@ export class Hud {
   private starLeft = 0;
   private readonly note = byId<HTMLElement>('note');
   private readonly crosshair = byId<HTMLElement>('crosshair');
+  private readonly ring = byId<HTMLElement>('fuse');
   private readonly aim = byId<HTMLElement>('aim');
   private readonly kills = byId<HTMLElement>('kills');
   /** The big gun, the pistol, the knife, the grenade and the flashbangs. */
@@ -110,7 +111,9 @@ export class Hud {
   private arrowYaw = 0;
   private noteLeft = 0;
   /** Milliseconds until we see again, and how long it takes altogether. */
-  private blindness = { left: 0, whole: 0 };
+  private blindness = { left: 0, whole: 0, soft: false };
+  /** How white the picture is, 0 to 1. */
+  white = 0;
 
   constructor() {
     this.arms = ([RIFLE, PISTOL, KNIFE, GRENADE, FLASHBANG] as const).map((slot) => {
@@ -193,11 +196,10 @@ export class Hud {
     this.red.style.setProperty('--strength', String(Math.min(0.75, 0.25 + damage / 100)));
   }
 
-  /** A flashbang. A weaker one does not end a stronger one, and 0 ends all of them. calm: dark instead of white. */
+  /** A flashbang. A weaker one does not end a stronger one, and 0 ends all of them. calm: the white comes up slowly instead of at once. */
   blind(ms: number, calm: boolean): void {
     if (ms > 0 && ms < this.blindness.left) return;
-    this.blindness = { left: ms, whole: ms };
-    this.glare.classList.toggle('calm', calm);
+    this.blindness = { left: ms, whole: ms, soft: calm };
   }
 
   message(text: string, ms = 2200): void {
@@ -304,6 +306,16 @@ export class Hud {
     this.news.hidden = bomb === '' || this.title.textContent !== '';
   }
 
+  /** The fuse of what is in the hand, or null: how much of it has burnt, and the seconds that are left. */
+  fuse(now: { share: number; seconds: number } | null): void {
+    this.ring.hidden = now === null;
+    if (!now) return;
+    this.ring.style.setProperty('--share', now.share.toFixed(3));
+    this.ring.className = now.seconds < 0.8 ? 'now' : now.share > 0.5 ? 'soon' : '';
+    set(this.ring.children[1] as HTMLElement, now.seconds.toFixed(1));
+    set(this.ring.children[2] as HTMLElement, now.seconds < 0.8 ? 'Throw it now!' : 'Let go to throw');
+  }
+
   /** Points and accuracy instead of the two scores. */
   practice(points: number, clock: string, low: boolean, hits: string): void {
     set(this.title, '');
@@ -343,9 +355,10 @@ export class Hud {
     this.crosshair.hidden = !p || p.hp <= 0 || sighted;
 
     this.blindness.left -= frameMs;
-    const white = whiteness(this.blindness.left, this.blindness.whole);
-    this.glare.hidden = white <= 0;
-    if (white > 0) this.glare.style.opacity = white.toFixed(3);
+    const { left, whole, soft } = this.blindness;
+    this.white = whiteness(left, whole) * (soft ? Math.min(1, (whole - left) / FX.softFlashMs) : 1);
+    this.glare.hidden = this.white <= 0;
+    if (this.white > 0) this.glare.style.opacity = this.white.toFixed(3);
 
     this.starLeft -= frameMs;
     if (this.starLeft <= 0) this.star.hidden = true;

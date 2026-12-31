@@ -148,10 +148,13 @@ export class Targets {
     const others = this.list.filter((o) => o !== t && o.alive).map(({ state: s }): Vec3 => [s.x, s.y, s.z]);
     const wide = (PRACTICE.viewDeg * Math.PI) / 180;
     const apart = (PRACTICE.apartDeg * Math.PI) / 180;
+    // Most of the map is too far away, and guesses there would be wasted.
+    const places = this.places.filter((p) => Math.hypot(p[0] - eye[0], p[2] - eye[2]) <= PRACTICE.far);
+    if (places.length === 0) places.push(...this.places);
     // In a corner or behind a wall there may be no good place in front, so the wishes are dropped one by one.
     for (const [angle, near, gap] of [[wide, PRACTICE.near, apart], [Math.PI, PRACTICE.near, apart], [Math.PI, 2.5, 0]] as const) {
       for (let n = 0; n < TRIES; n++) {
-        const at = this.places[Math.floor(this.random() * this.places.length)]!;
+        const at = places[Math.floor(this.random() * places.length)]!;
         const far = Math.hypot(at[0] - eye[0], at[2] - eye[2]);
         const to = yawTo(eye, at);
         if (far < near || far > PRACTICE.far || Math.abs(turn(to - yaw)) > angle) continue;

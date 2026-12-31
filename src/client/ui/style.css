@@ -96,6 +96,15 @@ html, body { margin: 0; height: 100%; background: #101316; color: var(--ink); ov
 .tag.high { padding: 0 6px 3px; background: #0b0f12b8; border-radius: 3px; }
 .tag.high i { width: 100%; min-width: 40px; }
 .tag.high::after { content: ''; position: absolute; left: 50%; top: 100%; translate: -50%; border: 7px solid transparent; border-top-color: var(--team); }
+/* The fuse of the grenade in the hand: a ring round the crosshair that fills until it goes off, and the seconds that are left. */
+#fuse { --burn: #ffd68a; position: absolute; left: 50%; top: 50%; width: 104px; height: 104px; translate: -50% -50%; text-align: center; text-shadow: 0 1px 4px #000, 0 0 2px #000; }
+#fuse.soon { --burn: #ff9d3b; }
+#fuse.now { --burn: #ff4b38; }
+#fuse svg { display: block; width: 100%; rotate: -90deg; overflow: visible; }
+#fuse circle { fill: none; stroke: #0009; stroke-width: 9; }
+#fuse circle + circle { stroke: var(--burn); stroke-width: 6; stroke-dasharray: calc(var(--share) * 100) 100; }
+#fuse b { position: absolute; left: 0; right: 0; top: calc(100% + 4px); font-size: 25px; font-variant-numeric: tabular-nums; color: var(--burn); }
+#fuse span { position: absolute; left: 50%; top: calc(100% + 35px); translate: -50%; white-space: nowrap; font-size: 14px; font-weight: 600; }
 #task { position: absolute; left: 50%; top: 69%; translate: -50%; width: min(330px, 70vw); text-align: center; font-weight: 600; text-shadow: 0 1px 4px #000; }
 #task i { display: none; height: 8px; margin-top: 8px; border-radius: 2px; background: linear-gradient(90deg, var(--accent) calc(var(--share) * 100%), #000a 0); box-shadow: 0 0 0 1px #0009; }
 #task.busy i { display: block; }
@@ -132,7 +141,7 @@ html, body { margin: 0; height: 100%; background: #101316; color: var(--ink); ov
 #shop .cash { flex: 1; font-size: 20px; color: var(--good); }
 /* The words at the start of a round would lie under it. */
 #hud.handsoff::after { content: 'Click to aim'; position: absolute; left: 50%; top: 56%; translate: -50%; padding: 6px 14px; border-radius: 4px; background: #000b; color: var(--accent); font-size: 18px; font-weight: 600; }
-#hud.shopping #middle, #hud.shopping #task, #hud.shopping #note { visibility: hidden; }
+#hud.shopping #middle, #hud.shopping #fuse, #hud.shopping #task, #hud.shopping #note { visibility: hidden; }
 .good { display: grid; grid-template-columns: auto 74px 1fr auto; align-items: center; gap: 14px; width: 100%; margin-bottom: 6px; padding: 8px 14px; text-align: left; }
 .good kbd { min-width: 24px; padding: 1px 6px; border: 1px solid #ffffff2e; border-radius: 3px; font: inherit; text-align: center; }
 .good .icon { justify-self: center; }
@@ -150,10 +159,9 @@ html, body { margin: 0; height: 100%; background: #101316; color: var(--ink); ov
 #scope::after { width: 1.5px; height: calc(2 * var(--r)); translate: -50% -50%; }
 #scope i { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: calc(2 * var(--r)); height: calc(2 * var(--r)); border-radius: 50%;
   background: linear-gradient(#000 0 0) 0 50% / 38% 5px no-repeat, linear-gradient(#000 0 0) 100% 50% / 38% 5px no-repeat, linear-gradient(#000 0 0) 50% 100% / 5px 38% no-repeat; }
-/* Blinded: white over the game, under the small map and the buttons. Dark for people who cannot bear bright flashes. */
+/* Blinded: white over the game, under the small map and the buttons. With less flashing it comes up slowly, but it is white all the same. */
 #hud[hidden] ~ #glare { display: none; }
-#glare { position: fixed; inset: 0; z-index: 1; pointer-events: none; background: #fbfdff; }
-#glare.calm { background: #20262a; }
+#glare { position: fixed; inset: 0; z-index: 1; pointer-events: none; background: #fff; }
 #kills { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .killed { display: flex; align-items: center; gap: 10px; padding: 5px 12px; background: #000000a6; border: 1px solid #ffffff1f; border-radius: 4px; font-size: 15px; font-weight: 600; animation: arrive 0.14s ease-out; transition: opacity 0.4s; }
 .killed.going { opacity: 0; }

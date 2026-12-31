@@ -207,21 +207,19 @@ Damage is multiplied by 4 for the head, 1.25 for the stomach and 0.75 for the le
 
 **With armour and a helmet you survive the first shot to the head** from the rifle and the machine gun, at any distance. The second one kills. The sniper still kills with one shot, and the pistol does the least damage.
 
-**Grenade:** goes off 1.7 seconds after the throw. It hurts enemies up to 8.5 m away, and most close to it: up to 98 without armour, about 55 with armour. Walls stop it.
+**Grenade:** the fuse burns for 3.5 seconds **from the moment you hold the button**. A ring around the crosshair fills and shows how many seconds are left. Hold it longer and it goes off sooner after the throw. **Hold it too long and it goes off in your hand.** It hurts enemies up to 12 m away, and most close to it: up to 98 without armour, about 55 with armour. Walls stop it.
 
-**Flashbang:** goes off after 1.5 seconds. Whoever looks at it from close by sees only white for a moment and needs almost 4 seconds to see well again. Turning away helps a lot. With **less shake and flash** in the settings the picture turns dark instead of white.
+**Flashbang:** the same, with a fuse of 2.4 seconds. Whoever looks at it within 12 m sees only white for a moment and needs about 4 seconds to see well again. It still works 46 m away, but weaker. Turning away helps a lot. With **less shake and flash** in the settings the white comes up slowly instead of at once.
 
 ### On the screen
 
-- **Top right:** the small map with you, your team, the zones, and enemies that somebody in your team sees. Below it are the name of the place and your ping, then every kill for 5 seconds: whoever killed stands at the left, whoever helped with at least 40 damage right after them with a +, then the weapon and who was killed. On a phone these lines are beside the map. Crosses mark who has fallen: team-mates in their colour, enemies in red. Signs show what you hear and what flies:
+- **Top right:** the small map with you, your team, the zones, and enemies that somebody in your team sees. Below it are the name of the place and your ping, then every kill for 5 seconds: whoever killed stands at the left, whoever helped with at least 40 damage right after them with a +, then the weapon and who was killed. On a phone these lines are beside the map. Crosses mark who has fallen: team-mates in their colour, enemies in red. **Steps, shots, grenades and flashbangs of enemies are never on it: you have to hear them.** These signs can be seen:
 
   | Sign | Meaning |
   |---|---|
-  | Two feet | Steps of an enemy, close enough to be heard |
-  | A gun | An enemy has fired there |
-  | A round grenade or a tube | A grenade or a flashbang on its way: white from your team, red from the enemy, as soon as somebody could see or hear it |
+  | A round grenade or a tube, green | A grenade or a flashbang from your own team on its way |
+  | A star, green | It has gone off there |
   | A bomb in a red circle | The bomb. Until it is planted only the attackers see it. Once it is planted it blinks for everybody |
-  | A star, orange or white | A grenade or a flashbang has gone off there |
 - **Top middle:** the score, the time, and who is still alive.
 - **Bottom left:** your money, health and armour.
 - **Bottom right:** your weapons with their keys. The one in your hand glows. Your ammunition is below.
