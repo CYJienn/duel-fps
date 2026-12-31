@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { TEAM, type Team } from '../../shared/config.ts';
-import { BANDS, EYE_COLOURS, GUN_COLOURS, HAIR_COLOURS, HAIRS, SHIRTS, SHOES, SKINS, type Look, type Paint } from '../../shared/look.ts';
+import { BANDS, EYE_COLOURS, GUN_COLOURS, HAIR_COLOURS, HAIRS, SHIRTS, SHOES, SKINS, type BodyKind, type Look, type Paint } from '../../shared/look.ts';
 
 /** The colour of each team, on armbands, helmets, names and the small map. */
 export const TEAM_COLOURS = ['#35c4cf', '#ff9a3d'] as const satisfies readonly string[] & { length: typeof TEAM.names.length };
@@ -11,12 +11,15 @@ export const TEAM_COLOURS = ['#35c4cf', '#ff9a3d'] as const satisfies readonly s
  * divided by this and multiplied by the tone, so pores, lips and shade stay where they are.
  */
 const FACES: Readonly<Record<string, readonly [number, number, number]>> = {
-  'soldier-head': [0.41, 0.153, 0.071], 'woman-head': [0.41, 0.153, 0.071],
+  'soldier-head': [0.41, 0.153, 0.071], 'woman-head': [0.56, 0.255, 0.1],
 };
 /** How much of the team's colour each part takes: a little on the clothes, much on the helmet. The pattern stays. */
 const DYE: Readonly<Record<string, number>> = { body: 0.16, equipment: 0.42, helmet: 0.7 };
 /** How bright the pictures of the uniform and of the guns are on average, as linear light. */
 const GREY = { cloth: 0.062, gun: 0.032 } as const;
+
+/** The hair was made on the man's head. The skull of the woman is his, a little smaller: SKULL in tools/bake/build_woman.py. */
+const HAIR_FIT: Readonly<Record<BodyKind, number>> = { male: 1, female: 0.935 };
 
 type Standard = THREE.MeshStandardMaterial;
 interface Style {
@@ -32,8 +35,11 @@ export class Wardrobe {
   private readonly origin = new Map<THREE.Material, Standard>();
   private readonly styles = new Map<string, Style>();
   private hairs: Standard | null = null;
+  private eyes: Readonly<Record<BodyKind, THREE.Vector3>> | null = null;
 
-  setHair(hair: GLTF): void {
+  /** eyes: the point between them on each body, before anybody has moved. */
+  setHair(hair: GLTF, eyes: Readonly<Record<BodyKind, THREE.Vector3>>): void {
+    this.eyes = eyes;
     hair.scene.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
       this.hairs = o.material as Standard;
@@ -43,14 +49,13 @@ export class Wardrobe {
 
   /** Puts the chosen hair on this mesh, which hangs on the head. Under a helmet only the ends of long hair are left. */
   comb(mesh: THREE.Mesh, look: Look, helmet: boolean): void {
-    const name = `${HAIRS[look.hair]}${helmet ? '-low' : ''}`;
-    // The styles were made on the man's head. A body with a file of its own can have its own.
-    const style = this.styles.get(`hair-${look.body}-${name}`) ?? this.styles.get(`hair-male-${name}`);
+    const style = this.styles.get(`hair-male-${HAIRS[look.hair]}${helmet ? '-low' : ''}`);
     mesh.visible = style !== undefined;
     if (!style) return;
     mesh.geometry = style.geometry;
-    mesh.position.copy(style.position);
-    mesh.scale.copy(style.scale);
+    const fit = HAIR_FIT[look.body];
+    mesh.position.copy(style.position).sub(this.eyes!.male).multiplyScalar(fit).add(this.eyes![look.body]);
+    mesh.scale.copy(style.scale).multiplyScalar(fit);
     mesh.material = this.get(`hair ${look.hairColour}`, this.hairs!, (m) => paintHair(m, HAIR_COLOURS[look.hairColour]![1]!));
   }
 
@@ -59,7 +64,7 @@ export class Wardrobe {
     const from = this.origin.get(now) ?? (now as Standard);
     const face = FACES[from.name];
     const kind = Object.keys(DYE).find((k) => from.name.endsWith(k));
-    if (face) return this.get(`${from.uuid} ${look.skin} ${look.hair} ${look.hairColour} ${look.eyeColour}`, from, (m) => paintSkin(m, face, look));
+    if (face) return this.get(`${from.uuid} ${look.skin} ${look.hair} ${look.hairColour} ${look.eyeColour}`, from, (m) => paintSkin(m, face, look, from.name.startsWith('woman')));
     if (kind === 'body') return this.get(`${from.uuid} ${team} ${look.shirt} ${look.shoes} ${look.bands}`, from, (m) => paintCloth(m, team, look));
     if (kind) return team === null ? from : this.get(`${from.uuid} ${team}`, from, (m) => paintTeam(m, team, kind));
     if (GUNS.has(from.name)) return this.get(`${from.uuid} ${look.gun}`, from, (m) => paintGun(m, GUN_COLOURS[look.gun]!));
@@ -98,24 +103,35 @@ const paint = ([, hex]: Paint): THREE.Vector4 => {
 };
 
 /** Only what has the colour of skin takes the tone: eyes, straps and collars stay as they are. */
-function paintSkin(m: Standard, face: readonly [number, number, number], look: Look): void {
+function paintSkin(m: Standard, face: readonly [number, number, number], look: Look, woman: boolean): void {
   const to = new THREE.Color(SKINS[look.skin]!);
   const style = HAIRS[look.hair]!;
   // A shaved head keeps a shadow of its hair. Under longer hair the scalp is dark, so that no gap shows.
   const share = style === 'shaved' ? 0.12 : style === 'mohawk' ? 0.16 : 0.88;
   const hair = new THREE.Color(HAIR_COLOURS[look.hairColour]![1]!).multiplyScalar(style === 'shaved' || style === 'buzz' || style === 'mohawk' ? 1 : 0.6);
-  edit(m, 'skin', {
-    skinRatio: { value: new THREE.Vector3(to.r / face[0], to.g / face[1], to.b / face[2]) },
+  edit(m, woman ? 'skin of a woman' : 'skin of a man', {
+    skinTone: { value: to }, skinRatio: { value: new THREE.Vector3(to.r / face[0], to.g / face[1], to.b / face[2]) },
     hairPaint: { value: new THREE.Vector4(hair.r, hair.g, hair.b, share) },
     eyePaint: { value: paint(EYE_COLOURS[look.eyeColour]!) },
-  }, 'uniform vec3 skinRatio;\nuniform vec4 hairPaint;\nuniform vec4 eyePaint;', `
+  }, 'uniform vec3 skinTone;\nuniform vec3 skinRatio;\nuniform vec4 hairPaint;\nuniform vec4 eyePaint;', `
         vec3 c = diffuseColor.rgb;
         light = max( max( c.r, c.g ), c.b );
         float warm = ( c.r - c.b ) / max( light, 0.001 );
         float isSkin = smoothstep( 0.28, 0.5, warm ) * smoothstep( 0.03, 0.09, light );
         // The lower left corner of the picture holds the eyes and the inside of the mouth.
-        isSkin *= 1.0 - max( step( 0.72, vMapUv.y ), step( 0.59, vMapUv.y ) * step( vMapUv.x, 0.17 ) );
+        float inside = max( ${woman ? 'step( 0.85, vMapUv.y ) * step( vMapUv.x, 0.33 )' : 'step( 0.72, vMapUv.y )'}, step( 0.59, vMapUv.y ) * step( vMapUv.x, ${woman ? '0.21' : '0.17'} ) );
+        isSkin *= 1.0 - inside;
         // Very light and very dark tones are pulled in a little: a real face is never plain white or black.
+        ${woman ? WOMAN_HAIR : MAN_HAIR}
+        // The ring of the eye takes the colour. Its black middle and the reflections in it stay.
+        float iris = 1.0 - smoothstep( 0.0150, 0.0178, distance( vMapUv, vec2( 0.2633, 0.9322 ) ) );
+        c = mix( c, eyePaint.rgb * min( light * 9.0, 1.5 ), iris * ( 1.0 - smoothstep( 0.35, 0.6, light ) ) );
+        // The lids shade the eyes, which the picture does not show.
+        float eye = step( 0.83, vMapUv.y ) * step( 0.18, vMapUv.x ) * step( vMapUv.x, 0.36 );
+        diffuseColor.rgb = mix( c * ( 1.0 - ( 0.45 - 0.25 * iris ) * eye ), tone, max( isSkin, hair ) );`);
+}
+
+const MAN_HAIR = `
         // The beard in the picture is meant for darker skin. On light skin its shadow would look like dirt.
         float beard = smoothstep( 0.29, 0.35, vMapUv.y ) * ( 1.0 - smoothstep( 0.56, 0.62, vMapUv.y ) );
         vec3 tone = min( c * skinRatio * mix( 1.0, pow( clamp( light / 0.41, 0.12, 1.0 ), -0.42 ), beard ), vec3( 0.9 ) );
@@ -124,14 +140,18 @@ function paintSkin(m: Standard, face: readonly [number, number, number], look: L
         float line = at.x < 0.155 ? 0.148 : at.x < 0.2 ? mix( 0.148, 0.31, ( at.x - 0.155 ) / 0.045 ) : mix( 0.33, 0.415, ( at.x - 0.2 ) / 0.3 );
         float hair = 1.0 - smoothstep( line - 0.02, line + 0.012, at.y );
         hair *= smoothstep( 0.85, 1.15, length( ( at - vec2( 0.252, 0.345 ) ) / vec2( 0.05, 0.062 ) ) );
-        tone = mix( tone, hairPaint.rgb * ( 0.45 + 4.5 * light ), hairPaint.a * hair );
-        // The ring of the eye takes the colour. Its black middle and the reflections in it stay.
-        float iris = 1.0 - smoothstep( 0.0150, 0.0178, distance( vMapUv, vec2( 0.2633, 0.9322 ) ) );
-        c = mix( c, eyePaint.rgb * min( light * 9.0, 1.5 ), iris * ( 1.0 - smoothstep( 0.35, 0.6, light ) ) );
-        // The lids shade the eyes, which the picture does not show.
-        float eye = step( 0.83, vMapUv.y ) * step( 0.18, vMapUv.x );
-        diffuseColor.rgb = mix( c * ( 1.0 - ( 0.45 - 0.25 * iris ) * eye ), tone, max( isSkin, hair ) );`);
-}
+        tone = mix( tone, hairPaint.rgb * ( 0.45 + 4.5 * light ), hairPaint.a * hair );`;
+/** Her picture shows long dark hair. Its fine edge at the forehead stays, and below it is a scalp in the colour of the skin. */
+const WOMAN_HAIR = `
+        vec3 tone = min( c * skinRatio, vec3( 0.9 ) );
+        vec2 at = vec2( abs( vMapUv.x - 0.5 ), vMapUv.y );
+        float hair = 1.0 - smoothstep( 0.045, 0.15, light );
+        // Not the eyes, the nostrils and the mouth, nor the shade in the ears.
+        hair *= smoothstep( 0.92, 1.06, length( ( at - vec2( 0.0, 0.30 ) ) / vec2( 0.20, 0.17 ) ) );
+        hair *= smoothstep( 0.80, 1.05, length( ( at - vec2( 0.252, 0.350 ) ) / vec2( 0.047, 0.068 ) ) );
+        hair *= 1.0 - inside;
+        vec3 scalp = mix( skinTone * 0.8, hairPaint.rgb * ( 0.4 + 24.0 * light ), hairPaint.a );
+        tone = mix( tone, scalp, hair );`;
 
 const TEAM_CODE = (kind: string): string => `
         light = dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );

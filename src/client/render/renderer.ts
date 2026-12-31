@@ -2,7 +2,7 @@ import type { EffectComposer } from 'postprocessing';
 import * as THREE from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { LIGHT, QUALITY, VIEW, type Quality, type Team } from '../../shared/config.ts';
-import { DEFAULT_LOOK, type Look } from '../../shared/look.ts';
+import { BODIES, DEFAULT_LOOK, type BodyKind, type Look } from '../../shared/look.ts';
 import { MAPS, type MapId } from '../../shared/map.ts';
 import type { BodyView } from '../net/interpolation.ts';
 import { loadAssets, loadMap, type Assets } from './assets.ts';
@@ -51,7 +51,7 @@ export class Renderer {
   private wanted: MapId | null = null;
   private working: Promise<void> | null = null;
   /** A soldier that has never moved, for making more of them. */
-  private another: (() => OpponentModel) | null = null;
+  private another: ((kind: BodyKind) => OpponentModel) | null = null;
 
   constructor(canvas: HTMLCanvasElement, quality: Quality | null, phone = false) {
     this.phone = phone;
@@ -128,22 +128,23 @@ export class Renderer {
 
   /** Soldiers, guns and hands, which every map uses. */
   private async prepare(assets: Assets): Promise<void> {
-    const { soldier } = assets;
-    measure(soldier.scene);
-    this.wardrobe.setHair(assets.hair);
+    const { soldier, woman } = assets;
+    this.wardrobe.setHair(assets.hair, { male: measure(soldier.scene), female: measure(woman.scene) });
     this.viewmodel.setModels(soldier, assets, this.wardrobe);
     this.floor.setModels(assets);
     await breathe();
-    const still = clone(soldier.scene);
-    this.another = () => {
-      const body = new OpponentModel();
-      body.setModel({ ...soldier, scene: clone(still) as THREE.Group }, assets, this.wardrobe);
+    // She moves like him, but her joints stay where hers are.
+    const hers = soldier.animations.map((c) => new THREE.AnimationClip(c.name, c.duration, c.tracks.filter((t) => t.name.endsWith('.quaternion') || t.name.endsWith('Pelvis.position'))));
+    const still = { male: soldier, female: { ...woman, animations: hers } } as const;
+    this.another = (kind) => {
+      const body = new OpponentModel(kind);
+      body.setModel({ ...still[kind], scene: clone(still[kind].scene) as THREE.Group }, assets, this.wardrobe);
       this.world.scene.add(body.root);
       this.bodies.push(body);
       return body;
     };
-    // One of each team, so that every material is ready before somebody is seen. One of them has hair.
-    for (const team of [0, 1] as const) this.another().dress(team, { ...DEFAULT_LOOK, hair: 1 + team });
+    // One of each kind and team, so that every material is ready before somebody is seen. One of them has hair.
+    for (const team of [0, 1] as const) this.another(BODIES[team]).dress(team, { ...DEFAULT_LOOK, body: BODIES[team], hair: 1 + team });
     await breathe();
     this.setQuality(this.quality);
   }
@@ -166,14 +167,16 @@ export class Renderer {
       this.bySeat.delete(seat);
     }
     for (const [seat, view] of views) {
+      const { team, look } = dress(seat);
       let body = this.bySeat.get(seat);
-      if (!body) {
+      if (body?.kind !== look.body) {
+        // Nobody yet, or somebody has just chosen the other one.
+        body?.update(null, seconds);
         const taken = new Set(this.bySeat.values());
-        const free = this.bodies.find((b) => !taken.has(b)) ?? this.another?.();
+        const free = this.bodies.find((b) => b.kind === look.body && !taken.has(b)) ?? this.another?.(look.body);
         if (!free) continue;
         this.bySeat.set(seat, (body = free));
       }
-      const { team, look } = dress(seat);
       body.dress(team, look);
       body.update(view, seconds);
     }

@@ -230,7 +230,7 @@ describe('sound files', () => {
     }
     for (const [, name] of Object.values(RELOAD_SOUNDS).flat()) expect(list[name], name).toBeDefined();
     for (const name of ['rifle-deploy', 'pistol-deploy', 'jump', 'shell', 'hit-body', 'hit-armour', 'hit-head', 'kill', 'hurt',
-      'signal-start', 'signal-planted', 'signal-defused', 'signal-won', 'signal-lost', 'bomb-hands', 'bomb-beep', 'bomb-blast', 'bomb-rumble']) expect(list[name], name).toBeDefined();
+      'voice-ace', 'signal-start', 'signal-planted', 'signal-defused', 'signal-won', 'signal-lost', 'bomb-hands', 'bomb-beep', 'bomb-blast', 'bomb-rumble']) expect(list[name], name).toBeDefined();
   });
 
   it('no clip overlaps another one', () => {

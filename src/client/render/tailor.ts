@@ -15,9 +15,10 @@ interface Face {
 
 /**
  * Finds out where shirt, shoes and wrists are, and where eyes, nose and mouth are. Works on every body with these bones,
- * because it asks the skeleton. Once for each file, before anybody has moved.
+ * because it asks the skeleton. Once for each file, before anybody has moved. Returns the point between the eyes.
  */
-export function measure(scene: THREE.Object3D): void {
+export function measure(scene: THREE.Object3D): THREE.Vector3 {
+  const between = new THREE.Vector3();
   scene.updateMatrixWorld(true);
   scene.traverse((o) => {
     if (!(o instanceof THREE.SkinnedMesh)) return;
@@ -30,8 +31,10 @@ export function measure(scene: THREE.Object3D): void {
     if (kind === 'head') {
       const face: Face = { metres, eyes: [at('LEye'), at('REye')], nose: at('MNose'), mouth: at('LMouthCorner').add(at('RMouthCorner')).multiplyScalar(0.5) };
       o.geometry.userData.face = face;
+      between.addVectors(...face.eyes).multiplyScalar(0.5);
     } else if (kind === 'body') wear(o.geometry, metres, (['L', 'R'] as const).map((s) => [at(`${s}_Forearm`), at(`${s}_Hand`)] as const));
   });
+  return between;
 }
 
 /** Adds to every corner which piece of clothing it belongs to, and how far along the forearm it is: 0 at the elbow, 1 at the wrist. */

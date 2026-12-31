@@ -217,6 +217,7 @@ tools/assets/download.mjs 4  downloads the free files again and checks them
 tools/bake/build_map.py   4  builds the look of Depot and bakes its light
 tools/bake/outdoor.py     9  the same for Harbour and Old Town, with sun and sky. kit.py and patterns.py belong to it
 tools/bake/build_soldier.py  4  soldier, animation clips, first-person arms and gloves
+tools/bake/build_woman.py 12  the woman, on the skeleton of the soldier. soldiers.py belongs to it
 tools/bake/build_gear.py  8  the knife and the red dot sight
 tools/bake/build_arms.py  10  the sniper and the machine gun. shapes.py belongs to both
 tools/import-guns.mjs     5  turns the two downloaded guns into the game's own parts and points
@@ -224,6 +225,7 @@ tools/bake/bake.sh        4  runs the builds. lib.py, room.py, preview.sh and ch
 tools/look/               4  takes pictures, measures brightness and speed without a match
 tools/optimise-assets.mjs 4  compresses models and textures
 tools/audio/pack.py       5  cuts, layers and packs the sounds (runs in Blender)
+tools/audio/voice.py     11  turns a spoken "ace" into a shout
 public/              only optimised assets
 assets-src/          original downloads, never published
 ```
@@ -887,7 +889,7 @@ The test with friends and bots failed once meanwhile. It counted every body on t
 | No bots on empty places by themselves. "Add bots" or "fill with bots", with a level for each | **Add bot** on every empty place, **Fill with bots**, **Remove all bots**, and a list with the four levels beside every bot. The buttons Easy to Expert set all bots at once. Only the host can do it |
 | Hair, eyes, nose and mouth | Eleven hair styles, twelve hair colours, five shapes each for eyes, nose and mouth, eight eye colours |
 | Colours of shirt, shoes, guns, wristbands | Ten for each. The wristbands and the gun are also in your own hands |
-| The woman | **Still the male soldier.** The research is in [reports/](reports/), "Female soldier and character options". It needs a download of 133 MB, see section 9 |
+| The woman | Came the same day, see the next heading |
 | Another key for the table of players | It is in the list of keys, normally Tab |
 | A planted bomb keeps the round going, with a countdown | The rule was already so on the server; a test now holds it. New: the clock counts the 40 seconds down for everybody, and the defenders read "Nobody guards the bomb any more" |
 | A bomb symbol on the small map, blinking once planted | A white bomb in a red circle. Before the plant only the attackers get it from the server. Afterwards it blinks for everybody, about twice a second, with a ring that runs outwards |
@@ -898,7 +900,7 @@ The test with friends and bots failed once meanwhile. It counted every body on t
 - **Hair** grows in Blender from the shape of the head (`tools/bake/build_hair.py`): flat strips with painted strands. 0.7 MB for all styles, 2,300 to 4,400 triangles each. Under a helmet other, much smaller pieces are used.
 - **Faces:** the corners around eyes, nose and mouth move by up to a centimetre when somebody is dressed. The code finds them by the bones of the face, so it will work for another head too. Nothing is worked out while playing.
 - **Colours** are numbers in the shader, no new pictures. Turquoise and orange are not offered for shirts, and nothing nearly black or white. A test checks that.
-- **The shout** is worked out by `tools/audio/voice.py`: a throat, a mouth and breath, one voice in front and three behind. Nobody was recorded. A small speech recogniser (PocketSphinx) hears "ace" as the best of 25 similar words. No person has judged it yet.
+- **The shout** was worked out by our own code, without any recording. You found it awful. It was replaced on the same day, see the next heading.
 
 **Decided for you:** when somebody leaves in the middle of a match, a bot still finishes it for them, and then the place is empty. Somebody who comes late gets an empty place at the start of the next round, with the average money of the team. There is no ACE in 1v1, because every round would have one.
 
@@ -907,6 +909,33 @@ The test with friends and bots failed once meanwhile. It counted every body on t
 **Not tested:** the frame rate on a real graphics chip with ten different people, a real phone, several real people in one match.
 
 **Found while testing:** with the table on another key, Tab made the browser jump to its next button and freed the mouse in the middle of a fight. Tab now stays in the game also when it does nothing.
+
+### The female soldier and a new ACE shout (31 December 2026)
+
+**The woman** is `Military_Female_02` from Microsoft Rocketbox (MIT). `tools/bake/build_woman.py` prepares her:
+
+- She stands on the skeleton of the man, so his movements, guns and hands fit her, and she is as tall as he is. Her shoulders are 2 cm narrower on each side.
+- Her own hair in the model was a fixed bun. It is gone, so all eleven styles and twelve colours work for her too. If you choose "Female" and have not chosen any hair, she gets a ponytail.
+- All faces, skins, shirts, shoes, wristbands and guns work for her. The flags, the name tag and the hair clip in the model were removed.
+- She has 12,900 triangles, the man 24,600 with the arms of the player. Her file is 1.9 MB. **Everybody now downloads 1.9 MB more at the first visit** (Depot: 30 MB with everything).
+- Half of the bots are women.
+
+**Is it fair?** The server uses the same shapes for both. How well they fit the picture was measured in 19 poses with `tools/look/heads.mjs`:
+
+| | Shots at the drawn head that count as a headshot | Shots in the head shape that pass beside the drawn person |
+|---|---|---|
+| Man, helmet | 89% | 8% |
+| Woman, helmet | 92% | 11% |
+| Man, no helmet | 91% | 9% |
+| Woman, no helmet | 96% | 20% |
+
+Her head is a little smaller, so a shot that passes 1 to 2 cm beside it more often still counts. The chance to hit her head shape is the same as his.
+
+**The ACE shout.** You sent a link to the ACE of Valorant. That recording belongs to Riot Games, and the page with it gives no permission, so it cannot be in a game that is online for everybody. The new shout is a voice that sounds like a person: Kokoro, a computer voice with a free licence (Apache 2.0), spoke the word, and `tools/audio/voice.py` makes it higher, longer and louder, with an echo and a low hit. There are three versions: one man, one woman, a team. **The man is in the game.** A speech recogniser (Whisper) understands "Ace" in the file of the game, and in the woman's version. In the team version it does not. Nobody has judged by ear yet: that is up to you.
+
+**Tests in the cloud:** 270 unit tests and 49 server tests pass (one new test compares every joint of the two skeletons). All 40 browser tests passed in one run of 26.6 minutes, with `DUEL_NO_PICTURE=1`. Real pictures of her with every hair style and every gun, standing, crouching, running and reloading, and of the character page on laptop and phone, were looked at one by one.
+
+**Not tested:** the frame rate on a real graphics chip, a real phone, several real people in one match.
 
 ---
 
@@ -947,15 +976,11 @@ You no longer need to ask the uploader about the arms in those files. We use the
 
 The weapons get invented names in the game, and any maker logos are removed.
 
-### Still open: the female soldier
-
-Everything else about the character page is done. The code already takes a hair file with styles for a second head.
-
-**Needs your OK before I download it.** From [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox/tree/master/Assets/Avatars/Professions/Military_Female_02), MIT licence, about 133 MB together, into `assets-src/opponent-female/`: `Military_Female_02.fbx` (0.8 MB) and the twelve pictures `sf004_*.tga` in the folder `Textures` (132 MB).
-
 ### No login
 
 Downloaded with your OK in phase 4: 5, 7, 8 and 9, and also [corrugated_iron](https://polyhaven.com/a/corrugated_iron) and [wood_planks](https://polyhaven.com/a/wood_planks) (both CC0). 6 was not needed.
+
+Downloaded with your OK on 31 December, 133 MB from [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox/tree/master/Assets/Avatars/Professions/Military_Female_02) (MIT): the female soldier.
 
 Downloaded with your OK in phase 5, 201 MB from opengameart.org: 10, 11 without the Kenney pack, and also [footsteps on different surfaces](https://opengameart.org/content/footsteps-on-different-surfaces) (CC BY 3.0) and [20 recorded sounds by DailySounds](https://opengameart.org/content/real-foley-sfx-20-recorded-sounds) (CC BY 4.0). `CREDITS.md` names every author.
 

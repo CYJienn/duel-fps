@@ -1,6 +1,6 @@
 import { BOT_LEVELS, isBotLevel, PRACTICE, QUALITY, SOUND, TEAM, TOUCH, VIEW, type BotLevel, type Mode, type Quality, type TeamSize } from '../../shared/config.ts';
 import {
-  BANDS, BODIES, EYE_COLOURS, EYES, GUN_COLOURS, HAIR_COLOURS, HAIRS, lookFrom, MOUTHS, NOSES, SHIRTS, SHOES, SKINS, type BodyKind, type Choice, type Look, type Paint,
+  BANDS, BODIES, EYE_COLOURS, EYES, GUN_COLOURS, HAIR_COLOURS, HAIRS, lookFrom, MOUTHS, NOSES, SHIRTS, SHOES, SKINS, usualHair, type BodyKind, type Choice, type Look, type Paint,
 } from '../../shared/look.ts';
 import { MAP_IDS, MAPS } from '../../shared/map.ts';
 import { clamp } from '../../shared/math.ts';
@@ -109,11 +109,7 @@ export function levelPick(seat: number, now: BotLevel, set: (level: BotLevel) =>
   return pick;
 }
 
-const BODY_TEXT: Record<BodyKind, readonly [string, string]> = {
-  male: ['Male', ''],
-  // Take this text away when public/assets has the female soldier.
-  female: ['Female', 'Stand-in: the female soldier is not in the game yet, so everybody sees the male one for now.'],
-};
+const BODY_TEXT: Record<BodyKind, readonly [string, string]> = { male: ['Male', ''], female: ['Female', ''] };
 /** Many colours, or names of shapes, in a grid. */
 function grid(name: string, title: string, options: readonly (readonly [label: string, colour: string | null])[], now: number, set: (i: number) => void, shown: boolean): HTMLElement {
   const wide = shown && options.length > 5 ? '' : ` in${options.length > 10 ? 6 : options.length === 8 ? 4 : 5}`;
@@ -150,7 +146,11 @@ export function lookControls(change: () => void): HTMLElement[] {
   const shapes = (what: Choice, title: string, list: [string, null][]): HTMLElement => grid(what, title, list, look[what], set(what), true);
   const pages: Record<Part, () => HTMLElement[]> = {
     body: () => [
-      oneOf('body', 'Gender', Object.fromEntries(BODIES.map((b) => [b, BODY_TEXT[b]])) as typeof BODY_TEXT, look.body, set('body')),
+      oneOf('body', 'Gender', Object.fromEntries(BODIES.map((b) => [b, BODY_TEXT[b]])) as typeof BODY_TEXT, look.body, (body) => {
+        // Whoever has not chosen any hair yet gets what suits.
+        if (look.hair === usualHair(look.body)) look.hair = usualHair(body);
+        set('body')(body);
+      }),
       grid('skin', 'Skin colour', SKINS.map((tone, i) => [`Skin tone ${i + 1} of ${SKINS.length}, from light to dark`, tone]), look.skin, set('skin'), false),
     ],
     hair: () => [shapes('hair', 'Hair style', HAIRS.map((s) => [HAIR_TEXT[s], null])), colours('hairColour', 'Hair colour', HAIR_COLOURS)],

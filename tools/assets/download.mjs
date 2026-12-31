@@ -8,7 +8,8 @@ const headers = { 'User-Agent': 'asset-downloader' };
 const TEXTURES = ['concrete_floor_03', 'concrete_wall_008', 'painted_concrete_02', 'painted_plaster_wall', 'rusty_painted_metal', 'metal_plate', 'corrugated_iron', 'wood_planks'];
 const PROPS = ['wooden_crate_02', 'wooden_military_crate', 'Barrel_02', 'barrel_03', 'steel_frame_shelves_01', 'concrete_road_barrier_02', 'rollershutter_door', 'modular_industrial_pipes_01'];
 const ANIMATIONS = ['m_idle_neutral_01', 'm_walk_neutral', 'm_run_neutral', 'm_crouch_idle'];
-const SOLDIER = 'Military_Male_04';
+/** Folder in assets-src, and the avatar in it. */
+const SOLDIERS = { opponent: 'Military_Male_04', 'opponent-female': 'Military_Female_02' };
 
 const OGA = 'https://opengameart.org/sites/default/files/';
 const SOUNDS = {
@@ -53,13 +54,16 @@ await Promise.all([
   (async () => {
     const repo = 'https://github.com/microsoft/Microsoft-Rocketbox/raw/master/';
     const { tree } = await json('https://api.github.com/repos/microsoft/Microsoft-Rocketbox/git/trees/master?recursive=1');
-    const base = `Assets/Avatars/Professions/${SOLDIER}/`;
     for (const { path, type } of tree) {
       if (type !== 'blob') continue;
       const name = path.split('/').pop();
-      const wanted = path === 'LICENSE.md' || path === `${base}Export/${SOLDIER}.fbx` || path.startsWith(`${base}Textures/`)
-        || (path.startsWith('Assets/Animations/') && ANIMATIONS.includes(name.replace('.max.fbx', '')));
-      if (wanted) add(`opponent/${name}`, repo + path.split('/').map(encodeURIComponent).join('/'));
+      const from = repo + path.split('/').map(encodeURIComponent).join('/');
+      for (const [folder, soldier] of Object.entries(SOLDIERS)) {
+        const base = `Assets/Avatars/Professions/${soldier}/`;
+        if (path === 'LICENSE.md' || path === `${base}Export/${soldier}.fbx` || path.startsWith(`${base}Textures/`)) add(`${folder}/${name}`, from);
+      }
+      // Both walk alike: the same hit areas have to fit.
+      if (path.startsWith('Assets/Animations/') && ANIMATIONS.includes(name.replace('.max.fbx', ''))) add(`opponent/${name}`, from);
     }
   })(),
 ]);

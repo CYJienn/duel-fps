@@ -132,8 +132,11 @@ export interface HeadCheck { foe: NonNullable<Shot['foe']>; from: [number, numbe
 const HALF = 26;
 function heads({ foe: f, from }: HeadCheck): { centre: number[]; size: number[]; views: { aim: number[]; cells: string }[] } {
   person(null, 0);
+  dress = { team: 1, look: { ...DEFAULT_LOOK, ...f.look } };
   const steps = Math.round((f.seconds ?? 1) * 60);
   const view = { y: f.y, yaw: f.yaw, pitch: f.pitch ?? 0, crouch: f.crouch ?? 0, slot: f.slot ?? 0, alive: true, helmet: !f.bare, tick: 0, x: 0, z: 0 };
+  // A long reload begins at the very first step, and somebody has to be there for it.
+  person(view, 0);
   for (let i = -60; i <= steps; i++) {
     const t = (i - steps) / 60;
     Object.assign(view, { x: f.x + (f.vx ?? 0) * t, z: f.z + (f.vz ?? 0) * t });

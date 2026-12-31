@@ -50,11 +50,15 @@ export type Look = { body: BodyKind } & Record<Choice, number>;
 
 export const DEFAULT_LOOK: Readonly<Look> = { body: 'male', skin: 3, hair: 1, hairColour: 0, eyes: 0, eyeColour: 0, nose: 0, mouth: 0, shirt: 0, shoes: 0, gun: 0, bands: 0 };
 
+/** The hair of somebody who has not chosen any. */
+export const usualHair = (body: BodyKind): number => (body === 'female' ? HAIRS.indexOf('ponytail') : DEFAULT_LOOK.hair);
+
 /** Whatever arrives from a browser or from storage becomes a look that exists. */
 export function lookFrom(raw: unknown): Look {
   const o = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
   const look: Look = { ...DEFAULT_LOOK };
   if (BODIES.includes(o.body as BodyKind)) look.body = o.body as BodyKind;
+  look.hair = usualHair(look.body);
   for (const c of CHOICES) {
     const n = o[c];
     if (typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < LISTS[c].length) look[c] = n;

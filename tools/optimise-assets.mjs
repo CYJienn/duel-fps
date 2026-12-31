@@ -22,7 +22,8 @@ const mb = (f) => `${(statSync(f).size / 1e6).toFixed(2)} MB`;
 
 // Longest side in pixels for each texture: [colour, relief, roughness]. Chosen so every surface has 400 to 800 pixels per metre.
 const SIZES = { floor: [1536, 1024, 512], concrete: [1536, 1024, 512], plaster: [1024, 1024, 512], dark: [1024, 1024, 512], teal: [1024, 1024, 512], orange: [1024, 1024, 512], wood: [1024, 1024, 512],
-  'soldier-body': [2048, 2048, 512], 'soldier-head': [1024, 512, 256], 'soldier-glove': [512, 512, 256], 'soldier-helmet': [1024, 1024, 256], 'soldier-equipment': [1024, 512, 256], hair: [512, 512, 256], rifle: [2048, 2048, 1024], pistol: [1024, 1024, 512], 'pistol-2': [1024, 1024, 512], gear: [1024, 1024, 512], arms: [2048, 1024, 512],
+  'soldier-body': [2048, 2048, 512], 'soldier-head': [1024, 512, 256], 'soldier-glove': [512, 512, 256], 'soldier-helmet': [1024, 1024, 256], 'soldier-equipment': [1024, 512, 256],
+  'woman-body': [2048, 1024, 256], 'woman-head': [1024, 512, 256], 'woman-helmet': [1024, 512, 256], 'woman-equipment': [1024, 512, 256], hair: [512, 512, 256], rifle: [2048, 2048, 1024], pistol: [1024, 1024, 512], 'pistol-2': [1024, 1024, 512], gear: [1024, 1024, 512], arms: [2048, 1024, 512],
   // Things that stand along the walls. Each of them is there once in the file, however often it is seen.
   wooden_military_crate: [512, 512, 256], wooden_crate_02: [512, 512, 256], modular_industrial_pipes_01_group01: [512, 512, 256], 'modular_industrial_pipes_01_group02.001': [512, 512, 256],
   steel_frame_shelves_01: [512, 512, 256], Barrel_02: [512, 512, 256], barrel_03: [1024, 512, 256], concrete_road_barrier_02: [1024, 512, 256], rollershutter_door: [1024, 512, 256] };

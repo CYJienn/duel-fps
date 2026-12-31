@@ -56,8 +56,10 @@ describe('the look of a player', () => {
 
   it('is always one that exists, whatever a browser sends', () => {
     expect(lookFrom(null)).toEqual(DEFAULT_LOOK);
-    // Somebody who chose before there was more than gender and skin.
-    expect(lookFrom({ body: 'female', skin: 7 })).toEqual({ ...DEFAULT_LOOK, body: 'female', skin: 7 });
+    // Somebody who chose before there was more than gender and skin. She gets a ponytail, he stays as he was.
+    expect(lookFrom({ body: 'female', skin: 7 })).toEqual({ ...DEFAULT_LOOK, body: 'female', skin: 7, hair: HAIRS.indexOf('ponytail') });
+    expect(lookFrom({ body: 'male', skin: 7 })).toEqual({ ...DEFAULT_LOOK, skin: 7 });
+    expect(lookFrom({ body: 'female', hair: 0 }).hair).toBe(0);
     const last = Object.fromEntries(Object.entries(all).map(([k, list]) => [k, list.length - 1]));
     expect(lookFrom({ body: 'male', ...last })).toEqual({ body: 'male', ...last });
     for (const bad of [-1, 0.5, 99, NaN, '1', null, [], {}]) {
@@ -163,9 +165,9 @@ describe('art files', () => {
     const common = [...Object.values(FILES).map(([f]) => f), 'sounds.flac'].map(size);
     for (const id of MAP_IDS) {
       const all = [...common, ...Object.values(MAP_FILES[id]).map(([f]) => size(f))];
-      // Cloudflare refuses files above 25 MiB. docs/03 aims at 25 MB for one map with everything. Depot needs 2 MB more since it is twice as large, and hair and voice 1 MB. The program itself adds about 0.6 MB.
+      // Cloudflare refuses files above 25 MiB. docs/03 aims at 25 MB for one map with everything. Depot needs 2 MB more since it is twice as large, hair and voice 1 MB, and the woman 2 MB. The program itself adds about 0.6 MB.
       expect(Math.max(...all)).toBeLessThan(25 * 1024 * 1024);
-      expect(all.reduce((a, b) => a + b), id).toBeLessThan(28.3e6);
+      expect(all.reduce((a, b) => a + b), id).toBeLessThan(30.2e6);
     }
     // The demo video comes on top, but only for those who open the guide.
     expect(size('demo.mp4')).toBeLessThan(4e6);
@@ -184,6 +186,28 @@ describe('art files', () => {
     }
   });
 
+  it('has a woman whose joints are where the joints of the man are, so she moves, aims and is hit like him', () => {
+    interface File { nodes: { name: string; translation?: number[]; rotation?: number[] }[]; animations?: unknown[]; materials: { name: string }[] }
+    const [man, woman] = ['soldier', 'woman'].map((name) => {
+      const file = readFileSync(`public/assets/${name}.glb`);
+      return JSON.parse(file.toString('utf8', 20, 20 + file.readUInt32LE(12))) as File;
+    }) as [File, File];
+    expect(woman.materials.map((m) => m.name).sort()).toEqual(['woman-body', 'woman-equipment', 'woman-head', 'woman-helmet']);
+    // His clips move her too.
+    expect(woman.animations ?? []).toHaveLength(0);
+    const hers = new Map(woman.nodes.map((n) => [n.name, n]));
+    const bones = man.nodes.filter((n) => n.name.startsWith('Bip01 '));
+    expect(bones.length).toBeGreaterThan(70);
+    for (const bone of bones) {
+      const other = hers.get(bone.name);
+      expect(other, bone.name).toBeDefined();
+      // The bones are in centimetres. Her arms begin 2 cm further in, and the parts of her face are her own.
+      const apart = Math.hypot(...[0, 1, 2].map((i) => (bone.translation?.[i] ?? 0) - (other!.translation?.[i] ?? 0)));
+      expect(apart, bone.name).toBeLessThan(/UpperArm|Eye|Nose|Mouth|Jaw|Cheek|Caninus|Masseter|[Ll]ip/.test(bone.name) ? 2 : 0.01);
+      for (const i of [0, 1, 2, 3]) expect(other!.rotation?.[i] ?? +(i === 3), bone.name).toBeCloseTo(bone.rotation?.[i] ?? +(i === 3), 3);
+    }
+  });
+
   it('credits everything that was downloaded', () => {
     const file = readFileSync('CREDITS.md', 'utf8');
     if (!existsSync('assets-src')) return;
@@ -191,7 +215,7 @@ describe('art files', () => {
       // Pictures called own_ were drawn by tools/bake/patterns.py.
       for (const name of readdirSync(`assets-src/${folder}`)) expect(file).toContain(name.startsWith('own_') ? name : `https://polyhaven.com/a/${name}`);
     }
-    for (const by of ['Rocketbox', 'FJH', 'TORI106', 'LokitoBlu']) expect(file).toContain(by);
+    for (const by of ['Military_Male_04', 'Military_Female_02', 'Kokoro', 'FJH', 'TORI106', 'LokitoBlu']) expect(file).toContain(by);
   });
 
   it('keeps the notices that the licences ask for within reach of every player', () => {

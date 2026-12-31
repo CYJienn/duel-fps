@@ -1,6 +1,6 @@
 import { runDurableObjectAlarm } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_LOOK } from '../../src/shared/look.ts';
+import { DEFAULT_LOOK, usualHair } from '../../src/shared/look.ts';
 import { freshPlayer } from '../../src/shared/player.ts';
 import { HOME } from '../../src/shared/map.ts';
 import { BTN } from '../../src/shared/movement.ts';
@@ -66,7 +66,7 @@ describe('the lobby', () => {
     const id = await createRoom('size=1');
     const a = await Client.join(id, 'Ann', undefined, { look: { body: 'female', skin: 7 } });
     await until(() => a.room() !== undefined);
-    expect(a.room()!.seats[0]!.look).toEqual({ ...DEFAULT_LOOK, body: 'female', skin: 7 });
+    expect(a.room()!.seats[0]!.look).toEqual({ ...DEFAULT_LOOK, body: 'female', skin: 7, hair: usualHair('female') });
     const mine = { body: 'female', skin: 1, hair: 9, hairColour: 11, eyes: 4, eyeColour: 7, nose: 2, mouth: 3, shirt: 8, shoes: 4, gun: 9, bands: 6 };
     a.send({ t: 'look', look: mine });
     await until(() => a.room()!.seats[0]!.look.hair === 9);
