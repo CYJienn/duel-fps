@@ -4,7 +4,7 @@ What is still open. The results of the last update are at the end of section 7 i
 
 ## Where things stand
 
-- **The live site** https://duel-fps.duel-fps.workers.dev has everything up to pull request 8 (commit `9c50bf0`). Network protocol version 11. Everybody who plays there uses the free daily limit of the owner, so the README sends strangers to "Put your own copy online" instead.
+- **The live site** has everything up to pull request 8 (commit `9c50bf0`). Network protocol version 11. Everybody who plays there uses the free daily limit of the owner, so the README sends strangers to "Put your own copy online" instead. For the same reason its address must not appear in this repository, in pull requests or in comments. Ask the owner for it.
 - **The repository is public.** The whole history was searched for secrets and private data before that. Only the owner can push and create pull requests, and nobody can push by force or delete a branch: see the rulesets and the pull request permissions in the settings on GitHub. So changes come as pull requests that the owner merges, and old branches stay.
 - **The game shows no licences any more.** The credits are in the README and in `/licences.txt`.
 
