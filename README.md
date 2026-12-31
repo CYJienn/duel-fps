@@ -2,7 +2,7 @@
 
 A tactical shooter that runs in the browser: plant the bomb or stop it, or play Deathmatch with guns only, from one against one up to five against five. Win rounds, earn money and buy better guns. Send a link to your friends, and add bots with four levels wherever you like. Three maps, spectators, your own character, and a practice mode that helps you find your sensitivity. On computers and phones. No account, no install.
 
-**Play it now: https://duel-fps.duel-fps.workers.dev**
+**Want to play with your friends? Put your own copy online.** It is free, needs no credit card, and gives you your own link to send: [step by step](#put-your-own-copy-online).
 
 ![Harbour, with zone C on the quay](docs/images/harbour.jpg)
 
@@ -28,7 +28,7 @@ You need a computer with a keyboard and mouse and a recent version of Chrome, or
 
 ### Online, with friends
 
-1. Open https://duel-fps.duel-fps.workers.dev, type your name and choose **1v1** to **5v5**.
+1. Open the link of the game, type your name and choose **1v1** to **5v5**.
 2. Click **Battle with friends**, then **Copy link**, and send it to your friends. They click **Join battle**.
 3. Everybody chooses a place: **Join** a free one, **Take over** a bot, **Ask to swap** with a person, or **Watch** as one of four spectators.
 4. The host chooses **Classic** (with the bomb) or **Deathmatch** (no bomb), the map (or **Random**).
@@ -291,24 +291,80 @@ The download is about 400 MB, because it includes the original art files. The la
 
 ## Put your own copy online
 
-The game runs on one Cloudflare Worker, and works on the free plan.
+You get your own link, such as `https://duel-fps.your-name.workers.dev`. The game runs on your own free Cloudflare account and uses your own free daily limit. It takes about 15 minutes, and there is nothing to program.
 
-1. Create a free account at https://dash.cloudflare.com.
-2. Log in from the project folder. A browser page opens where you approve it:
+### What you need
+
+- A computer with [Node.js](https://nodejs.org) 24 and [Git](https://git-scm.com). Install both with the normal settings.
+- An email address for a free Cloudflare account. You do not need a credit card.
+
+### Step by step
+
+The commands are for Windows PowerShell: press the Windows key, type `powershell`, press Enter. On a Mac or on Linux they are the same in the Terminal. Type one line, press Enter, and wait until it has finished.
+
+1. **Make a Cloudflare account** at https://dash.cloudflare.com/sign-up. Choose the free plan if you are asked. Then open the email from Cloudflare and click the link that confirms your address.
+
+2. **Get the game.** This downloads about 400 MB:
+   ```powershell
+   git clone https://github.com/CYJienn/duel-fps.git
+   ```
+
+3. **Go into its folder:**
+   ```powershell
+   cd duel-fps
+   ```
+
+4. **Get the tools it needs.** Yellow warnings are normal here:
+   ```powershell
+   npm ci
+   ```
+
+5. **Try it on your own computer first** (you can skip this):
+   ```powershell
+   npm run preview
+   ```
+   Open http://localhost:4173 and play against a bot. Go back to the window and press **Ctrl+C** to stop it.
+
+6. **Log in to Cloudflare:**
    ```powershell
    npx wrangler login
    ```
-3. Put the game online:
+   Your browser opens. Check that it shows your own account and click **Allow**. The window then says that you are logged in.
+
+7. **Put the game online:**
    ```powershell
    npm run deploy
    ```
+   The first time, it may ask for a **workers.dev subdomain**. That is the middle part of your link. Choose any free name, for example your nickname. Everybody who gets the link can read it.
 
-Wrangler prints the address, such as `https://duel-fps.<your-subdomain>.workers.dev`.
+8. **Open your link.** It stands near the end, such as `https://duel-fps.your-name.workers.dev`. If it shows an error the first time, wait a minute and load it again.
 
+9. **Play:** type your name, click **Battle with friends**, then **Copy link**, and send it to your friends. They need no account.
+
+### Later
+
+| You want to | Do this in the folder `duel-fps` |
+|---|---|
+| Get the newest version | `git pull`, then `npm ci`, then `npm run deploy` |
+| Change something, for example a price | Change `src/shared/config.ts`, try it with `npm run preview`, then `npm run deploy` |
+| See which account you are logged in to | `npx wrangler whoami` |
+| See how much of the free limit is used | https://dash.cloudflare.com, then Workers & Pages, then `duel-fps` |
+| Take the game offline for good | `npx wrangler delete` |
+
+### Good to know
+
+- **The free plan has a daily limit.** When it is used up, the game stops until 00:00 UTC. It costs nothing. How long you can play is not certain, see [What is not proven yet](#what-is-not-proven-yet).
 - **Do not deploy during a match.** It can disconnect the players.
-- `name` in [wrangler.jsonc](wrangler.jsonc) is the name of the Worker. Deploying with the same name to the same account replaces the live game.
-- `LOCATION_HINT` in the same file decides where rooms run. `apac-se` is Southeast Asia. Change it if the players are somewhere else, or use `none` to let Cloudflare choose.
-- There are no secrets or API keys in this project.
+- **Players far away from Southeast Asia?** Change `LOCATION_HINT` in [wrangler.jsonc](wrangler.jsonc) before step 7, for example to `weur` (Western Europe) or `enam` (Eastern North America), or to `none` to let Cloudflare choose. Otherwise the game reacts slowly for them.
+- **Another name in the link:** change `name` in the same file before step 7. Deploying with the same name to the same account replaces the game that is online.
+- **Keep the credits.** The [Credits](#credits) in the README and the file `/licences.txt` belong to the game. The authors of the guns and sounds ask for it.
+- There are no secrets or API keys in this project, and you never have to type one into a file.
+
+### Shorter: with one button
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/CYJienn/duel-fps)
+
+Cloudflare copies the project into your own GitHub account and puts it online from there. You need a free account at both GitHub and Cloudflare, and nothing on your computer. **Nobody has tried this with this project yet.** It is large, so it can take long or fail. The way step by step above is the tested one.
 
 ---
 
@@ -390,7 +446,7 @@ The browser tests use the Chrome on your computer. Close other heavy programs fi
 To run some of them against a site that is online:
 
 ```powershell
-$env:DUEL_URL = "https://duel-fps.duel-fps.workers.dev"; npx playwright test combat.spec.ts -g "150 ms" --workers=1; Remove-Item Env:DUEL_URL
+$env:DUEL_URL = "https://duel-fps.<your-subdomain>.workers.dev"; npx playwright test combat.spec.ts -g "150 ms" --workers=1; Remove-Item Env:DUEL_URL
 ```
 
 Useful tools:
@@ -437,8 +493,11 @@ Run these in Git Bash, from the project folder. `<work>` is the full path of an 
 |---|---|
 | Slow or jerky on a laptop with two graphics chips | Press **F3**: it shows which chip is used. In Windows, open Settings > System > Display > Graphics, add Chrome and choose **High performance**. Then restart Chrome |
 | Still slow | Press **F4** until it says Low |
+| "running scripts is disabled on this system" after an `npm` or `npx` command | Use the Command Prompt instead of PowerShell: press the Windows key, type `cmd`, press Enter, and go back into the folder |
+| "not recognized" after `git`, `npm` or `npx` | Git or Node.js is not installed yet, or the window was already open before. Close it and open a new one |
+| "You are not authenticated" when you put your copy online | Run `npx wrangler login` again |
 | "Port 5173 is already in use" | The game is already running in another terminal. Close that one |
-| The invite link does not open for your friend | Links with `localhost` only work on your own computer. Use the online site or the Network address |
+| The invite link does not open for your friend | Links with `localhost` only work on your own computer. Use [your copy online](#put-your-own-copy-online) or the Network address |
 | "Room full" | All 14 places are taken. Create a new battle |
 | "The game was updated" | Reload the page |
 | No sound | Click into the game once. Browsers only allow sound after a click |
@@ -488,4 +547,4 @@ The authors do not endorse this game. All names, changes and libraries are in [C
 
 ## Licence
 
-You may read, clone and fork this repository. No open source licence has been chosen for its own code, maps and artwork, so please ask before you use them for anything else. The art, sounds and libraries by other people keep their own licences.
+You may read, clone and fork this repository, and put your own copy of the game online to play with your friends, for free and with the credits. No open source licence has been chosen for its own code, maps and artwork, so please ask before you use them for anything else, such as selling the game or using parts of it in another one. The art, sounds and libraries by other people keep their own licences.

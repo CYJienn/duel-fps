@@ -4,13 +4,13 @@ What is still open. The results of the last update are at the end of section 7 i
 
 ## Where things stand
 
-- **The live site** https://duel-fps.duel-fps.workers.dev has everything up to pull request 7 (commit `13f097e`): bots on request, the own character with the woman, countdown and signs of the bomb, helpers in the kill messages, ACE without a sound. Network protocol version 11.
-- **The repository is public.** The whole history was searched for secrets and private data before that. Only the owner can push, and nobody can push by force or delete a branch: see the rulesets in the settings on GitHub. So changes come as pull requests that the owner merges, and old branches stay.
+- **The live site** https://duel-fps.duel-fps.workers.dev has everything up to pull request 8 (commit `9c50bf0`). Network protocol version 11. Everybody who plays there uses the free daily limit of the owner, so the README sends strangers to "Put your own copy online" instead.
+- **The repository is public.** The whole history was searched for secrets and private data before that. Only the owner can push and create pull requests, and nobody can push by force or delete a branch: see the rulesets and the pull request permissions in the settings on GitHub. So changes come as pull requests that the owner merges, and old branches stay.
 - **The game shows no licences any more.** The credits are in the README and in `/licences.txt`.
 
 ## What is left to do
 
-1. **Put the version without the licences link online:** see "Known traps".
+1. **Try the button "Deploy to Cloudflare"** in the README once. Nobody has yet. If it fails because the repository is too large, take it out.
 2. **Play it** with a real mouse and a real phone. Prices and the numbers of the sniper and the machine gun are starting values in `src/shared/config.ts`, and so are those of the grenades.
 3. **Browser tests with the real picture** on the laptop, plugged in: `npx playwright test --workers=1`. In the cloud they run without drawing the 3D scene (`DUEL_NO_PICTURE=1`).
 4. If "shooting with 0 ms added delay" fails again, look at "worst snapshot gap" in its output. The reason of the one failure on the laptop is not known. Do not loosen the limit before it is clear.
@@ -18,7 +18,7 @@ What is still open. The results of the last update are at the end of section 7 i
 ## Questions for the user
 
 1. **A sound for the ACE.** There is none. It has to be an own recording or one with a licence that allows it, never one from another game. The code that played one is in the history of git (`git show 5d7b754:src/client/audio/engine.ts`, `ace()`).
-2. **Cloudflare plan.** With ten people in a match the free plan may last only minutes to about two hours a day (risk R1 in `PLAN.md`). The paid plan costs at least 5 US dollars a month. Ask before anything that costs money.
+2. **Cloudflare plan.** With ten people in a match the free plan may last only minutes to about two hours a day (risk R1 in `PLAN.md`). The paid plan costs at least 5 US dollars a month. Changing to a second free account when the limit is used up is against Cloudflare's terms (2.2.1 c). Sending fewer messages would stretch the limit. Ask before anything that costs money.
 3. **Spectators** see live through any player's eyes, so they could help a friend. A delay would prevent that.
 4. **Starting places.** On Harbour and Old Town the defenders can work out from their own start where the attackers are. More starts would prevent that.
 5. **Sounds of the two new guns** are the rifle's, played slower, and those of the grenades are the bomb's and the rifle's, played faster. For their own, `tools/audio/pack.py` has to run where `assets-src/audio/guns.7z` is complete (Git LFS).

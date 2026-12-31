@@ -943,6 +943,7 @@ Her head is a little smaller, so a shot that passes 1 to 2 cm beside it more oft
 - The link "Licences" left the settings. Four things in the game are CC BY and need a credit where people can find it, so the README has a section "Credits" now, and `/licences.txt` stays beside the game.
 - A clone leaves out the sound archive of 194 MB (`.lfsconfig`). GitHub counts such downloads for the owner of the repository.
 - The sound test "each ear gets the right sound" failed by chance: it compared a loud step far away with a quiet one nearby, because the game picks its recordings by chance. Now it compares the same ones, and passed 20 times out of 20. Before, 2 of 12 runs also stood still until the time limit. The reason is not known, and it did not happen again.
+- The README explains step by step how somebody puts an own copy online. The steps were followed on a fresh public copy up to just before the real upload (`wrangler deploy --dry-run`). The account, the login and the upload itself need a person, and the button "Deploy to Cloudflare" has not been tried.
 
 ---
 

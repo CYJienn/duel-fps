@@ -1,8 +1,9 @@
 DUEL: LICENCES
 
-(c) 2026 the maker of Duel. You may read, clone and fork the code on GitHub. Every other
-use of the game's own code, maps and artwork needs permission. The parts below were made
-by other people and keep their own licences. Their makers do not endorse this game.
+(c) 2026 the maker of Duel. You may read, clone and fork the code on GitHub, and put your
+own copy of the game online for free, with these credits. Every other use of the game's
+own code, maps and artwork needs permission. The parts below were made by other people
+and keep their own licences. Their makers do not endorse this game.
 
 ------------------------------------------------------------------------------
 MODELS, TEXTURES AND MOVEMENT
