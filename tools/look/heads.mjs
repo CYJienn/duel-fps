@@ -1,4 +1,4 @@
-// Does a headshot on the screen count as one? Usage: node tools/look/heads.mjs [--bare] [file with an earlier recording]
+// Does a headshot on the screen count as one? Usage: node tools/look/heads.mjs [--bare] [--woman] [file with an earlier recording]
 // --bare measures the head without a helmet, as in pistol rounds.
 // Looks along lines, 1 cm apart, at the drawn head and around it, and compares what they meet with the hitboxes.
 // What was seen is kept in .wrangler/heads.json, so other hitboxes can be tried without the browser.
@@ -6,7 +6,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { hitPlayer, localHitboxes } from '../../src/shared/hitboxes.ts';
 const BARE = process.argv.includes('--bare');
 const given = process.argv.slice(2).find((a) => !a.startsWith('--'));
-const KEPT = BARE ? '.wrangler/heads-bare.json' : '.wrangler/heads.json';
+const WOMAN = process.argv.includes('--woman');
+const KEPT = `.wrangler/heads${WOMAN ? '-woman' : ''}${BARE ? '-bare' : ''}.json`;
 const HALF = 26;
 const RAD = Math.PI / 180;
 const stand = { x: 0, y: 0, z: 0, yaw: 0 };
@@ -51,7 +52,7 @@ async function record() {
     await page.evaluate(() => window.loading);
     const all = {};
     for (const [name, foes] of Object.entries(POSES)) {
-      all[name] = await page.evaluate(([list, eyes]) => list.map((foe) => ({ foe, ...window.heads({ foe, from: eyes }) })), [foes.map((f) => ({ ...f, bare: BARE })), from]);
+      all[name] = await page.evaluate(([list, eyes]) => list.map((foe) => ({ foe, ...window.heads({ foe, from: eyes }) })), [foes.map((f) => ({ ...f, bare: BARE, look: { body: WOMAN ? 'female' : 'male' } })), from]);
     }
     writeFileSync(KEPT, JSON.stringify(all));
     return all;

@@ -544,7 +544,7 @@ export const SOUND = {
   level: {
     own: { crack: 0.5, body: 0.72, mech: 0.28, tail: 0.2, step: 0.2, sprint: 0.27, jump: 0.14, land: 0.26, reload: 0.22, deploy: 0.2, bomb: 0.3, shell: 0.1, slice: 0.4 },
     other: { crack: 0.9, body: 1, tail: 0.36, step: 0.95, sprint: 1.2, jump: 0.5, land: 1, reload: 0.7, deploy: 0.55, bomb: 0.9, slice: 0.9 },
-    impact: 0.9, hit: 0.6, kill: 0.4, hurt: 0.5, signal: 0.22, ace: 0.75, beep: 0.5, blast: 1.3, grenade: 1.15, flash: 1, clink: 0.55, ring: 0.05,
+    impact: 0.9, hit: 0.6, kill: 0.4, hurt: 0.5, signal: 0.22, beep: 0.5, blast: 1.3, grenade: 1.15, flash: 1, clink: 0.55, ring: 0.05,
   },
   /** Share of each sound that also goes into the room echo. */
   send: { own: 0.16, shot: 0.32, noise: 0.1 },

@@ -9,6 +9,8 @@ import type { LightPicture } from './exrWorker.ts';
 /** What every map needs. */
 export interface Assets {
   soldier: GLTF;
+  /** She has the same skeleton and no clips of her own. */
+  woman: GLTF;
   rifle: GLTF;
   pistol: GLTF;
   /** The knife and the red dot sight. */
@@ -27,7 +29,7 @@ export interface MapAssets {
 }
 
 /** Names and sizes in MB. The sizes only make the progress bar move evenly before every file has started. */
-export const FILES = { rifle: ['rifle.glb', 3.8], soldier: ['soldier.glb', 3], pistol: ['pistol.glb', 1.6], gear: ['gear.glb', 1], arms: ['arms.glb', 1.5], hair: ['hair.glb', 0.7] } as const;
+export const FILES = { rifle: ['rifle.glb', 3.8], soldier: ['soldier.glb', 3], woman: ['woman.glb', 1.9], pistol: ['pistol.glb', 1.6], gear: ['gear.glb', 1], arms: ['arms.glb', 1.5], hair: ['hair.glb', 0.7] } as const;
 type MapFiles = Record<'model' | 'props' | 'map', readonly [string, number]> & { sky?: readonly [string, number] };
 export const MAP_FILES: Readonly<Record<MapId, MapFiles>> = {
   depot: { model: ['maps/depot/map.glb', 10], props: ['maps/depot/props-light.exr', 2.7], map: ['maps/depot/map-light.exr', 2.5] },
@@ -100,8 +102,8 @@ async function skyPicture(file: Promise<Blob>): Promise<THREE.Texture> {
 
 export const loadAssets = (gl: THREE.WebGLRenderer, onProgress: OnShare): Promise<Assets> => withLoader(gl, async (read) => {
   const get = downloads(FILES, onProgress);
-  const [rifle, soldier, pistol, gear, arms, hair] = await Promise.all([read(get('rifle')), read(get('soldier')), read(get('pistol')), read(get('gear')), read(get('arms')), read(get('hair'))]);
-  return { rifle, soldier, pistol, gear, arms, hair };
+  const [rifle, soldier, woman, pistol, gear, arms, hair] = await Promise.all([read(get('rifle')), read(get('soldier')), read(get('woman')), read(get('pistol')), read(get('gear')), read(get('arms')), read(get('hair'))]);
+  return { rifle, soldier, woman, pistol, gear, arms, hair };
 });
 
 export const loadMap = (gl: THREE.WebGLRenderer, id: MapId, onProgress: OnShare): Promise<MapAssets> => withLoader(gl, async (read) => {

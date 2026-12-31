@@ -120,6 +120,12 @@ Microsoft Rocketbox, Military_Male_04 and four clips (idle, walk, run, crouch)
   Licence: MIT
   Used for: Opponent and first-person arms. Changed: face shapes, skin, shirt and shoes in colours of the player's choice, uniform darkened, flag, badges and goggles removed, gloves replaced, sleeves made slimmer, clips moved to this skeleton
 
+Microsoft Rocketbox, Military_Female_02
+  By: Copyright (c) 2020 Microsoft
+  Source: https://github.com/microsoft/Microsoft-Rocketbox
+  Licence: MIT
+  Used for: The female soldier. Changed: moved to the skeleton of the other soldier, her modelled hair, hair clip, flags and name tag removed, face shapes, skin, hair, shirt and shoes in colours of the player's choice, uniform darkened
+
 ------------------------------------------------------------------------------
 SOUNDS
 ------------------------------------------------------------------------------

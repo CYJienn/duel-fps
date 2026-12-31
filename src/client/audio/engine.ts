@@ -454,12 +454,6 @@ export class AudioEngine {
     }
   }
 
-  /** Somebody shouts for joy: one player has taken down the whole other team. */
-  ace(): void {
-    this.count('ace');
-    this.plain('voice-ace', SOUND.level.ace, SOUND.send.own / 2);
-  }
-
   /** start: the round goes live. planted and defused: news about the bomb for everybody. */
   signal(what: 'start' | 'won' | 'lost' | 'planted' | 'defused'): void {
     this.count(what);

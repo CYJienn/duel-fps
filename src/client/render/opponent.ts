@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { BODY, FX, isGun, isPrimary, isThrown, KNIFE, MOVE, PISTOL, SNIPER, WEAPONS, type Slot, type Team } from '../../shared/config.ts';
-import type { Look } from '../../shared/look.ts';
+import type { BodyKind, Look } from '../../shared/look.ts';
 import { clamp, lerp } from '../../shared/math.ts';
 import { eyeHeight } from '../../shared/movement.ts';
 import type { BodyView } from '../net/interpolation.ts';
@@ -34,6 +34,7 @@ const GUARD = { at: new THREE.Vector3(-0.13, -0.30, -0.30), fingers: new THREE.V
 
 /** Somebody else. The body follows clips from the waist down; the upper body aims, and the hands hold the gun. */
 export class OpponentModel {
+  readonly kind: BodyKind;
   readonly root = new THREE.Group();
   /** World position of the weapon's muzzle, for flashes and tracers. */
   readonly muzzle = new THREE.Vector3();
@@ -83,7 +84,8 @@ export class OpponentModel {
   private readonly t2 = new THREE.Vector3();
   private readonly t3 = new THREE.Vector3();
 
-  constructor() {
+  constructor(kind: BodyKind) {
+    this.kind = kind;
     this.root.visible = false;
     this.root.add(this.pivot);
   }
@@ -95,7 +97,7 @@ export class OpponentModel {
     body.getObjectByName('arms')?.removeFromParent();
     body.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
-      if ((o.material as THREE.Material).name === 'soldier-helmet') this.helmet.push(o);
+      if ((o.material as THREE.Material).name.endsWith('-helmet')) this.helmet.push(o);
       this.meshes.push(o);
       if (o.geometry.userData.face) this.plain.set(o, o.geometry);
       o.castShadow = true;

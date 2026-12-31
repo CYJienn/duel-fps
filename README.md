@@ -64,9 +64,7 @@ Click **Your character** on the first page or in the lobby. Turn the soldier wit
 | Clothes | Colours of shirt, shoes and wristbands |
 | Guns | One colour for all your guns |
 
-Looks change nothing about how you are hit. The helmet and the bands round the upper arms always show the team.
-
-> **Stand-in:** "Female" still shows the male soldier. The model for it (`Military_Female_02` from Microsoft Rocketbox) has not been downloaded yet.
+The man and the woman are equally tall, and looks change nothing about how you are hit. The helmet and the bands round the upper arms always show the team.
 
 ### Practice
 
@@ -228,7 +226,7 @@ Damage is multiplied by 4 for the head, 1.25 for the stomach and 0.75 for the le
 - **Bottom left:** your money, health and armour.
 - **Bottom right:** your weapons with their keys. The one in your hand glows. Your ammunition is below.
 - **The results** (hold Tab or the key you chose, before the start or during the round) show everybody's kills, deaths and assists. The gun and the money of a player are shown only to their own team.
-- **ACE** in the colour of the team, with a shout, for one second on every screen: one player has taken down the whole other team in this round. Not in 1v1, where every kill would be one.
+- **ACE** in the colour of the team, for one second on every screen: one player has taken down the whole other team in this round. Not in 1v1, where every kill would be one.
 - Team-mates have their name above them, also behind walls.
 
 ### Tips
@@ -369,7 +367,7 @@ All values for movement, weapons, rounds, bots, sound and light are in [src/shar
 src/client/       graphics, input, sound and menus
 src/server/       Worker, the MatchRoom Durable Object and the bots
 src/shared/       movement, collision, weapons, rules and messages, used by both sides
-public/assets/    the finished files the game loads. A player downloads 12 MB once, and 11 to 15 MB for each map
+public/assets/    the finished files the game loads. A player downloads 15 MB once, and 11 to 15 MB for each map
 assets-src/       original downloads. Keep this repo private because of them
 tests/            unit, room and two-browser tests
 tools/            art and sound pipeline, scripted players, delay simulator, picture tool
@@ -407,7 +405,7 @@ Useful tools:
 | `node tools/arena.ts` | Bots of all levels play each other. Add `range` to measure how fast each level shoots and hits |
 | `node tools/look/run.mjs <shots.json> <folder>` | Takes pictures of the graphics without a match |
 | The same with `LOOK_MAP=harbour` before it and `--gaps` after it | Finds walls that are drawn but not solid, or solid but not drawn |
-| `node tools/look/heads.mjs` | Measures how much of the drawn head counts as a headshot, in 19 poses |
+| `node tools/look/heads.mjs` | Measures how much of the drawn head counts as a headshot, in 19 poses. `--woman` for her, `--bare` without a helmet |
 | `node tools/demo/record.mjs <folder>` | Films the demo video again, for example after a change of the map or the guns. Blender then turns the pictures into `public/assets/demo.mp4`. The commands are at the top of the file |
 
 ---
@@ -428,9 +426,9 @@ Run these in Git Bash, from the project folder. `<work>` is the full path of an 
 | Knife and red dot sight | `blender -b --factory-startup -P tools/bake/build_gear.py -- <work>`, then `node tools/optimise-assets.mjs model <work>/gear.glb gear` |
 | Sniper and machine gun | `blender -b --factory-startup -P tools/bake/build_arms.py -- <work>`, then `node tools/optimise-assets.mjs model <work>/arms.glb arms` |
 | Soldier and arms | `blender -b --factory-startup -P tools/bake/build_soldier.py -- <copy of assets-src/opponent> <work>/soldier.glb`, then `node tools/optimise-assets.mjs model <work>/soldier.glb soldier` |
+| The woman | `blender -b --factory-startup -P tools/bake/build_woman.py -- <a folder with copies of assets-src/opponent and assets-src/opponent-female> <work>/woman.glb`, then `node tools/optimise-assets.mjs model <work>/woman.glb woman` |
 | Hair | `blender -b --factory-startup -P tools/bake/build_hair.py -- <copy of assets-src/opponent> <work>/hair.glb`, then `node tools/optimise-assets.mjs model <work>/hair.glb hair` |
 | Sounds | `blender -b --factory-startup -P tools/audio/pack.py -- .` |
-| Only the ACE shout | `python tools/audio/voice.py .` (needs numpy and soundfile) |
 | Download the free originals again | `node tools/assets/download.mjs` (not the two guns, which need a Sketchfab account) |
 
 `assets-src/audio/guns.7z` is stored with Git LFS, because GitHub refuses files over 100 MiB. If it is only about 130 bytes, run `git lfs pull`.
