@@ -226,7 +226,7 @@ Damage is multiplied by 4 for the head, 1.25 for the stomach and 0.75 for the le
 - **Bottom left:** your money, health and armour.
 - **Bottom right:** your weapons with their keys. The one in your hand glows. Your ammunition is below.
 - **The results** (hold Tab or the key you chose, before the start or during the round) show everybody's kills, deaths and assists. The gun and the money of a player are shown only to their own team.
-- **ACE** in the colour of the team, with a shout, for one second on every screen: one player has taken down the whole other team in this round. Not in 1v1, where every kill would be one.
+- **ACE** in the colour of the team, for one second on every screen: one player has taken down the whole other team in this round. Not in 1v1, where every kill would be one.
 - Team-mates have their name above them, also behind walls.
 
 ### Tips
@@ -429,7 +429,6 @@ Run these in Git Bash, from the project folder. `<work>` is the full path of an 
 | The woman | `blender -b --factory-startup -P tools/bake/build_woman.py -- <a folder with copies of assets-src/opponent and assets-src/opponent-female> <work>/woman.glb`, then `node tools/optimise-assets.mjs model <work>/woman.glb woman` |
 | Hair | `blender -b --factory-startup -P tools/bake/build_hair.py -- <copy of assets-src/opponent> <work>/hair.glb`, then `node tools/optimise-assets.mjs model <work>/hair.glb hair` |
 | Sounds | `blender -b --factory-startup -P tools/audio/pack.py -- .` |
-| Only the ACE shout | `python tools/audio/voice.py . man` (or `woman` or `team`; needs numpy, soundfile and pyworld) |
 | Download the free originals again | `node tools/assets/download.mjs` (not the two guns, which need a Sketchfab account) |
 
 `assets-src/audio/guns.7z` is stored with Git LFS, because GitHub refuses files over 100 MiB. If it is only about 130 bytes, run `git lfs pull`.

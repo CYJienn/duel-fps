@@ -50,7 +50,6 @@ Downloaded in December 2026 by the same script. The game only contains `sounds.f
 | Metal impact sounds | `assets-src/audio/metal` | https://opengameart.org/content/metal-impact-sounds | BMacZero | CC0 1.0 | Bullets on metal, hits on armour and head, kill, drawing the knife |
 | Gun reload sounds | `assets-src/audio/reload` (`assaultriflereload1`, `gunreload1`, `shotguncock`) | https://opengameart.org/content/gun-reload-sounds | SpringySpringo | CC0 1.0 | Magazine of the big guns, taking out a gun or the knife |
 | Handgun reload sound effect | `assets-src/audio/reload` (`handgun`) | https://opengameart.org/content/handgun-reload-sound-effect | zer0_sol | CC0 1.0 | Pistol magazine and slide |
-| Kokoro-82M v0.19, a computer voice (`af_bella`, `af`) | `assets-src/voice` | https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models | Kokoro by hexgrad (https://huggingface.co/hexgrad/Kokoro-82M), file by k2-fsa | Apache 2.0 | The shout "ACE". The voice said the word, and our own code made it higher, longer and louder and added an echo |
 
 ### Not in the game
 
@@ -65,4 +64,4 @@ Downloaded but not used: `assets-src/audio/reload/shotguncock.wav` and `click.mp
 
 ## Tools used, not shipped
 
-Blender 5.2.6 (GPL; what you make with it is your own), KTX-Software 4.4.2 (Apache 2.0), glTF Transform 4.5.1 (MIT), sherpa-onnx 2.0.4 (Apache 2.0) and pyworld (MIT) for the shout.
+Blender 5.2.6 (GPL; what you make with it is your own), KTX-Software 4.4.2 (Apache 2.0), glTF Transform 4.5.1 (MIT).

@@ -165,7 +165,7 @@ describe('art files', () => {
     const common = [...Object.values(FILES).map(([f]) => f), 'sounds.flac'].map(size);
     for (const id of MAP_IDS) {
       const all = [...common, ...Object.values(MAP_FILES[id]).map(([f]) => size(f))];
-      // Cloudflare refuses files above 25 MiB. docs/03 aims at 25 MB for one map with everything. Depot needs 2 MB more since it is twice as large, hair and voice 1 MB, and the woman 2 MB. The program itself adds about 0.6 MB.
+      // Cloudflare refuses files above 25 MiB. docs/03 aims at 25 MB for one map with everything. Depot needs 2 MB more since it is twice as large, hair 1 MB, and the woman 2 MB. The program itself adds about 0.6 MB.
       expect(Math.max(...all)).toBeLessThan(25 * 1024 * 1024);
       expect(all.reduce((a, b) => a + b), id).toBeLessThan(30.2e6);
     }
@@ -215,7 +215,7 @@ describe('art files', () => {
       // Pictures called own_ were drawn by tools/bake/patterns.py.
       for (const name of readdirSync(`assets-src/${folder}`)) expect(file).toContain(name.startsWith('own_') ? name : `https://polyhaven.com/a/${name}`);
     }
-    for (const by of ['Military_Male_04', 'Military_Female_02', 'Kokoro', 'FJH', 'TORI106', 'LokitoBlu']) expect(file).toContain(by);
+    for (const by of ['Military_Male_04', 'Military_Female_02', 'FJH', 'TORI106', 'LokitoBlu']) expect(file).toContain(by);
   });
 
   it('keeps the notices that the licences ask for within reach of every player', () => {

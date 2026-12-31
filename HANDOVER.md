@@ -6,7 +6,7 @@ What is still open. The results of the last update are at the end of section 7 i
 
 - **The live site** https://duel-fps.duel-fps.workers.dev: commit `8a78d54`, with the cheaper sniper and machine gun (pull request 5). Network protocol version 10.
 - **`main`** has more than the live site: bots on request, hair, face and colours, countdown, bomb on the small map, helpers in the kill messages, ACE (pull request 6, merged on 31 December, commit `570814b`). Network protocol version 11. **Not online yet.**
-- **Branch `feat/female-soldier`:** the woman, and a new ACE shout. It waits for the user to merge the pull request. Then both go online together.
+- **Branch `feat/female-soldier`:** the woman, and no sound for the ACE any more. It waits for the user to merge the pull request. Then both go online together.
 
 ## What is left to do
 
@@ -17,7 +17,7 @@ What is still open. The results of the last update are at the end of section 7 i
 
 ## Questions for the user
 
-1. **The ACE shout.** The user has three versions to listen to: man (in the game), woman, team. For another one: `python tools/audio/voice.py . woman`. The ACE of Valorant that the user sent as a link belongs to Riot Games and must not be used.
+1. **A sound for the ACE.** There is none: the user did not like our own shout, and the one from Valorant that the user wants belongs to Riot Games and must not be used. A shout recorded by the user or a friend would do. The old code is in the history of git (`git show 5d7b754:tools/audio/voice.py`, and `ace()` in `src/client/audio/engine.ts`).
 2. **Cloudflare plan.** With ten people in a match the free plan may last only minutes to about two hours a day (risk R1 in `PLAN.md`). The paid plan costs at least 5 US dollars a month. Ask before anything that costs money.
 3. **Spectators** see live through any player's eyes, so they could help a friend. A delay would prevent that.
 4. **Starting places.** On Harbour and Old Town the defenders can work out from their own start where the attackers are. More starts would prevent that.

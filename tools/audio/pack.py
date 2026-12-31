@@ -270,9 +270,6 @@ def main():
     add('signal-planted', tone((392, 0, 1), (392, 0.17, 1), (294, 0.34, 1), length=0.6, bright=0.35), 0.16, down=0.15)
     add('signal-defused', tone((587, 0, 0.9), (740, 0.1, 0.9), (880, 0.2, 1), length=0.6, bright=0.15), 0.16, down=0.15)
 
-    # One player has taken down the whole other team.
-    add('voice-ace', cut(load(os.path.join(ROOT, 'assets-src', 'voice', 'ace.wav')), 0, 9), 0.2, down=0.1)  # Made by voice.py.
-
     # The bomb. The beep is made by us: a small hard speaker, so that the ear finds it easily.
     t = seconds(0.11)
     beep = sum(np.sin(2 * np.pi * 1480 * k * t) / k ** 1.3 for k in (1, 2, 3, 5)) * np.minimum(1, t / 0.002) * np.minimum(1, (0.11 - t) / 0.03)

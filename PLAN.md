@@ -225,7 +225,6 @@ tools/bake/bake.sh        4  runs the builds. lib.py, room.py, preview.sh and ch
 tools/look/               4  takes pictures, measures brightness and speed without a match
 tools/optimise-assets.mjs 4  compresses models and textures
 tools/audio/pack.py       5  cuts, layers and packs the sounds (runs in Blender)
-tools/audio/voice.py     11  turns a spoken "ace" into a shout
 public/              only optimised assets
 assets-src/          original downloads, never published
 ```
@@ -894,13 +893,12 @@ The test with friends and bots failed once meanwhile. It counted every body on t
 | A planted bomb keeps the round going, with a countdown | The rule was already so on the server; a test now holds it. New: the clock counts the 40 seconds down for everybody, and the defenders read "Nobody guards the bomb any more" |
 | A bomb symbol on the small map, blinking once planted | A white bomb in a red circle. Before the plant only the attackers get it from the server. Afterwards it blinks for everybody, about twice a second, with a ring that runs outwards |
 | Kill messages like in Valorant | The killer at the left, then the helpers with a +, the weapon and the victim. A helper has done at least 40 damage, the same rule as for the assists in the table |
-| ACE | One second on every screen, in the colour of the team, with a shout. From 2v2 on |
+| ACE | One second on every screen, in the colour of the team. From 2v2 on |
 
 **How it is made.**
 - **Hair** grows in Blender from the shape of the head (`tools/bake/build_hair.py`): flat strips with painted strands. 0.7 MB for all styles, 2,300 to 4,400 triangles each. Under a helmet other, much smaller pieces are used.
 - **Faces:** the corners around eyes, nose and mouth move by up to a centimetre when somebody is dressed. The code finds them by the bones of the face, so it will work for another head too. Nothing is worked out while playing.
 - **Colours** are numbers in the shader, no new pictures. Turquoise and orange are not offered for shirts, and nothing nearly black or white. A test checks that.
-- **The shout** was worked out by our own code, without any recording. You found it awful. It was replaced on the same day, see the next heading.
 
 **Decided for you:** when somebody leaves in the middle of a match, a bot still finishes it for them, and then the place is empty. Somebody who comes late gets an empty place at the start of the next round, with the average money of the team. There is no ACE in 1v1, because every round would have one.
 
@@ -910,7 +908,7 @@ The test with friends and bots failed once meanwhile. It counted every body on t
 
 **Found while testing:** with the table on another key, Tab made the browser jump to its next button and freed the mouse in the middle of a fight. Tab now stays in the game also when it does nothing.
 
-### The female soldier and a new ACE shout (31 December 2026)
+### The female soldier (31 December 2026)
 
 **The woman** is `Military_Female_02` from Microsoft Rocketbox (MIT). `tools/bake/build_woman.py` prepares her:
 
@@ -931,9 +929,9 @@ The test with friends and bots failed once meanwhile. It counted every body on t
 
 Her head is a little smaller, so a shot that passes 1 to 2 cm beside it more often still counts. The chance to hit her head shape is the same as his.
 
-**The ACE shout.** You sent a link to the ACE of Valorant. That recording belongs to Riot Games, and the page with it gives no permission, so it cannot be in a game that is online for everybody. The new shout is a voice that sounds like a person: Kokoro, a computer voice with a free licence (Apache 2.0), spoke the word, and `tools/audio/voice.py` makes it higher, longer and louder, with an echo and a low hit. There are three versions: one man, one woman, a team. **The man is in the game.** A speech recogniser (Whisper) understands "Ace" in the file of the game, and in the woman's version. In the team version it does not. Nobody has judged by ear yet: that is up to you.
+**The ACE has no sound for now.** You did not like our own shout, so it was removed completely. The one you sent is the recording from Valorant. It belongs to Riot Games, so it cannot be in a game that is online for everybody. What works: a shout recorded by you or a friend (two seconds on a phone are enough), or any sound whose page allows it.
 
-**Tests in the cloud:** 270 unit tests and 49 server tests pass (one new test compares every joint of the two skeletons). All 40 browser tests passed in one run of 26.6 minutes, with `DUEL_NO_PICTURE=1`. Real pictures of her with every hair style and every gun, standing, crouching, running and reloading, and of the character page on laptop and phone, were looked at one by one.
+**Tests in the cloud:** 270 unit tests and 49 server tests pass (one new test compares every joint of the two skeletons). All 40 browser tests passed in one run of 26.6 minutes, with `DUEL_NO_PICTURE=1`. After the ACE sound was removed, all unit and server tests and the 12 browser tests for sound, teams, ACE and loading passed again. Real pictures of her with every hair style and every gun, standing, crouching, running and reloading, and of the character page on laptop and phone, were looked at one by one.
 
 **Not tested:** the frame rate on a real graphics chip, a real phone, several real people in one match.
 

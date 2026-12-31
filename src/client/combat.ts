@@ -234,7 +234,6 @@ export class Combat implements PracticeFeedback {
         break;
       }
       case 'ace':
-        this.audio.ace();
         if (game) this.hud.ace(game.nameOf(e.seat), teamOf(e.seat)!, e.seat === game.seat, this.calm);
     }
   }

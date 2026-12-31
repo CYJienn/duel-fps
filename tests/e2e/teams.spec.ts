@@ -307,7 +307,7 @@ for (const phone of [false, true]) {
       const t = (await button.boundingBox())!;
       for (const b of boxes) expect(t.x >= b!.x + b!.width || b!.x >= t.x + t.width || t.y >= b!.y + b!.height || b!.y >= t.y + t.height, `${await button.getAttribute('aria-label')} is free`).toBe(true);
     }
-    // One second, in the colour of the team, with a shout.
+    // One second, in the colour of the team.
     await event({ t: 'ace', seat: 6 });
     await expect(page.locator('#ace')).toHaveClass('team1');
     await expect(page.locator('#ace')).toContainText(`${await name(6)} took down the whole team`);
@@ -315,7 +315,6 @@ for (const phone of [false, true]) {
     await page.waitForTimeout(300);
     await page.screenshot({ path: `test-results/ace${phone ? '-phone' : ''}.png` });
     await expect(page.locator('#ace')).toBeHidden({ timeout: 2000 });
-    expect(await inGame(page, 'combat.audio.counts.ace')).toBeTruthy();
     expect(errors).toEqual([]);
     proxy.close();
   });

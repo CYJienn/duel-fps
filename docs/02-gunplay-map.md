@@ -164,7 +164,7 @@ Rules for a map, partly from [Mapcore](https://www.mapcore.org/forums/thread/193
 - The layout is drawn for every round. The second half repeats the first half's list, so both teams attack from the same places.
 - The attackers win when the bomb goes off or no defender is left. The defenders win when the bomb is defused, when time runs out, or when no attacker is left and no bomb ticks. With a planted bomb and all attackers down the round goes on until it is defused or goes off. The clock shows everybody how long the bomb still ticks.
 - **Assist:** at least 40 damage to somebody whom another player then takes down. The kill message names the helpers after the killer.
-- **ACE:** one player takes down the whole other team in one round, with at least two enemies. Everybody sees and hears it for one second.
+- **ACE:** one player takes down the whole other team in one round, with at least two enemies. Everybody sees it for one second. It has no sound yet.
 - The bomb kills within 7 m and hurts up to 19 m; walls stop it. The carrier can drop it, and it falls when they die. Only attackers can pick it up.
 - 100 HP every round. **Rounds 1 and 7 start with a pistol, a knife and 800 $.** Whoever lives to the end of a round keeps gun, armour, helmet and grenades; magazines are full again. Whoever dies starts with a pistol.
 - **Money** (`MONEY` in `config.ts`): win 3250, or 3500 by the bomb; loss 1900, 2400, 2900, 3400 for every further loss in a row; kill 300 (sniper 100, knife 1500); alive at the end 300; plant or defuse 300; 800 for the attackers when it was planted and they lose. At most 16000. At 6 to 6 everybody has 10000 and no gear.
