@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { beepGap, onFloor, taskTicks } from '../shared/bomb.ts';
-import { FLASHBANG, FX, HEAVY, isThrown, KNIFE, RIFLE, SNIPER, TEAM, teamOf, TICK_RATE, VIEW, WEAPONS, type Slot } from '../shared/config.ts';
+import { ABOVE, FLASHBANG, FX, HEAVY, isThrown, KNIFE, RIFLE, SNIPER, TEAM, teamOf, TICK_RATE, VIEW, WEAPONS, type Slot } from '../shared/config.ts';
 import { middleOf } from '../shared/hitboxes.ts';
 import { DEFAULT_LOOK, type Look } from '../shared/look.ts';
 import { HOME, placeAt, type GameMap, type Vec3 } from '../shared/map.ts';
@@ -142,6 +142,8 @@ export class Combat implements PracticeFeedback {
   event(e: GameEvent, hit?: BodyView): void {
     const { renderer, game } = this;
     const { effects } = renderer;
+    // From above, or beside the bomb: what happens to one player is not felt.
+    if (game && (game.above || game.atBomb) && (e.t === 'blinded' || e.t === 'hit' || e.t === 'damaged')) return;
     switch (e.t) {
       case 'shot': {
         // The player we watch: what they see and hear is what we see and hear.
@@ -406,7 +408,8 @@ export class Combat implements PracticeFeedback {
     this.aimed += (share * share * (3 - 2 * share) - this.aimed) * follow;
     this.zoom += (lerp(1, aim?.zoom ?? 1, share * share * (3 - 2 * share)) - this.zoom) * follow;
     mouse.zoom = eye.turned ? 1 : this.zoom;
-    const fov = (Math.atan(Math.tan((VIEW.fovVertical * RAD) / 2) / this.zoom) * 2) / RAD;
+    const above = eye.ground !== undefined;
+    const fov = (Math.atan(Math.tan((VIEW.fovVertical * RAD) / 2) / (above ? ABOVE.zoom : this.zoom)) * 2) / RAD;
     if (Math.abs(camera.fov - fov) > 1e-3) {
       camera.fov = fov;
       camera.updateProjectionMatrix();
@@ -419,13 +422,16 @@ export class Combat implements PracticeFeedback {
       shake * this.shake.roll + fall * 0.5,
     );
     camera.updateMatrixWorld(true);
+    renderer.cut(above);
+    // Where we are in the map: from above that is the place in the middle of the picture.
+    const here = eye.ground ?? eye;
 
     const views = this.practice ? new Map(this.practice.views.map((v) => [v.seat, v])) : new Map(game!.views);
     // Whoever we look through has no body in front of the camera.
     if (eye.turned) views.delete(seat);
     renderer.people(views, (s) => (game ? { team: teamOf(s), look: game.room?.seats[s]?.look ?? DEFAULT_LOOK } : TARGET_DRESS), seconds);
-    if (views.size > 1 || (game && game.room!.setup.size > 1)) renderer.world.lightAll([...views.values()], eye, seconds);
-    else renderer.world.light([...views.values()][0] ?? null, eye, seconds);
+    if (views.size > 1 || (game && game.room!.setup.size > 1)) renderer.world.lightAll([...views.values()], here, seconds);
+    else renderer.world.light([...views.values()][0] ?? null, here, seconds);
     if (game) this.showBomb(game, seconds);
     else renderer.bomb.update(null, null, seconds);
     // Behind a scope there is only the picture in it.
@@ -438,18 +444,21 @@ export class Combat implements PracticeFeedback {
     renderer.nades.show(from.flights.list, from.alpha);
     effects.update(seconds);
     this.audio.solids = this.map.solids;
-    this.audio.update([eye.x, eye.y, eye.z], yaw, pitch, views);
+    this.audio.update([here.x, here.y, here.z], yaw, above ? 0 : pitch, views);
     // The dot in the sight of the rifle takes the place of the crosshair.
     this.hud.update(p, yaw, frameMs, showAim, p !== null && (p.slot === RIFLE || p.slot === SNIPER) && this.aimed > 0.5, camera.fov, scoped);
-    this.radar.update(game ?? alone(this.map, p, this.practice!.flights), eye, yaw, seconds);
+    this.radar.update(game ?? alone(this.map, p, this.practice!.flights), { ...eye, ...here }, yaw, seconds);
     if (game) {
       this.showRound(game);
       this.hud.tags(this.tags(game));
       if (p) this.showTask(game, p);
       this.hud.purse(game.money, game.table.shop && game.eyes === null);
       const other = game.eyes?.seat ?? null;
-      this.hud.watching(other === null ? null : { name: game.nameOf(other), team: teamOf(other)!, spectator: game.team === null });
-      this.hud.place(placeAt(this.map, eye.x, eye.z), onBomb(game));
+      const spectator = game.team === null;
+      this.hud.watching(game.above ? { name: 'From above', team: null, spectator, above: true }
+        : other !== null ? { name: game.nameOf(other), team: teamOf(other)!, spectator, above: false }
+          : game.atBomb ? { name: `Your bomb at ${game.bomb!.zone}`, team: game.team, spectator, above: false, note: 'Nobody of your team is left' } : null);
+      this.hud.place(placeAt(this.map, here.x, here.z), onBomb(game));
     } else if (this.practice) {
       this.showPractice(this.practice);
       this.hud.purse(null, true);

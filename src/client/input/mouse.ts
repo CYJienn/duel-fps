@@ -79,8 +79,12 @@ export class Mouse {
     this.turn(dx * k, dy * k);
   }
 
+  /** Somebody else who is turned instead: the view from above. */
+  over: { turn(right: number, down: number): void } | null = null;
+
   /** Turns the view to the right and down, in radians. While aiming it turns less. */
   turn(right: number, down: number): void {
+    if (this.over) return this.over.turn(right, down);
     this.yaw -= right / this.zoom;
     this.pitch = clamp(this.pitch - down / this.zoom, -VIEW.maxPitch, VIEW.maxPitch);
   }

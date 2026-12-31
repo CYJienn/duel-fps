@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { LightProbeGridWebGL } from 'three/addons/lighting/LightProbeGridWebGL.js';
-import { LIGHT } from '../../shared/config.ts';
+import { ABOVE, LIGHT } from '../../shared/config.ts';
 import type { GameMap } from '../../shared/map.ts';
 import type { MapAssets } from './assets.ts';
 import { breathe, captureProbes, captureReflections, easeKeyLight, lampLight, lightFrom, LIGHTMAP_SCALE, newKeyLight, sunOf } from './lighting.ts';
@@ -40,6 +40,8 @@ export class World {
   private sun: THREE.Color | null = null;
   /** Boxes that nobody sees. Outdoors they keep the sun off the players, as the real houses do. */
   private blocks: THREE.InstancedMesh | null = null;
+  /** Lids over everything that is cut off for the view from above, so that nobody looks into hollow walls. */
+  private lids: THREE.InstancedMesh | null = null;
 
   constructor() {
     this.scene.background = NIGHT;
@@ -76,6 +78,26 @@ export class World {
     this.blocks?.dispose();
     this.blocks?.geometry.dispose();
     this.blocks = null;
+    this.lids?.removeFromParent();
+    this.lids?.dispose();
+    this.lids?.geometry.dispose();
+    this.lids = null;
+  }
+
+  private closeTops(map: GameMap): void {
+    const tall = map.solids.filter((s) => s.min[1] < ABOVE.cutM && s.max[1] > ABOVE.cutM && !s.ramp);
+    const lids = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x1b2126 }), tall.length);
+    const m = new THREE.Matrix4();
+    tall.forEach(({ min, max }, i) => {
+      lids.setMatrixAt(i, m.makeScale(max[0] - min[0], 1, max[2] - min[2]).setPosition((min[0] + max[0]) / 2, ABOVE.cutM - 0.01, (min[2] + max[2]) / 2));
+    });
+    lids.visible = lids.frustumCulled = false;
+    this.scene.add((this.lids = lids));
+  }
+
+  /** For the view from above. The rest is done by the camera: Renderer.cut(). */
+  opened(on: boolean): void {
+    if (this.lids) this.lids.visible = on;
   }
 
   /** Sun, sky and the shade of the houses, or nothing of all that indoors. */
@@ -116,6 +138,7 @@ export class World {
     this.clear();
     lightFrom(map);
     this.outdoors(map, sky);
+    this.closeTops(map);
     this.model = model.scene;
     this.marking.paint(map);
     const lamps: THREE.Object3D[] = [];

@@ -1,5 +1,5 @@
 import { DEFAULT_LOOK, type Look } from '../shared/look.ts';
-import { FLOOR, NET, PROTOCOL_VERSION, ROOM, SEATS, TEAM, teamOf, TICK_MS, type BotLevel, type Team } from '../shared/config.ts';
+import { FLOOR, FX, NET, PROTOCOL_VERSION, ROOM, SEATS, TEAM, teamOf, TICK_MS, type BotLevel, type Team } from '../shared/config.ts';
 import { taskFor, type Bomb, type Stage, type Task } from '../shared/bomb.ts';
 import { HOME, MAPS, MAPS_HASH, type GameMap, type Layout, type MapId, type Vec3 } from '../shared/map.ts';
 import { attackersIn, buttonsIn } from '../shared/match.ts';
@@ -13,6 +13,7 @@ import type { PlayerState } from '../shared/player.ts';
 import type { Good } from '../shared/shop.ts';
 import { startOf } from '../shared/grenade.ts';
 import { isThrow, type Shot } from '../shared/weapons.ts';
+import { Above, besideBomb } from './above.ts';
 import type { Keyboard } from './input/keyboard.ts';
 import type { Mouse } from './input/mouse.ts';
 import { ServerClock } from './net/clock.ts';
@@ -30,6 +31,8 @@ export interface Eye {
   y: number;
   z: number;
   turned: { yaw: number; pitch: number } | null;
+  /** From above: the point on the ground in the middle of the picture. Sounds are heard from there. */
+  ground?: { x: number; y: number; z: number };
 }
 
 /** Everything that should be seen or heard. Called at the moment it should appear. */
@@ -69,8 +72,14 @@ export class Game {
   readonly bodies = new Bodies();
   /** Everybody we may see at this moment, by seat. Our own body is not in here. */
   views: ReadonlyMap<number, BodyView> = new Map();
-  /** Somebody else through whose eyes we look, while dead or watching. */
-  eyes: { seat: number; state: PlayerState } | null = null;
+  /** Whom the server lets us watch, while dead or as a spectator. */
+  private watched: { seat: number; state: PlayerState } | null = null;
+  /** A spectator looks from above instead of through somebody's eyes. */
+  above: Above | null = null;
+  /** The view of the planted bomb for a team that is down. */
+  private besideBomb: { key: string; eye: Eye } | null = null;
+  /** When we have fallen, in performance.now(). */
+  private downAt = Infinity;
   /** Null when our team does not know where the bomb is. */
   bomb: Bomb | null = null;
   marks: Mark[] = [];
@@ -160,6 +169,19 @@ export class Game {
     return this.room?.owner === this.seat;
   }
 
+  /** Somebody else through whose eyes we look. */
+  get eyes(): { seat: number; state: PlayerState } | null {
+    return this.above ? null : this.watched;
+  }
+
+  /** The bomb is planted and nobody of the team that did it is left to watch: then they see the bomb. */
+  get atBomb(): boolean {
+    const { team, bomb } = this;
+    if (team === null || this.watched || team !== this.attackers || !bomb || !['planted', 'defused', 'exploded'].includes(bomb.state)) return false;
+    const me = this.prediction.state;
+    return me !== null && me.hp <= 0 && performance.now() - this.downAt > FX.ownFallMs && !this.room!.seats.some((_, s) => teamOf(s) === team && this.isAlive(s));
+  }
+
   /** The seat whose eyes the camera uses. */
   get camera(): number {
     return this.eyes?.seat ?? this.seat;
@@ -167,7 +189,7 @@ export class Game {
 
   /** The body and the gun at the camera: our own, or of the player we watch. */
   get body(): PlayerState | null {
-    return this.eyes?.state ?? this.prediction.state;
+    return this.eyes?.state ?? (this.atBomb ? null : this.prediction.state);
   }
 
   /** Played with the bomb. */
@@ -299,6 +321,19 @@ export class Game {
     }
   }
 
+  /** Only for spectators: from above, or through somebody's eyes again. */
+  toggleAbove(): void {
+    if (this.team !== null) return;
+    this.above = this.above ? null : new Above(this.map, [...this.views.values()].filter((v) => v.alive));
+    this.onChange();
+  }
+
+  /** To the next or the last player, also from the view from above. */
+  follow(step: 1 | -1): void {
+    if (this.above) this.toggleAbove();
+    else this.watchNext(step);
+  }
+
   leave(): void {
     this.say({ t: 'leave' });
     sessionStorage.removeItem(tokenKey(this.id));
@@ -355,7 +390,7 @@ export class Game {
     this.seat = this.prediction.seat = seat;
     this.resetMotion();
     this.seq = 0;
-    this.eyes = null;
+    this.watched = this.above = null;
     this.table = { ...this.table, money: [], shop: false };
   }
 
@@ -450,7 +485,9 @@ export class Game {
       this.prediction.onSnapshot(s.you, s.ackSeq);
       if (this.facedLife !== s.you.life) this.onSpawn(s.you.life);
     }
-    this.eyes = s.eyes;
+    this.watched = s.eyes;
+    if (!s.you || s.you.hp > 0) this.downAt = Infinity;
+    else if (this.downAt === Infinity) this.downAt = now;
     for (const e of s.events) this.onEvent(e, s.tick);
     this.bodies.push(s.tick, s.bodies);
     if (changed) this.onChange();
@@ -526,6 +563,16 @@ export class Game {
       if (e.t === 'thrown') this.flights.add(this.map, e, false);
       this.feedback.event(e);
     }
+    if (this.above) {
+      this.above.step(this.lastButtons, Math.min(frameMs, 100) / 1000, this.map);
+      return this.above.eye();
+    }
+    if (this.atBomb) {
+      const { x, y, z } = this.bomb!;
+      const key = `${x} ${y} ${z}`;
+      if (this.besideBomb?.key !== key) this.besideBomb = { key, eye: besideBomb(this.map, [x, y, z]) };
+      return this.besideBomb.eye;
+    }
     const watched = this.eyes && views.get(this.eyes.seat);
     if (watched) {
       const { x, y, z, crouch, yaw, pitch } = watched;
@@ -541,7 +588,8 @@ export class Game {
     const buttons = this.keyboard.take();
     const pressed = buttons & ~this.lastButtons;
     this.lastButtons = buttons;
-    if (this.eyes || this.team === null) {
+    if (this.team === null && pressed & BTN.jump) this.toggleAbove();
+    if (!this.above && (this.eyes || this.team === null)) {
       if (pressed & NEXT) this.watchNext(1);
       else if (pressed & BEFORE) this.watchNext(-1);
     }

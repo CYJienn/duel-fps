@@ -594,6 +594,29 @@ export const LIGHT = {
   groupM: 15,
 } as const;
 
+/** The view from above for spectators, and beside the bomb for a team that is down. */
+export const ABOVE = {
+  /** From the ground to the camera, along the view. */
+  farM: { min: 9, max: 62 },
+  /** How steep it looks down at first, and between which angles it can be turned. */
+  pitchDeg: -62,
+  steepDeg: -88,
+  flatDeg: -38,
+  /** Metres per second for each metre of distance. */
+  speed: 0.85,
+  /** How much closer everything looks than through somebody's eyes. */
+  zoom: 1.45,
+  /** One step of the wheel or a tap on the button. */
+  step: 1.18,
+  /** Roofs and walls are cut off at this height. Somebody on the highest platform still stands below it. */
+  cutM: 2.95,
+  /** The ears are over the point in the middle. */
+  earM: 1.7,
+  /** From the bomb to the camera, for a team that is down, and how close to it enemies are shown. */
+  bombM: 3.4,
+  bombSeenM: 12,
+} as const;
+
 /** Playing with the fingers. Distances are in CSS pixels. */
 export const TOUCH = {
   /** Radians for one pixel of dragging, at normal speed. */
@@ -690,6 +713,8 @@ export const FX = {
   bombBlinkMs: 270,
   /** Bodies are taken away this long after the fall, so that nobody hides behind them. */
   bodyMs: 1000,
+  /** So long we see where we have fallen ourselves, before the camera goes on. The same as AFTERLIFE_TICKS on the server. */
+  ownFallMs: 1600,
   killLines: 5,
   /** A grenade going off, how long the signs of it and of noises stay on the small map. */
   grenadeMs: 420,

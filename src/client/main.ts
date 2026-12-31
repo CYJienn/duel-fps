@@ -16,7 +16,7 @@ import { Hud } from './ui/hud.ts';
 import { keysControl } from './ui/keysControl.ts';
 import * as screens from './ui/screens.ts';
 import { Shop } from './ui/shop.ts';
-import { isThrown, TEAM, type BotLevel, type Quality } from '../shared/config.ts';
+import { ABOVE, isThrown, TEAM, type BotLevel, type Quality } from '../shared/config.ts';
 import { HOME, type MapId } from '../shared/map.ts';
 import type { Setup } from '../shared/protocol.ts';
 import { gunOf, GOODS } from '../shared/shop.ts';
@@ -45,7 +45,10 @@ audio.output = loadOutput();
 applyCrosshair();
 const display = new Hud();
 display.touch = touch !== null;
-display.onWatch = (step) => game?.watchNext(step);
+display.onWatch = (step) => game?.follow(step);
+display.onAbove = () => game?.toggleAbove();
+display.onZoom = (by) => game?.above?.zoom(by);
+if (touch) touch.onPinch = display.onZoom;
 const combat = new Combat(renderer, display, audio, mouse);
 combat.calm = loadCalm();
 const gpuHint = !touch && looksIntegrated(renderer.gpu)
@@ -55,6 +58,8 @@ const gpuHint = !touch && looksIntegrated(renderer.gpu)
 let game: Game | null = null;
 /** A spectator is looking. They need no captured mouse: their mouse presses the buttons on the screen. */
 let looking = false;
+/** Radians for each dot that the free mouse is dragged. */
+const DRAG = 0.005;
 /** The shop is open. Its mouse is free, and the match goes on behind it. */
 let shopping = false;
 /** The shop has closed by itself, and the browser gives the mouse back only after a key or a click. */
@@ -445,6 +450,13 @@ addEventListener('keydown', (e) => {
   if (renderer.map) setQuality(nextQuality(renderer.quality));
 });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+// A spectator's mouse is free. From above, dragging turns the view and the wheel changes the height.
+canvas.addEventListener('pointermove', (e) => {
+  if (e.buttons !== 0 && e.pointerType !== 'touch') game?.above?.turn(e.movementX * DRAG, e.movementY * DRAG);
+});
+addEventListener('wheel', (e) => {
+  if (looking && e.deltaY !== 0) game?.above?.zoom(e.deltaY > 0 ? ABOVE.step : 1 / ABOVE.step);
+}, { passive: true });
 
 let lastFrame = performance.now();
 function frame(now: number): void {
@@ -453,6 +465,7 @@ function frame(now: number): void {
   lastFrame = now;
   if (fitting) return fitting.frame(ms);
   if (!game && !practice) return;
+  mouse.over = game?.above ?? null;
   const eye = game ? game.frame(performance.now(), ms) : practice!.frame(ms, captured());
   debug.update(game, (game ?? practice)!.prediction.state, mouse, renderer, audio.status);
   if (eye && renderer.map) {

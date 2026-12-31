@@ -29,7 +29,7 @@ export interface MapAssets {
 }
 
 /** Names and sizes in MB. The sizes only make the progress bar move evenly before every file has started. */
-export const FILES = { rifle: ['rifle.glb', 3.8], soldier: ['soldier.glb', 3], woman: ['woman.glb', 1.9], pistol: ['pistol.glb', 1.6], gear: ['gear.glb', 1], arms: ['arms.glb', 1.5], hair: ['hair.glb', 0.7] } as const;
+export const FILES = { rifle: ['rifle.glb', 3.8], soldier: ['soldier.glb', 3], woman: ['woman.glb', 1.9], pistol: ['pistol.glb', 1.6], gear: ['gear.glb', 1], arms: ['arms.glb', 1.5], hair: ['hair.glb', 2.6] } as const;
 type MapFiles = Record<'model' | 'props' | 'map', readonly [string, number]> & { sky?: readonly [string, number] };
 export const MAP_FILES: Readonly<Record<MapId, MapFiles>> = {
   depot: { model: ['maps/depot/map.glb', 10], props: ['maps/depot/props-light.exr', 2.7], map: ['maps/depot/map-light.exr', 2.5] },

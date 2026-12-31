@@ -155,7 +155,7 @@ function grid(name: string, title: string, options: readonly (readonly [label: s
 }
 
 const HAIR_TEXT: Record<(typeof HAIRS)[number], string> = {
-  shaved: 'Shaved', buzz: 'Buzz cut', crop: 'Short', side: 'Side part', swept: 'Swept back', curly: 'Curly', mohawk: 'Mohawk', bun: 'Bun', ponytail: 'Ponytail', bob: 'Bob', long: 'Long',
+  shaved: 'Shaved', buzz: 'Buzz cut', crop: 'Short', side: 'Side part', swept: 'Swept back', curly: 'Curly', mohawk: 'Mohawk', bun: 'Bun', ponytail: 'Ponytail', bob: 'Bob', long: 'Long', pixie: 'Pixie', dreads: 'Dreadlocks',
 };
 const EYE_TEXT: Readonly<Record<string, string>> = { upturned: 'Cat', downturned: 'Soft' };
 const words = (list: readonly string[]): [string, null][] => list.map((w) => [EYE_TEXT[w] ?? w[0]!.toUpperCase() + w.slice(1), null]);

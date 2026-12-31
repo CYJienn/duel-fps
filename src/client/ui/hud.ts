@@ -1,5 +1,5 @@
 import type { Task } from '../../shared/bomb.ts';
-import { COMBAT, FLASHBANG, FX, GRENADE, isGun, isThrown, KNIFE, PISTOL, pouchOf, RIFLE, TICK_RATE, WEAPONS, type Slot, type Team } from '../../shared/config.ts';
+import { ABOVE, COMBAT, FLASHBANG, FX, GRENADE, isGun, isThrown, KNIFE, PISTOL, pouchOf, RIFLE, TICK_RATE, WEAPONS, type Slot, type Team } from '../../shared/config.ts';
 import { whiteness } from '../../shared/grenade.ts';
 import type { PlayerState } from '../../shared/player.ts';
 import type { Weapon } from '../../shared/protocol.ts';
@@ -73,6 +73,10 @@ export class Hud {
   private readonly glare = byId<HTMLElement>('glare');
   /** Called by the buttons at the name of the player we watch. */
   onWatch: (step: 1 | -1) => void = () => undefined;
+  /** Called by the button that changes between a player's view and the one from above, and by the two for nearer and further away. */
+  onAbove: () => void = () => undefined;
+  onZoom: (by: number) => void = () => undefined;
+  private readonly watchAbove = byId<HTMLElement>('watch-above');
   private readonly where = byId<HTMLElement>('place');
   private readonly news = byId<HTMLElement>('bomb');
   private readonly body = [byId<HTMLElement>('health'), byId<HTMLElement>('corner')];
@@ -80,6 +84,8 @@ export class Hud {
   private useKey = '';
   private shopKey = '';
   private sideKeys = '';
+  private moveKeys = '';
+  private jumpKey = '';
   /** On a phone there is a button instead of a key. */
   touch = false;
   private readonly marker = byId<HTMLElement>('hitmarker');
@@ -117,6 +123,17 @@ export class Hud {
         this.onWatch(step);
       };
     }
+    const press = (id: string, act: () => void): void => {
+      byId<HTMLElement>(id).onpointerdown = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        act();
+      };
+    };
+    this.watchAbove.append(icon('above'), h('span', {}));
+    press('watch-above', () => this.onAbove());
+    press('watch-near', () => this.onZoom(1 / ABOVE.step));
+    press('watch-far', () => this.onZoom(ABOVE.step));
     this.clock.before(icon('fuse'));
     byId<HTMLElement>('arms').replaceChildren(...this.arms.map((a) => a.row));
     this.weaponKeys(defaultKeys());
@@ -127,6 +144,8 @@ export class Hud {
     this.useKey = keyName(keys.use);
     this.shopKey = keyName(keys.shop);
     this.sideKeys = `${keyName(keys.left)} and ${keyName(keys.right)}`;
+    this.moveKeys = [keys.forward, keys.left, keys.back, keys.right].map(keyName).join(' ');
+    this.jumpKey = keyName(keys.jump);
     this.arms.forEach(({ key }, i) => set(key, keyName(keys[(['slot1', 'slot2', 'slot3', 'slot4', 'slot5'] as const)[i]!])));
   }
 
@@ -261,13 +280,17 @@ export class Hud {
     }
   }
 
-  /** Through whose eyes we look, or null for our own. */
-  watching(who: { name: string; team: Team; spectator: boolean } | null): void {
+  /** Through whose eyes we look, or null for our own. note: said instead of how to change it. Only spectators can look from above. */
+  watching(who: { name: string; team: Team | null; spectator: boolean; above: boolean; note?: string } | null): void {
     this.watch.hidden = !who;
     if (!who) return;
-    this.watch.className = `team${who.team}`;
+    const cls = `team${who.team ?? ''}${who.spectator ? ' free' : ''}${who.above ? ' above' : ''}${who.note ? ' still' : ''}`;
+    if (this.watch.className !== cls) this.watch.className = cls;
     set(this.watch.querySelector('b')!, who.name);
-    set(this.watch.querySelector('span')!, this.touch ? 'Watching' : `${this.sideKeys} change the player`);
+    set(this.watch.querySelector('span')!, who.note ?? (who.above
+      ? this.touch ? 'Left thumb moves, right one turns, two fingers zoom' : `${this.moveKeys} move, drag to turn, wheel to zoom`
+      : this.touch ? 'Watching' : `${this.sideKeys} change the player`));
+    set(this.watchAbove.lastElementChild as HTMLElement, `${who.above ? 'Player view' : 'From above'}${this.touch ? '' : `  ${this.jumpKey}`}`);
   }
 
   place(name: string, bomb: string): void {

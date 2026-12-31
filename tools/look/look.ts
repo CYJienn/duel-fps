@@ -34,6 +34,8 @@ export interface Shot {
   /** Share of the reload that has passed. */
   reload?: number;
   noGun?: boolean;
+  /** Without shadows, as on the pages for face and hair. */
+  flat?: boolean;
   /** Our own sleeves and guns. */
   look?: Partial<Look>;
   /** No bullets left in the magazine. */
@@ -241,6 +243,7 @@ function look(s: Shot): void {
     c.updateMatrixWorld(true);
   }
   if (s.noGun) r.viewmodel.scene.visible = false;
+  r.shadows(!s.flat);
   const f = s.foe;
   if (f) dress = { team: f.team ?? 1, look: { ...DEFAULT_LOOK, ...f.look } };
   r.viewmodel.dress({ ...DEFAULT_LOOK, ...s.look });

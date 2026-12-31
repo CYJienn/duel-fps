@@ -1,7 +1,7 @@
 import { blastAt, newBomb, onFloor, taskFor, taskStart, taskTicks, FUSE_TICKS, HALF_TICKS, type Bomb, type Stage, type Task } from '../shared/bomb.ts';
 import { blocked, trace } from '../shared/collision.ts';
 import {
-  BOMB, COMBAT, FLASHBANG, FLOOR, GRENADE, KNIFE, MATCH, MONEY, NET, pouchOf, SEATS, SHOP, SIGHT, SOUND, TEAM, teamOf, THROW, TICK_MS, TICK_RATE, WEAPONS,
+  ABOVE, BOMB, COMBAT, FLASHBANG, FLOOR, FX, GRENADE, KNIFE, MATCH, MONEY, NET, pouchOf, SEATS, SHOP, SIGHT, SOUND, TEAM, teamOf, THROW, TICK_MS, TICK_RATE, WEAPONS,
   type Mode, type Primary, type Slot, type Team, type TeamSize,
 } from '../shared/config.ts';
 import { blastFor, damageFor, type Damage } from '../shared/damage.ts';
@@ -140,7 +140,7 @@ interface Wound {
 }
 
 /** How long somebody looks at their own fallen body before following a team-mate. */
-const AFTERLIFE_TICKS = Math.round(1.6 * TICK_RATE);
+const AFTERLIFE_TICKS = Math.round((FX.ownFallMs / 1000) * TICK_RATE);
 const DROP_BLOCK_TICKS = Math.round((BOMB.dropBlockMs / 1000) * TICK_RATE);
 const GUN_BLOCK_TICKS = Math.round((FLOOR.blockMs / 1000) * TICK_RATE);
 const SHOP_TICKS = Math.round((SHOP.liveMs / 1000) * TICK_RATE);
@@ -819,6 +819,9 @@ export class Simulation {
     const team = teamOf(seat);
     const eyes = this.eyes[seat]!;
     const bodies: BodyState[] = [];
+    const { bomb } = this.match;
+    // Nobody of the attackers is left. They see their planted bomb, and whoever comes to it: there is nobody any more whom they could tell.
+    const atBomb = team !== null && team === this.attackers && this.classic && !['carried', 'dropped'].includes(bomb.state) && this.alive(team).length === 0;
     let alive = 0;
     for (const s of this.seats) {
       const p = this.players[s]!;
@@ -826,7 +829,8 @@ export class Simulation {
       if (s === seat) continue;
       const mate = team === null || teamOf(s) === team;
       // Whoever is missing here cannot be seen by any trick in the browser.
-      if (mate || this.vision.inSight(eyes, s, this.tick)) bodies.push(this.bodyOf(s, mate));
+      const near = atBomb && Math.hypot(p.state.x - bomb.x, p.state.z - bomb.z) < ABOVE.bombSeenM;
+      if (mate || near || this.vision.inSight(eyes, s, this.tick)) bodies.push(this.bodyOf(s, mate));
     }
     const events = line.events;
     line.events = [];

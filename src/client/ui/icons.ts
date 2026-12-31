@@ -15,6 +15,7 @@ const DRAWINGS = {
   vest: [22, 22, '<path d="M5 1H8.4C8.8 3.4 13.2 3.4 13.6 1H17V7.4C17 8.8 18 9.6 19.4 9.900V21H2.6V9.900C4 9.6 5 8.8 5 7.4Z"/><path d="M6 13H16M6 17H16" stroke="#0009" stroke-width="1.4"/>'],
   helmet: [24, 20, '<path d="M2 14.5C1.6 6 6 1.4 12.2 1.4S22.6 6 22.2 13.4L20.4 14.600H16.4L15 17.4H11.6L10.8 14.600Z"/><path d="M4.4 15.600 6.600 18.8H10" fill="none" stroke="currentColor" stroke-width="1.6"/>'],
   cart: [20, 20, '<path d="M1 3H4.2L6.600 13H16.4L18.8 5.4H5.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="16.800" r="1.8"/><circle cx="15" cy="16.800" r="1.8"/>'],
+  above: [22, 20, '<path d="M1 8.500C4 3.600 7.400 1.400 11 1.400S18 3.600 21 8.500C18 13.400 14.600 15.600 11 15.600S4 13.400 1 8.500Z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="11" cy="8.500" r="3.2"/>'],
   before: [20, 20, '<path d="M13 3 6 10 13 17" fill="none" stroke="currentColor" stroke-width="3"/>'],
   hand: [20, 20, '<path d="M5 11V5.4a1.4 1.4 0 0 1 2.800 0V9.6 3.6a1.4 1.4 0 0 1 2.800 0V9.4 4.2a1.4 1.4 0 0 1 2.800 0V10 6.2a1.3 1.3 0 0 1 2.600 0V13c0 3.6-2.2 5.800-5.600 5.800-3 0-4.400-1.400-5.800-4L2.800 11.8c-.6-1.4 1-2.400 2.2-.8Z"/>'],
   next: [20, 20, '<path d="M7 3 14 10 7 17" fill="none" stroke="currentColor" stroke-width="3"/>'],

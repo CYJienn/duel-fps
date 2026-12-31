@@ -8,3 +8,5 @@ playwright-report/
 __pycache__/
 # The owner's own upload button
 Put Duel FPS online.cmd
+# 260 MB of other people's hair: node tools/assets/download.mjs
+assets-src/hair/

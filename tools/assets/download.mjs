@@ -8,6 +8,9 @@ const headers = { 'User-Agent': 'asset-downloader' };
 const TEXTURES = ['concrete_floor_03', 'concrete_wall_008', 'painted_concrete_02', 'painted_plaster_wall', 'rusty_painted_metal', 'metal_plate', 'corrugated_iron', 'wood_planks'];
 const PROPS = ['wooden_crate_02', 'wooden_military_crate', 'Barrel_02', 'barrel_03', 'steel_frame_shelves_01', 'concrete_road_barrier_02', 'rollershutter_door', 'modular_industrial_pipes_01'];
 const ANIMATIONS = ['m_idle_neutral_01', 'm_walk_neutral', 'm_run_neutral', 'm_crouch_idle'];
+/** People whose hair the soldiers wear. 260 MB, so they are not kept in the repository. */
+const HAIR = ['Adults/Male_Adult_01', 'Adults/Male_Adult_02', 'Adults/Male_Adult_04', 'Adults/Male_Adult_10', 'Adults/Female_Adult_01', 'Adults/Female_Adult_05', 'Adults/Female_Adult_08',
+  'Adults/Female_Adult_13', 'Adults/Female_Adult_17', 'Professions/Sports_Male_03'];
 /** Folder in assets-src, and the avatar in it. */
 const SOLDIERS = { opponent: 'Military_Male_04', 'opponent-female': 'Military_Female_02' };
 
@@ -62,6 +65,7 @@ await Promise.all([
         const base = `Assets/Avatars/Professions/${soldier}/`;
         if (path === 'LICENSE.md' || path === `${base}Export/${soldier}.fbx` || path.startsWith(`${base}Textures/`)) add(`${folder}/${name}`, from);
       }
+      if (path === 'LICENSE.md' || HAIR.some((p) => path === `Assets/Avatars/${p}/Export/${p.split('/')[1]}.fbx` || (path.startsWith(`Assets/Avatars/${p}/Textures/`) && /_(head|opacity)_color\.tga$/.test(name)))) add(`hair/${name}`, from);
       // Both walk alike: the same hit areas have to fit.
       if (path.startsWith('Assets/Animations/') && ANIMATIONS.includes(name.replace('.max.fbx', ''))) add(`opponent/${name}`, from);
     }

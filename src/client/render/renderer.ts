@@ -1,7 +1,8 @@
+import { N8AOPostPass } from 'n8ao';
 import type { EffectComposer } from 'postprocessing';
 import * as THREE from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
-import { LIGHT, QUALITY, VIEW, type Quality, type Team } from '../../shared/config.ts';
+import { ABOVE, LIGHT, QUALITY, VIEW, type Quality, type Team } from '../../shared/config.ts';
 import { BODIES, DEFAULT_LOOK, type BodyKind, type Look } from '../../shared/look.ts';
 import { MAPS, type MapId } from '../../shared/map.ts';
 import type { BodyView } from '../net/interpolation.ts';
@@ -119,6 +120,7 @@ export class Renderer {
         this.effects.show(on);
         this.viewmodel.show(on);
         this.bomb.root.visible = on;
+        this.world.opened(on);
         this.floor.warm(on);
         this.nades.warm(on);
       });
@@ -215,6 +217,38 @@ export class Renderer {
   shadows(on: boolean): void {
     this.world.key.shadow.intensity = on && QUALITY[this.quality].shadowMap > 0 ? this.world.shade : 0;
   }
+
+  /** Whether the last picture was one from above. */
+  private open = false;
+
+  /**
+   * From above: nothing over ABOVE.cutM is drawn. The near end of what the camera sees is laid along that height, so no
+   * material has to change. (E. Lengyel, "Oblique View Frustum Depth Projection and Clipping".)
+   */
+  cut(on: boolean): void {
+    const { camera } = this;
+    if (on !== this.open) {
+      this.open = on;
+      this.world.opened(on);
+      // It reckons distances with the usual frustum.
+      for (const pass of this.post?.passes ?? []) if (pass instanceof N8AOPostPass) pass.enabled = !on;
+      camera.updateProjectionMatrix();
+    }
+    if (!on) return;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld(true);
+    const plane = this.lid.set(this.down.set(0, -1, 0), ABOVE.cutM).applyMatrix4(camera.matrixWorldInverse);
+    const c = this.c.set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
+    const p = camera.projectionMatrix.elements;
+    const q = this.q.set((Math.sign(c.x) + p[8]!) / p[0]!, (Math.sign(c.y) + p[9]!) / p[5]!, -1, (1 + p[10]!) / p[14]!);
+    c.multiplyScalar(2 / c.dot(q));
+    [p[2], p[6], p[10], p[14]] = [c.x, c.y, c.z + 1, c.w];
+    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+  }
+  private readonly lid = new THREE.Plane();
+  private readonly down = new THREE.Vector3();
+  private readonly c = new THREE.Vector4();
+  private readonly q = new THREE.Vector4();
 
   draw(): void {
     if (!this.map || !this.post) return;

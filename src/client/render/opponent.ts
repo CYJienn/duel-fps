@@ -138,7 +138,8 @@ export class OpponentModel {
       this.calm.set(n, bone(n).getWorldQuaternion(new THREE.Quaternion()));
     }
     // The hair is made in the place where the head is now.
-    this.hair.castShadow = this.hair.receiveShadow = true;
+    // Its own shadow would draw hard lines across it. How deep a strand lies is part of the model.
+    this.hair.castShadow = true;
     this.hair.visible = false;
     const rack = new THREE.Object3D();
     body.add(rack);

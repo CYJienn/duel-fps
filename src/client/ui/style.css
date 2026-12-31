@@ -100,6 +100,10 @@ html, body { margin: 0; height: 100%; background: #101316; color: var(--ink); ov
 #watch div { min-width: 190px; padding: 8px 12px; }
 #watch button { display: grid; place-items: center; min-width: 52px; padding: 0 14px; border: 0; background: #ffffff1f; pointer-events: auto; }
 #watch button:hover { background: #ffffff3d; }
+#watch-above { grid-auto-flow: column; gap: 9px; font-size: 14px; }
+#watch:not(.free) #watch-above, #watch:not(.above) :is(#watch-near, #watch-far), #watch.still button { display: none; }
+#watch :is(#watch-near, #watch-far) { font-size: 22px; }
+#watch.above b { color: var(--ink); }
 #watch b { display: block; font-size: 20px; line-height: 1.3; color: var(--team); }
 #table { position: absolute; left: 50%; top: 52%; translate: -50% -50%; width: min(880px, 94vw); padding: 18px 20px; background: #0d1114ed; border: 1px solid #ffffff24; border-radius: 6px; z-index: 2; }
 .tables { display: grid; grid-template-columns: 1fr 1fr; gap: 0 26px; }
@@ -285,7 +289,8 @@ select.small { width: auto; padding: 5px 8px; font-size: 14px; }
 .pair { display: flex; gap: 12px; align-items: center; }
 .pair button { white-space: nowrap; }
 .pair input[type='number'] { width: 88px; padding: 7px 10px; }
-.links { display: flex; gap: 18px; }
+.links { display: flex; gap: 18px; align-items: center; }
+.credit { margin-left: auto; color: var(--ink); }
 .alone { margin: 20px 0 14px; border-top: 1px solid var(--line); }
 .row.alone { padding-top: 20px; }
 .levels { margin: 16px 0 0; padding: 0; border: 0; min-width: 0; }
@@ -394,7 +399,8 @@ select.small { width: auto; padding: 5px 8px; font-size: 14px; }
 .touch #hud:has(#watch:not([hidden])) #arms { display: none; }
 .touch #watch div { min-width: 150px; padding: 4px 10px; }
 .touch #watch b { font-size: 17px; }
-.touch #watch button { min-width: 72px; }
+.touch #watch button { min-width: 64px; }
+.touch #watch #watch-above { padding: 0 10px; }
 .touch #cash { left: calc(50% - 6px); translate: -100%; bottom: calc(100px + env(safe-area-inset-bottom)); padding: 2px 12px; }
 .touch #cash b { font-size: 16px; }
 .touch #table { padding: 8px 12px; }

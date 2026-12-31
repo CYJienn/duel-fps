@@ -87,7 +87,7 @@ export function home(create: Create, ways: Ways): void {
     error,
     h('div', { cls: 'row alone' }, h('button', { cls: 'grow', onclick: ways.practice }, 'Practice'),
       h('button', { cls: 'grow', onclick: ways.guide }, 'How to play')),
-    h('p', { cls: 'keys links' }, h('button', { cls: 'link', onclick: ways.settings }, 'Settings')));
+    h('p', { cls: 'keys links' }, h('button', { cls: 'link', onclick: ways.settings }, 'Settings'), h('span', { cls: 'credit' }, 'Created by: Chua Yu Jien')));
 }
 
 /** The soldier stands beside this page and changes at once. */
