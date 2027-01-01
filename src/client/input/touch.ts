@@ -1,4 +1,4 @@
-import { TOUCH } from '../../shared/config.ts';
+import { SCOPE, TOUCH } from '../../shared/config.ts';
 import { BTN } from '../../shared/movement.ts';
 import type { Keyboard } from './keyboard.ts';
 import type { Mouse } from './mouse.ts';
@@ -44,6 +44,8 @@ export class Touch {
   private readonly onChange: () => void;
   /** Two fingers, from above: how many times further away they want to look. */
   onPinch: (by: number) => void = () => undefined;
+  /** While we look through a scope there are two buttons for it, in the place of others. */
+  private scoped = false;
 
   constructor(keyboard: Keyboard, mouse: Mouse, onChange: () => void) {
     this.keyboard = keyboard;
@@ -68,7 +70,8 @@ export class Touch {
     };
     this.table = table;
     this.root.append(this.stick, this.fire('fire'), this.fire('fire left'), this.aim, this.button('jump', 'jump', 'Jump', BTN.jump, true),
-      this.crouch, this.button('reload', 'reload', 'Reload', BTN.reload, true), this.use, this.drop, this.toss, menu, table, this.shop);
+      this.crouch, this.button('reload', 'reload', 'Reload', BTN.reload, true), this.use, this.drop, this.toss, menu, table, this.shop,
+      this.zoom('in', 1), this.zoom('out', -1));
     document.body.append(this.root);
     // The weapon list at the bottom of the screen: a tap takes that weapon.
     const slots = [BTN.slot1, BTN.slot2, BTN.slot3, BTN.slot4, BTN.slot5];
@@ -106,7 +109,9 @@ export class Touch {
   }
 
   /** Most of these buttons are there only when they can do something. alive: stances end with a life. */
-  update({ use, drop, toss, shop, alive, nade, table }: { use: 'bomb' | 'gun' | null; drop: boolean; toss: boolean; shop: boolean; alive: boolean; nade: boolean; table: boolean }): void {
+  update({ use, drop, toss, shop, alive, nade, table, scoped }:
+  { use: 'bomb' | 'gun' | null; drop: boolean; toss: boolean; shop: boolean; alive: boolean; nade: boolean; table: boolean; scoped: boolean }): void {
+    if (scoped !== this.scoped) this.root.classList.toggle('scoped', (this.scoped = scoped));
     if (table !== this.tableOn) this.table.classList.toggle('on', (this.tableOn = table));
     if (nade !== this.nade) {
       this.nade = nade;
@@ -163,6 +168,27 @@ export class Touch {
   private toggle(cls: string, picture: Icon, title: string, bits: number): HTMLButtonElement {
     const b = this.make(cls, picture, title);
     b.addEventListener('pointerdown', () => this.set(b, bits, !b.classList.contains('on')));
+    return b;
+  }
+
+  /** One step with every tap, and one after the other while the finger stays. */
+  private zoom(way: 'in' | 'out', step: number): HTMLButtonElement {
+    const b = h('button', { cls: `zoom ${way}`, type: 'button', ariaLabel: way === 'in' ? 'Scope: closer' : 'Scope: wider' }, way === 'in' ? '+' : '−');
+    let timer = 0;
+    const turn = (wait: number): void => {
+      if (!this.scoped) return;
+      this.keyboard.onScope(step);
+      timer = window.setTimeout(() => turn(SCOPE.holdMs.next), wait);
+    };
+    b.addEventListener('pointerdown', (e) => {
+      b.setPointerCapture(e.pointerId);
+      b.classList.add('on');
+      turn(SCOPE.holdMs.first);
+    });
+    for (const t of ['pointerup', 'pointercancel'] as const) b.addEventListener(t, () => {
+      b.classList.remove('on');
+      clearTimeout(timer);
+    });
     return b;
   }
 

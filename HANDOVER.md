@@ -10,10 +10,10 @@ What is still open. The results of the last update are at the end of section 7 i
 
 ## What is left to do
 
-0. **Merge the real look, then upload everything** (protocol version 12). The live game does not even have pull request 13 yet: the room, watching from above, grenades with a fuse, the larger Depot and Chinese New Year. While it goes online nobody should play. The line `TESTED` in the file on the laptop has to name the tree of the newest commit on `main`.
+0. **Upload everything** (protocol version 12). The live game does not have pull requests 12 to 14 yet: among them the room, watching from above, grenades with a fuse, the larger Depot, Chinese New Year and the real look. The scope that can be turned comes after them. While it goes online nobody should play. The line `TESTED` in the file on the laptop has to name the tree of the newest commit on `main`.
 1. **Measure the frame rate** on the laptop and on a phone. The new look was only tested without a graphics chip. **F3** shows it. What costs most is the reflection in the floor (`SURFACE.mirror`).
 2. **Try the button "Deploy to Cloudflare"** in the README once. Nobody has yet. If it fails because the repository is too large, take it out.
-3. **Play it** with a real mouse and a real phone. Prices and the numbers of the sniper and the machine gun are starting values in `src/shared/config.ts`, and so are those of the grenades.
+3. **Play it** with a real mouse and a real phone, also the scope with the wheel and with a touchpad (`SCOPE`). Prices and the numbers of the sniper and the machine gun are starting values in `src/shared/config.ts`, and so are those of the grenades.
 4. **Browser tests with the real picture** on the laptop, plugged in: `npx playwright test --workers=1`. In the cloud they run without drawing the 3D scene (`DUEL_NO_PICTURE=1`).
 5. If "shooting with 0 ms added delay" fails again, look at "worst snapshot gap" in its output. The reason of the one failure on the laptop is not known. Do not loosen the limit before it is clear.
 

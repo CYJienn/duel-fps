@@ -159,6 +159,11 @@ html, body { margin: 0; height: 100%; background: #101316; color: var(--ink); ov
 #scope::before, #scope::after { content: ''; position: absolute; left: 50%; top: 50%; background: #000d; }
 #scope::before { width: calc(2 * var(--r)); height: 1.5px; translate: -50% -50%; }
 #scope::after { width: 1.5px; height: calc(2 * var(--r)); translate: -50% -50%; }
+/* How many times closer, under the line at the right. Lower down a phone has the health and the weapons. */
+#scope b, #scope span { position: absolute; font-weight: 600; color: #fff; text-shadow: 0 0 3px #000, 0 1px 6px #000; white-space: pre; }
+#scope b { left: calc(50% + 0.62 * var(--r)); top: calc(50% + 6px); font-size: 17px; }
+#scope span { z-index: 1; left: 50%; top: calc(50% + 0.7 * var(--r)); translate: -50%; padding: 4px 10px; border-radius: 4px; background: #000a; font-size: 14px; }
+#scope span:empty { display: none; }
 #scope i { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: calc(2 * var(--r)); height: calc(2 * var(--r)); border-radius: 50%;
   background: linear-gradient(#000 0 0) 0 50% / 38% 5px no-repeat, linear-gradient(#000 0 0) 100% 50% / 38% 5px no-repeat, linear-gradient(#000 0 0) 50% 100% / 5px 38% no-repeat; }
 /* Blinded: white over the game, under the small map and the buttons. With less flashing it comes up slowly, but it is white all the same. */
@@ -387,6 +392,11 @@ select.small { width: auto; padding: 5px 8px; font-size: 14px; }
 #touch button.shop { right: calc(var(--right) + 78px); bottom: calc(var(--low) + 156px); background: #e8b04b59; border-color: var(--accent); }
 /* Whoever watches needs only the two buttons beside the name. */
 #touch.watching button:not(.menu, .scores) { display: none; }
+/* Nobody drops a gun or buys one while looking through a scope, so its two buttons can be there. */
+#touch button.zoom { display: none; right: calc(var(--right) + 172px); bottom: calc(var(--low) + 116px); font-size: 28px; font-weight: 600; line-height: 1; }
+#touch button.zoom.in { bottom: calc(var(--low) + 178px); }
+#touch.scoped button.zoom { display: grid; }
+#touch.scoped button.toss, #touch.scoped button.shop { display: none; }
 #touch button.menu, #touch button.scores { top: calc(10px + env(safe-area-inset-top)); width: 48px; height: 44px; border-radius: 6px; }
 #touch button.menu { left: var(--left); }
 #touch button.scores { left: calc(var(--left) + 56px); }

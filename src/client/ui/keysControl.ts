@@ -5,7 +5,7 @@ import { h } from './dom.ts';
 const lineText = (k: Keys): string => {
   const n = (a: Action): string => keyName(k[a]);
   return `${[k.forward, k.left, k.back, k.right].map(keyName).join(' ')} move · ${n('forward')} twice sprint · ${n('walk')} walk · ${n('crouch')} crouch · ${n('jump')} jump · ${
-    n('fire')} fire · ${n('aim')} aim · ${n('reload')} reload · ${n('slot1')} big gun · ${n('slot2')} pistol · ${n('slot3')} knife · ${n('slot4')} grenade · ${n('slot5')} flashbang · ${n('shop')} shop · ${n('toss')} drop gun · ${n('table')} players`;
+    n('fire')} fire · ${n('aim')} aim · ${n('closer')} and ${n('wider')} scope · ${n('reload')} reload · ${n('slot1')} big gun · ${n('slot2')} pistol · ${n('slot3')} knife · ${n('slot4')} grenade · ${n('slot5')} flashbang · ${n('shop')} shop · ${n('toss')} drop gun · ${n('table')} players`;
 };
 /** All keys in one line. It follows every change. */
 export const keysLine = (keys: Keys): HTMLElement => h('p', { cls: 'keys keyline' }, lineText(keys));

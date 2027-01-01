@@ -134,11 +134,80 @@ test('the sniper: the scope fills the picture, one hit kills, and the machine gu
   // Every shot that hits a body kills.
   expect(await inGame<number>(page, 'practice.score.hits - practice.score.kills')).toBe(0);
   await page.screenshot({ path: 'test-results/scope.png' });
+
+  // The wheel turns the scope between 2 and 8 times, and the mouse slows down with it.
+  const zoom = (): Promise<number> => inGame<number>(page, 'mouse.zoom');
+  const label = page.locator('#scope b');
+  await expect(label).toHaveText('3.6×');
+  await expect(page.locator('#scope span')).toHaveText(/Wheel up: closer\s+Wheel down: wider/);
+  await page.mouse.wheel(0, -100);
+  await expect(label).toHaveText('4.5×');
+  await expect(page.locator('#scope span')).toBeEmpty();
+  expect(await zoom()).toBeCloseTo(4.5, 1);
+  for (let i = 0; i < 8; i++) await page.mouse.wheel(0, -100);
+  await expect(label).toHaveText('8.0×');
+  await page.screenshot({ path: 'test-results/scope-8.png' });
+  for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 100);
+  await expect(label).toHaveText('2.0×');
+  await page.screenshot({ path: 'test-results/scope-2.png' });
+  // Without a wheel: + and - do the same.
+  await page.keyboard.press('Equal');
+  await expect(label).toHaveText('2.5×');
+  await page.keyboard.press('Minus');
+  await page.keyboard.press('Equal');
+  await expect(label).toHaveText('2.5×');
+  await page.mouse.up({ button: 'right' });
+  await expect(page.locator('#scope')).toBeHidden();
+  // Outside the scope the wheel does nothing, and the next look through it is as the last one.
+  await expect.poll(zoom).toBeCloseTo(1, 2);
+  await page.mouse.wheel(0, -100);
+  await page.mouse.down({ button: 'right' });
+  await expect(label).toHaveText('2.5×');
   await page.mouse.up({ button: 'right' });
   await expect(page.locator('#scope')).toBeHidden();
   await buy(page, 3);
   await expect(page.locator('#weapon')).toHaveText('Machine gun');
   await expect(page.locator('#ammo')).toHaveText('100');
+  expect(errors).toEqual([]);
+  proxy.close();
+});
+
+test('the scope on a phone: + and - appear in it, and holding one goes on', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const proxy = await openProxy(0);
+  const { page, errors } = await newPlayer(browser, proxy, [], { phone: true });
+  await page.goto(`${originOf(proxy)}/?test`);
+  await page.getByRole('button', { name: 'Practice' }).tap();
+  await page.getByRole('button', { name: 'Start' }).tap({ timeout: 30_000 });
+  await expect(page.locator('#touch')).toBeVisible({ timeout: 20_000 });
+  await page.locator('#touch button.shop').tap();
+  await page.locator('#buy-sniper').tap();
+  if (await page.locator('#shop').isVisible()) await page.locator('#close-shop').tap();
+  await expect(page.locator('#weapon')).toHaveText('Sniper');
+  const closer = page.getByRole('button', { name: 'Scope: closer' });
+  const wider = page.getByRole('button', { name: 'Scope: wider' });
+  await expect(closer).toBeHidden();
+  await page.waitForTimeout(1300);
+  await page.locator('#touch button.aim').tap();
+  await expect(page.locator('#scope b')).toHaveText('3.6×');
+  await expect(closer).toBeVisible();
+  const fired = await inGame<number>(page, 'combat.counts.fired');
+  await closer.tap();
+  await expect(page.locator('#scope b')).toHaveText('4.5×');
+  await page.screenshot({ path: 'test-results/phone-scope.png' });
+  const box = (await wider.boundingBox())!;
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2, id: 1 }] });
+  await expect(page.locator('#scope b')).toHaveText('2.0×');
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await closer.tap();
+  await expect(page.locator('#scope b')).toHaveText('2.5×');
+  expect(await inGame<number>(page, 'combat.counts.fired')).toBe(fired);
+  // The next tap on the aim button closes the scope, and the two go with it.
+  await page.locator('#touch button.aim').tap();
+  await expect(page.locator('#scope')).toBeHidden();
+  await expect(closer).toBeHidden();
+  await expect(wider).toBeHidden();
   expect(errors).toEqual([]);
   proxy.close();
 });

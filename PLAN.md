@@ -1013,6 +1013,18 @@ You asked for every detail of the design to look real, made with Blender and at 
 
 **Not tested:** the frame rate. There is no graphics chip in the cloud, and the reflection is a second, smaller picture of the world in every frame. If it is too slow: **F4** or the settings, Low. **Limits:** a bullet mark on a deep door lies where the wall would be, up to 17 cm in front of it. The guns themselves are the same models as before.
 
+### The scope can be turned (1 January 2027, evening)
+
+You asked that players can zoom in and out with the scope of the sniper.
+
+- **Computer:** the mouse wheel, up for closer and down for wider, or + and -. Both are in the settings with the other keys. Somebody who already uses the wheel for something else keeps that, and gets two free keys for the scope.
+- **Phone:** two buttons, + and −, that are there only in the scope. Holding one goes on. The buttons for the shop and for dropping the gun are away for that time.
+- From 2 to 8 times, in steps of a quarter. 3.6 times is the start, as before. The scope shows the number, and the browser keeps it for the next time. Until somebody has turned it once, a line in the scope says how.
+- The mouse slows down with the zoom, so that aiming feels the same.
+- **Only our own picture changes.** Damage, accuracy and speed are the same at every zoom, and the server never hears of it. Whoever watches somebody else sees the usual 3.6 times without a number.
+
+**Tests in the cloud:** 296 unit tests, 58 server tests and all 44 browser tests in one run. New are one for the scope on a phone, and the wheel, both ends and + and - in the test of the sniper. Looked at in real pictures at 2, 3.6 and 8 times on a computer screen. **Not tested:** a real mouse wheel, a real touchpad and a real phone.
+
 ---
 
 ## 8. Risks

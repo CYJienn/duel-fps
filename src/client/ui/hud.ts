@@ -73,6 +73,8 @@ export class Hud {
   private readonly money = byId<HTMLElement>('money');
   private readonly shopHint = byId<HTMLElement>('shop-hint');
   private readonly scope = byId<HTMLElement>('scope');
+  /** How the scope is turned. Shown until somebody has done it once. */
+  private scopeHint = '';
   private readonly glare = byId<HTMLElement>('glare');
   /** Called by the buttons at the name of the player we watch. */
   onWatch: (step: 1 | -1) => void = () => undefined;
@@ -152,6 +154,7 @@ export class Hud {
     this.shopKey = keyName(keys.shop);
     this.sideKeys = `${keyName(keys.left)} and ${keyName(keys.right)}`;
     this.moveKeys = [keys.forward, keys.left, keys.back, keys.right].map(keyName).join(' ');
+    this.scopeHint = this.touch ? '' : `${keyName(keys.closer)}: closer   ${keyName(keys.wider)}: wider`;
     this.jumpKey = keyName(keys.jump);
     this.arms.forEach(({ key }, i) => set(key, keyName(keys[(['slot1', 'slot2', 'slot3', 'slot4', 'slot5'] as const)[i]!])));
   }
@@ -334,9 +337,13 @@ export class Hud {
     this.place('', '');
   }
 
-  /** viewYaw is the mouse direction; the camera adds the share of recoil it shows. sighted: a dot in the sight takes the place of the crosshair. */
-  update(p: PlayerState | null, viewYaw: number, frameMs: number, showAim: boolean, sighted: boolean, fov: number, scoped = false): void {
-    this.scope.hidden = !scoped;
+  /** viewYaw is the mouse direction; the camera adds the share of recoil it shows. sighted: a dot in the sight takes the place of the crosshair. scope: we look through one; zoom is null when it belongs to somebody else. */
+  update(p: PlayerState | null, viewYaw: number, frameMs: number, showAim: boolean, sighted: boolean, fov: number, scope: { zoom: number | null; hint: boolean } | null = null): void {
+    this.scope.hidden = !scope;
+    if (scope) {
+      set(this.scope.querySelector('b')!, scope.zoom === null ? '' : `${scope.zoom.toFixed(1)}×`);
+      set(this.scope.querySelector('span')!, scope.hint ? this.scopeHint : '');
+    }
     for (const e of this.body) e.hidden = !p;
     if (p) this.showBody(p);
     for (const k of this.killLines) {
