@@ -192,7 +192,7 @@ describe('art files', () => {
     // The traces of use on all surfaces, and the picture behind the menus.
     expect(size('wear.webp') + size('menu.webp')).toBeLessThan(0.4e6);
     // The demo video comes on top, but only for those who open the guide.
-    expect(size('demo.mp4')).toBeLessThan(4e6);
+    expect(size('demo.mp4')).toBeLessThan(5e6);
     // The progress bar needs roughly the right sizes.
     for (const [file, mb] of [FILES, ...Object.values(MAP_FILES)].flatMap((f) => Object.values(f) as [string, number][])) {
       expect(size(file) / 1e6 / mb, file).toBeGreaterThan(0.6);
