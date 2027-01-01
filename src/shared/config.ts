@@ -607,16 +607,19 @@ export const SURFACE = {
   /** How fast a rough floor blurs it: steps of half the size, and how far it is pulled long, as a share of the picture. */
   mirrorBlur: 7.5,
   mirrorStretch: 0.085,
-  mirrorStrength: 1.35,
+  mirrorStrength: 1.9,
   ripple: 0.05,
+  /** The sun in the dust under a skylight, and how many grains of it can be seen in each beam. */
+  shaft: 0.17,
+  grains: 90,
   /**
    * For each map: the darkest and lightest stains, water that ran down a wall, the floor where it is smooth and where it is dull,
    * how full the hollows are (0 is dry), and from which height of a stain render falls off and rust begins. Above 1.5 is never.
    */
   maps: {
-    depot: { dark: 0.66, light: 1.10, run: 0.80, polished: 0.16, dull: 0.72, puddle: -1, peel: 9, rust: 0.86 },
-    harbour: { dark: 0.68, light: 1.10, run: 0.76, polished: 0.34, dull: 0.9, puddle: 0.36, peel: 9, rust: 0.76 },
-    oldtown: { dark: 0.72, light: 1.10, run: 0.76, polished: 0.32, dull: 0.88, puddle: 0.30, peel: 0.74, rust: 0.8 },
+    depot: { dark: 0.60, light: 1.06, run: 0.80, polished: 0.07, dull: 0.58, puddle: -1, peel: 9, rust: 0.86 },
+    harbour: { dark: 0.68, light: 1.10, run: 0.76, polished: 0.34, dull: 0.9, puddle: 0.35, peel: 9, rust: 0.80 },
+    oldtown: { dark: 0.72, light: 1.10, run: 0.76, polished: 0.32, dull: 0.88, puddle: 0.31, peel: 0.70, rust: 0.8 },
   },
 } as const;
 

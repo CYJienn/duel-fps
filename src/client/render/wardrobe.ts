@@ -189,8 +189,12 @@ function paintCloth(m: Standard, team: Team | null, look: Look): void {
         float isShirt = step( abs( vWear.x - 1.0 ), 0.5 );
         diffuseColor.rgb = mix( diffuseColor.rgb, shirt.rgb * ( 0.35 + 0.65 * fold ), 0.92 * shirt.a * isShirt );
         diffuseColor.rgb = mix( diffuseColor.rgb, shoes.rgb * ( 0.3 + 0.7 * fold ), 0.94 * shoes.a * step( abs( vWear.x - 2.0 ), 0.5 ) );
-        // A knitted band over the sleeve, with a darker edge.
-        float ring = ( vWear.y - 0.82 ) / 0.07;
+        // The threads of the cloth, as long as one of them is wider than a dot on screen.
+        vec2 threads = vMapUv * 820.0;
+        float fine = 1.0 - smoothstep( 0.22, 0.55, max( fwidth( threads.x ), fwidth( threads.y ) ) );
+        diffuseColor.rgb *= 1.0 + 0.26 * fine * ( sin( threads.x * 6.2832 ) * sin( threads.y * 6.2832 ) + 0.35 * sin( ( threads.x + threads.y ) * 3.1416 ) );
+        // A knitted band over the sleeve, with a darker edge. The cuff of the glove begins behind it.
+        float ring = ( vWear.y - 0.715 ) / 0.055;
         float knit = 0.78 + 0.22 * sin( vWear.y * 260.0 );
         vec3 band_ = wrist.rgb * knit * ( 0.75 + 0.25 * fold ) * ( 1.0 - 0.55 * smoothstep( 0.8, 1.0, abs( ring ) ) );
         float isBand = wrist.a * isShirt * step( abs( ring ), 1.0 );

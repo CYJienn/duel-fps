@@ -5,11 +5,12 @@ import { loadPicture } from './assets.ts';
 import { mirrorUniforms } from './mirror.ts';
 
 /** What something is made of, which decides how it gets old. */
-type Stuff = 'floor' | 'paint' | 'wall' | 'render' | 'metal' | 'wood';
+type Stuff = 'floor' | 'paint' | 'wall' | 'render' | 'metal' | 'wood' | 'glass' | 'letters';
 
-const INDOORS: readonly [RegExp, Stuff][] = [[/^floor$/, 'floor'], [/^yellow$/, 'paint'], [/^(concrete|plaster|dark|teal|orange)$/, 'wall'], [/^(roof|box-|steel|cabinet|rollershutter)/, 'metal'], [/^wood/, 'wood']];
-const HARBOUR: readonly [RegExp, Stuff][] = [[/^(floor|flags)$/, 'floor'], [/^yellow$/, 'paint'], [/^concrete$/, 'wall'], [/^(wall-|box-|shutter-|hull|roof|crane|galvanised|steel)/, 'metal'], [/^wood/, 'wood']];
-const OLDTOWN: readonly [RegExp, Stuff][] = [[/^(floor|flags)$/, 'floor'], [/^yellow$/, 'paint'], [/^wall-/, 'render'], [/^(blocks|stone|white)$/, 'wall'], [/^(galvanised|steel)$/, 'metal'], [/^(wood|shutter-)/, 'wood']];
+const EVERYWHERE: readonly [RegExp, Stuff][] = [[/^letters/, 'letters'], [/^(glass|curtain)$/, 'glass']];
+const INDOORS: readonly [RegExp, Stuff][] = [...EVERYWHERE, [/^floor$/, 'floor'], [/^yellow$/, 'paint'], [/^(concrete|plaster|dark|teal|orange)$/, 'wall'], [/^(roof|box-|steel|galvanised|cabinet|door|rollershutter)/, 'metal'], [/^wood/, 'wood']];
+const HARBOUR: readonly [RegExp, Stuff][] = [...EVERYWHERE, [/^(floor|flags)$/, 'floor'], [/^yellow$/, 'paint'], [/^concrete$/, 'wall'], [/^(wall-|box-|shutter-|hull|roof|crane|galvanised|steel|door|iron)/, 'metal'], [/^wood/, 'wood']];
+const OLDTOWN: readonly [RegExp, Stuff][] = [...EVERYWHERE, [/^(floor|flags)$/, 'floor'], [/^yellow$/, 'paint'], [/^wall-/, 'render'], [/^(blocks|stone|white)$/, 'wall'], [/^(galvanised|steel|iron|zinc)$/, 'metal'], [/^(tile|tiles|clay)$/, 'wall'], [/^(wood|shutter-)/, 'wood']];
 const MADE_OF: Readonly<Record<MapId, readonly [RegExp, Stuff][]>> = { depot: INDOORS, harbour: HARBOUR, oldtown: OLDTOWN };
 
 const grey = new THREE.DataTexture(new Uint8Array([128, 20, 0, 255]), 1, 1);
@@ -110,7 +111,7 @@ const AGE = `
 	float foot = exp( - max( vPlace.y, 0.0 ) / 0.42 ) * smoothstep( 0.2, 0.75, near.r + 0.25 * fine.g );
 #if STUFF == 3
 	// Old render falls off, and the bricks behind it show.
-	float loose = near.r + 0.16 * ( fine.r - 0.5 ) + 0.34 * foot + 0.10 * smoothstep( 1.4, 0.0, vPlace.y );
+	float loose = 0.52 * near.r + 0.55 * wear( at / 19.0 + 0.63 ).r + 0.15 * ( fine.r - 0.5 ) + 0.16 * foot + 0.05 * smoothstep( 1.4, 0.0, vPlace.y );
 	float off = smoothstep( PEEL, PEEL + 0.012, loose );
 	float rim = smoothstep( PEEL - 0.035, PEEL, loose ) - off;
 	if ( off > 0.0 ) {
@@ -140,12 +141,25 @@ const AGE = `
 	float run = wear( vec2( at.x / 1.7, at.y / 15.0 ) + 0.57 ).r;
 	vec3 fine = wearFine > 0.5 ? wear( at.yx / 1.3 ) : vec3( 0.5, 0.1, 0.0 );
 	// Rust starts at chips and runs down.
-	float rust = smoothstep( RUST, RUST + 0.13, 0.52 * near.r + 0.40 * run + 0.30 * fine.r + 0.25 * fine.g + 0.6 * near.b );
+	float rust = smoothstep( RUST, RUST + 0.10, 0.36 * near.r + 0.62 * run + 0.34 * fine.r + 0.22 * fine.g + 0.6 * near.b );
 	colour *= mix( 0.78, 1.08, smoothstep( 0.3, 0.68, near.r ) ) * mix( 0.84, 1.03, smoothstep( 0.34, 0.56, run ) );
 	colour = mix( colour, max( colour * 1.35, vec3( 0.16 ) ), 0.30 * fine.g );
-	colour = mix( colour, mix( vec3( 0.070, 0.026, 0.012 ), vec3( 0.260, 0.095, 0.030 ), fine.r ), 0.88 * rust );
+	colour = mix( colour, mix( vec3( 0.045, 0.018, 0.009 ), vec3( 0.185, 0.068, 0.023 ), fine.r ), 0.88 * rust );
 	rough = clamp( mix( rough + 0.25 * ( fine.r - 0.5 ), 0.92, rust ), 0.1, 1.0 );
 	metalnessFactor *= 1.0 - rust;
+#elif STUFF == 6
+	// Old panes are never quite flat, and rain leaves its dust on them.
+	vec3 near = wear( at / 1.7 + 0.37 );
+	vec3 fine = wear( at.yx / 0.6 );
+	normal = normalize( normal + ( viewMatrix * vec4( vec3( near.r - 0.5, fine.r - 0.5, near.r - fine.r ) * 0.05, 0.0 ) ).xyz );
+	colour = mix( colour, vec3( 0.16, 0.15, 0.13 ), 0.22 * smoothstep( 0.35, 0.8, near.r ) + 0.25 * fine.g );
+	rough = clamp( 0.05 + 0.35 * smoothstep( 0.45, 0.85, near.r ) + 0.3 * fine.g, 0.04, 1.0 );
+#elif STUFF == 7
+	// Painted letters come off where the wall works: flakes, and whole patches.
+	vec3 near = wear( at / 2.1 + 0.71 );
+	vec3 fine = wear( at.yx / 0.7 + 0.13 );
+	if ( 0.55 * near.r + 0.45 * fine.r + 0.5 * fine.g > 0.69 ) discard;
+	colour *= mix( 0.62, 1.05, smoothstep( 0.3, 0.7, near.r ) );
 #else
 	vec3 near = wear( at / 2.7 + 0.11 );
 	vec3 fine = wearFine > 0.5 ? wear( at.yx / 0.9 ) : vec3( 0.5, 0.1, 0.0 );
@@ -156,7 +170,7 @@ const AGE = `
 	roughnessFactor = rough;
 }`;
 
-const NUMBER: Readonly<Record<Stuff, number>> = { floor: 0, paint: 1, wall: 2, render: 3, metal: 4, wood: 5 };
+const NUMBER: Readonly<Record<Stuff, number>> = { floor: 0, paint: 1, wall: 2, render: 3, metal: 4, wood: 5, glass: 6, letters: 7 };
 const f = (x: number): string => x.toFixed(3);
 
 /** Gives one material of a baked map its age. Must be called before it is drawn for the first time. */

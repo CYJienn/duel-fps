@@ -17,6 +17,8 @@ export interface Lamp {
   sun?: number[];
   /** How bright the brightest place in the picture of the sky is. */
   sky?: number;
+  /** The sun through a pane in the roof: where its light goes. at and size are the pane, and watts is what arrives on a square metre. */
+  beam?: number[];
 }
 export const LAMPS: Readonly<Record<MapId, readonly Lamp[]>> = { depot, harbour, oldtown };
 /** The sun of a map, if it is outdoors. */
@@ -118,6 +120,19 @@ export function lampLight(x: number, y: number, z: number, out: KeyLight): KeyLi
       continue;
     }
     const [lx, ly, lz] = l.at as [number, number, number];
+    if (l.beam) {
+      const [dx, dy, dz] = l.beam as [number, number, number];
+      // Back along the light to the height of the pane.
+      const far = (ly - y) / -dy;
+      if (far <= 0 || Math.abs(x - dx * far - lx) > l.size[0]! / 2 || Math.abs(z - dz * far - lz) > l.size[1]! / 2) continue;
+      if (trace(here.solids, [x, y, z], [-dx, -dy, -dz], far - 0.05)) continue;
+      total += l.watts;
+      out.dir.addScaledVector(to.set(-dx, -dy, -dz), l.watts);
+      out.colour.r += l.watts * l.colour[0]!;
+      out.colour.g += l.watts * l.colour[1]!;
+      out.colour.b += l.watts * l.colour[2]!;
+      continue;
+    }
     to.set(lx - x, ly - y, lz - z);
     const r2 = to.lengthSq();
     if (r2 > LIGHT.lampRangeM ** 2 || to.y <= 0.05) continue;

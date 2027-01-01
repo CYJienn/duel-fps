@@ -108,3 +108,67 @@ def material(body, folder, prefix, kind, name, flags=FLAGS, head=None):
     m.use_backface_culling = True
     m.name = f'{name}-{kind}'
     return m
+
+
+def shade(body, folder, size=1024, samples=48, reach=0.16):
+    """
+    Works out how little light reaches the places between pouches, under straps and in folds, and puts it into the red part of the
+    roughness picture, and a little into the colour. The head is done without the helmet, because somebody may not wear one.
+    """
+    scene = bpy.context.scene
+    scene.world.light_settings.distance = reach
+    scene.cycles.samples = samples
+    parts = list(body.data.materials)
+    helmet = next((i for i, m in enumerate(parts) if m.name.endswith('helmet')), -1)
+    found = {}
+    import bmesh
+    for bare in (True, False):
+        ob = body.copy()
+        ob.data = body.data.copy()
+        ob.parent = None
+        ob.matrix_world = body.matrix_world
+        ob.modifiers.clear()
+        scene.collection.objects.link(ob)
+        if bare:
+            bm = bmesh.new()
+            bm.from_mesh(ob.data)
+            bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.material_index == helmet], context='FACES')
+            bm.to_mesh(ob.data)
+            bm.free()
+        nodes = []
+        for i, m in enumerate(parts):
+            t = m.node_tree.nodes.new('ShaderNodeTexImage')
+            t.image = bpy.data.images.new(f'shade-{i}-{bare}', size, size, float_buffer=True)
+            t.image.colorspace_settings.name = 'Non-Color'
+            m.node_tree.nodes.active = t
+            nodes.append((m, t))
+        hidden = body.hide_render
+        body.hide_render = True
+        bpy.ops.object.select_all(action='DESELECT')
+        ob.select_set(True)
+        bpy.context.view_layer.objects.active = ob
+        bpy.ops.object.bake(type='AO', margin=12, use_clear=True)
+        body.hide_render = hidden
+        for i, (m, t) in enumerate(nodes):
+            if (i == helmet) != bare:
+                a = np.empty(size * size * 4, np.float32)
+                t.image.pixels.foreach_get(a)
+                found[m.name] = blur(a.reshape(size, size, 4)[:, :, :1], 1)
+            m.node_tree.nodes.remove(t)
+        bpy.data.objects.remove(ob)
+    for m in parts:
+        bsdf = next(n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
+        paint = bsdf.inputs['Base Color'].links[0].from_node
+        orm = bsdf.inputs['Roughness'].links[0].from_node.inputs[0].links[0].from_node
+        for node, what in ((paint, 'colour'), (orm, 'rough')):
+            w, h = node.image.size
+            a = np.empty(w * h * 4, np.float32)
+            node.image.pixels.foreach_get(a)
+            a = a.reshape(h, w, 4)
+            k = max(1, w // size)
+            # Where nothing was measured there is no surface.
+            s = np.clip(np.kron(found[m.name][:, :, 0], np.ones((k, k), np.float32))[:h, :w], 0, 1)
+            s = np.where(s > 0.002, s, 1)[:, :, None]
+            rgb = a[:, :, :3] * (0.62 + 0.38 * s) if what == 'colour' else np.concatenate([np.clip(0.06 + s * 1.05, 0, 1), a[:, :, 1:3]], 2)
+            node.image = write(os.path.join(folder, f'{m.name}-{what}-shade'), rgb, what == 'colour')
+    print('[bake] shade of', body.name, {k: round(float(v.mean()), 2) for k, v in found.items()}, flush=True)

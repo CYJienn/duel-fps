@@ -1,8 +1,9 @@
 """Turns the Rocketbox soldier into the opponent: neutral colours, no flag or insignia, no goggles, four clips.
-The same file also holds a smoother pair of sleeves and gloves for the first-person view.
+The same file also holds a smoother pair of sleeves for the first-person view, and the gloves that glove.py shapes round the same bones.
 
     blender -b --factory-startup -P tools/bake/build_soldier.py -- <folder with a copy of assets-src/opponent> <out.glb> [preview]
 """
+import math
 import os
 import sys
 
@@ -12,6 +13,7 @@ import mathutils
 import numpy as np
 
 import lib
+import soldiers
 
 SRC, OUT = sys.argv[sys.argv.index('--') + 1:][:2]
 PREVIEW = 'preview' in sys.argv
@@ -163,6 +165,7 @@ bmesh.ops.delete(bm, geom=gone, context='FACES')
 bm.to_mesh(body.data)
 bm.free()
 body.name = 'soldier'
+soldiers.shade(body, SRC)
 
 # Sleeves and gloves for the first-person view: only the arms, with rounder shapes.
 bpy.ops.object.select_all(action='DESELECT')
@@ -221,81 +224,177 @@ sub.uv_smooth = 'PRESERVE_BOUNDARIES'
 bpy.ops.object.modifier_move_to_index(modifier='round', index=0)
 bpy.ops.object.modifier_apply(modifier='round')
 arms.data.shade_smooth()
-# Dark woven gloves, so that hands and sleeves are easy to tell apart. A clean cut above the wrist, then a pattern of our own.
-WEAVE = 0.045  # metres covered by one picture
-
-
-def weave_picture(name, size=512, threads=36):
-    """Height of a twill weave with a little wear, as colour and relief pictures. Drawn here, so it needs no licence."""
-    rng = np.random.default_rng(7)
-    y, x = np.mgrid[0:size, 0:size] / size
-    u, v = x * threads, y * threads
-    over = ((np.floor(u) + np.floor(v)) % 4) < 2
-    round_u, round_v = np.sin((u % 1) * np.pi), np.sin((v % 1) * np.pi)
-    height = np.where(over, 0.55 + 0.45 * round_u ** 0.6, 0.45 * round_v ** 0.6)
-    spectrum = np.fft.fft2(rng.standard_normal((size, size)))
-    f = np.hypot(np.fft.fftfreq(size)[:, None], np.fft.fftfreq(size)[None]) * size
-    cloud = np.real(np.fft.ifft2(spectrum * np.exp(-((f / 9) ** 2))))
-    cloud = (cloud - cloud.min()) / (cloud.max() - cloud.min())
-    height = height * (0.75 + 0.25 * cloud)
-    dx = (np.roll(height, -1, 1) - np.roll(height, 1, 1)) * 0.9
-    dy = (np.roll(height, -1, 0) - np.roll(height, 1, 0)) * 0.9
-    n = np.dstack([-dx, -dy, np.ones_like(dx)])
-    n /= np.linalg.norm(n, axis=2, keepdims=True)
-    shade_ = (0.095 + 0.06 * height + 0.045 * cloud)
-    colour = np.dstack([shade_, shade_ * 1.0, shade_ * 1.03])
-    out = []
-    for kind, data in (('colour', colour), ('relief', n * 0.5 + 0.5)):
-        img = bpy.data.images.new(f'{name}-{kind}', size, size)
-        if kind == 'relief':
-            img.colorspace_settings.name = 'Non-Color'
-        img.pixels.foreach_set(np.dstack([data, np.ones((size, size))]).astype(np.float32).ravel())
-        img.pack()
-        out.append(img)
-    return out
-
-
-glove = bpy.data.materials.new('soldier-glove')
-glove.use_nodes = True
-nodes, links = glove.node_tree.nodes, glove.node_tree.links
-shade = next(n for n in nodes if n.type == 'BSDF_PRINCIPLED')
-shade.inputs['Roughness'].default_value = 0.86
-shade.inputs['Metallic'].default_value = 0
-# Woven cloth has no shine. With it, folds that turn away from the eye would light up.
-shade.inputs['Specular IOR Level'].default_value = 0
-colour_tex, relief_tex, relief = nodes.new('ShaderNodeTexImage'), nodes.new('ShaderNodeTexImage'), nodes.new('ShaderNodeNormalMap')
-colour_tex.image, relief_tex.image = weave_picture('soldier-glove')
-links.new(colour_tex.outputs['Color'], shade.inputs['Base Color'])
-links.new(relief_tex.outputs['Color'], relief.inputs['Color'])
-links.new(relief.outputs['Normal'], shade.inputs['Normal'])
-arms.data.materials.append(glove)
+# A clean cut above the wrist. Everything after it is replaced by the glove, and the sleeve is tucked into its cuff.
 bm = bmesh.new()
 bm.from_mesh(arms.data)
-uv = bm.loops.layers.uv.active
 turn = arms.matrix_world.inverted()
 size_ = arms.matrix_world.to_scale().x
 for side in 'LR':
     elbow, wrist = turn @ joint(f'{side} Forearm'), turn @ joint(f'{side} Hand')
     along = (wrist - elbow).normalized()
-    cut = elbow + (wrist - elbow) * 0.90
+    cut = wrist - along * 0.034 / size_
     mine = [f for f in bm.faces if (f.calc_center_median().x > 0) == (wrist.x > 0)]
     geom = mine + list({e for f in mine for e in f.edges}) + list({v for f in mine for v in f.verts})
-    bmesh.ops.bisect_plane(bm, geom=geom, plane_co=cut, plane_no=along)
-    # Two directions around the hand, so that the weave follows it instead of the old picture's layout.
-    across = along.orthogonal().normalized()
-    up = along.cross(across)
-    for f in bm.faces:
-        if (f.calc_center_median().x > 0) != (wrist.x > 0) or (f.calc_center_median() - cut).dot(along) <= 0:
+    bmesh.ops.bisect_plane(bm, geom=geom, plane_co=cut, plane_no=along, clear_outer=True)
+    for v in bm.verts:
+        if (v.co.x > 0) != (wrist.x > 0):
             continue
-        f.material_index = len(arms.data.materials) - 1
-        n = f.normal
-        # The side the face looks at decides which two directions the picture runs along.
-        k = max(range(3), key=lambda i: abs(n.dot((along, across, up)[i])))
-        s_, t_ = ((across, up), (along, up), (along, across))[k]
-        for loop in f.loops:
-            loop[uv].uv = (loop.vert.co.dot(s_) * size_ / WEAVE, loop.vert.co.dot(t_) * size_ / WEAVE)
+        back = (wrist - v.co).dot(along) * size_
+        if back > 0.10:
+            continue
+        axis = wrist - along * back / size_
+        out = v.co - axis
+        most = 0.0240 if back < 0.062 else 0.0240 + (back - 0.062) * 0.55
+        if out.length * size_ > most:
+            v.co = axis + out.normalized() * most / size_
 bm.to_mesh(arms.data)
 bm.free()
+
+# ---- The gloves
+
+import json
+import subprocess
+
+
+def frame(name):
+    return (rig.matrix_world.to_3x3() @ rig.data.bones[name].matrix_local.to_3x3()).normalized()
+
+
+hand, wrist = frame('Bip01 R Hand'), joint('R Hand')
+inward = hand.transposed()
+bones = {'arm': list(inward @ (wrist - joint('R Forearm')).normalized()), 'thumb': [0, 0, 1]}
+for n in range(5):
+    for i in range(3):
+        bone = f"Bip01 R Finger{n}{i or ''}"
+        bones[f'{n}{i}'] = list(inward @ (joint(bone[6:]) - wrist))
+        bones[f'{n}{i}x'], bones[f'{n}{i}y'] = list(inward @ frame(bone).col[0]), list(inward @ frame(bone).col[1])
+with open(os.path.join(SRC, 'bones.json'), 'w') as f:
+    json.dump(bones, f)
+
+
+def glove(step_):
+    subprocess.run([os.environ.get('DUEL_PYTHON', 'python3'), os.path.join(os.path.dirname(os.path.abspath(__file__)), 'glove.py'), step_, os.path.join(SRC, 'bones.json'), SRC], check=True)
+
+
+glove('shape')
+data = np.load(os.path.join(SRC, 'glove-shape.npz'))
+me = bpy.data.meshes.new('glove')
+me.from_pydata(data['v'].tolist(), [], data['f'].tolist())
+ob = bpy.data.objects.new('glove', me)
+scene.collection.objects.link(ob)
+arm_way = np.array(bones['arm'])
+bm = bmesh.new()
+bm.from_mesh(me)
+# The end into which the sleeve goes is open.
+bmesh.ops.delete(bm, geom=[f for f in bm.faces if np.dot(f.calc_center_median(), arm_way) < -0.0585 and np.dot(f.normal, arm_way) < -0.8], context='FACES')
+bm.to_mesh(me)
+bm.free()
+mod = ob.modifiers.new('fewer', 'DECIMATE')
+mod.ratio = 5600 / len(me.polygons)
+lib.apply_modifiers(ob)
+me = ob.data
+me.shade_smooth()
+bpy.ops.object.select_all(action='DESELECT')
+ob.select_set(True)
+bpy.context.view_layer.objects.active = ob
+me.uv_layers.new(name='UVMap')
+bpy.ops.object.mode_set(mode='EDIT')
+bpy.ops.mesh.select_all(action='SELECT')
+bpy.ops.uv.smart_project(angle_limit=math.radians(84), island_margin=0.004, area_weight=0.6, scale_to_bounds=False)
+bpy.ops.uv.pack_islands(rotate=True, scale=True, margin_method='FRACTION', margin=0.004)
+bpy.ops.object.mode_set(mode='OBJECT')
+me.calc_tangents()
+loops = np.array([p.loop_indices[:] for p in me.polygons])
+get = lambda what, wide: np.array([getattr(l, what)[:] if wide > 1 else getattr(l, what) for l in me.loops], np.float32)
+uv = np.array([d.uv[:] for d in me.uv_layers[0].data], np.float32)
+np.savez(os.path.join(SRC, 'glove-mesh.npz'), v=np.array([v.co[:] for v in me.vertices], np.float32), tri=np.array([p.vertices[:] for p in me.polygons]), n=get('normal', 3)[loops], tangent=get('tangent', 3)[loops],
+         sign=get('bitangent_sign', 1)[loops], uv=uv[loops])
+glove('paint')
+lib.log('glove', len(me.polygons), 'triangles')
+
+stuff = bpy.data.materials.new('soldier-glove')
+stuff.use_nodes = True
+nodes, links = stuff.node_tree.nodes, stuff.node_tree.links
+shade = next(n for n in nodes if n.type == 'BSDF_PRINCIPLED')
+pics = {}
+for kind in ('colour', 'relief', 'orm'):
+    pics[kind] = nodes.new('ShaderNodeTexImage')
+    pics[kind].image = bpy.data.images.load(os.path.join(SRC, f'glove-{kind}.png'))
+    pics[kind].image.name = 'glove-' + {'colour': 'colour', 'relief': 'relief', 'orm': 'rough'}[kind]
+    pics[kind].image.colorspace_settings.name = 'sRGB' if kind == 'colour' else 'Non-Color'
+relief, split = nodes.new('ShaderNodeNormalMap'), nodes.new('ShaderNodeSeparateColor')
+links.new(pics['colour'].outputs['Color'], shade.inputs['Base Color'])
+links.new(pics['relief'].outputs['Color'], relief.inputs['Color'])
+links.new(relief.outputs['Normal'], shade.inputs['Normal'])
+links.new(pics['orm'].outputs['Color'], split.inputs['Color'])
+links.new(split.outputs['Green'], shade.inputs['Roughness'])
+links.new(split.outputs['Blue'], shade.inputs['Metallic'])
+me.materials.append(stuff)
+
+
+def ease(a, b, x):
+    t = min(1, max(0, (x - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+
+
+def near_line(p, a, b):
+    t = min(1, max(0, (p - a).dot(b - a) / (b - a).length_squared))
+    return (p - a - (b - a) * t).length
+
+
+V = mathutils.Vector
+J = {(n, i): V(bones[f'{n}{i}']) for n in range(5) for i in range(3)}
+TIP = {n: J[n, 2] + V(bones[f'{n}2x']) * 0.022 for n in range(5)}
+
+
+def holds(p):
+    """Which bones move this place of the glove, and how much."""
+    chain = lambda n: [J[n, 0], J[n, 1], J[n, 2], TIP[n]]
+    far = [min(near_line(p, a, b) for a, b in zip(chain(n), chain(n)[1:])) for n in range(5)]
+    n = min(range(1, 5), key=lambda k: far[k])
+    palm = min(near_line(p, V((0.008, 0, 0.016 - 0.0105 * k)), J[k + 1, 0]) for k in range(4))
+    w = {'Hand': 1.0}
+    # The thumb takes the ball of the hand with it.
+    pull = ease(0.42, 0.72, min(palm, far[n]) / (min(palm, far[n]) + far[0] + 1e-6))
+    if pull > 0:
+        n, root = 0, pull
+    else:
+        root = ease(-0.011, 0.008, (p - J[n, 0]).dot((J[n, 1] - J[n, 0]).normalized()))
+    one = ease(-0.0075, 0.0075, (p - J[n, 1]).dot((J[n, 1] - J[n, 0]).normalized() + (J[n, 2] - J[n, 1]).normalized()) / 2) * root
+    two = ease(-0.0060, 0.0060, (p - J[n, 2]).dot((J[n, 2] - J[n, 1]).normalized() + (TIP[n] - J[n, 2]).normalized()) / 2) * one
+    w = {'Hand': 1 - root, f'Finger{n}': root - one, f'Finger{n}1': one - two, f'Finger{n}2': two}
+    arm = ease(0.006, -0.030, p.dot(V(bones['arm'])))
+    if arm > 0:
+        w = {k: v * (1 - arm) for k, v in w.items()}
+        w['Forearm'] = arm
+    return {k: v for k, v in w.items() if v > 0.004}
+
+
+weights = [holds(v.co) for v in me.vertices]
+to_world = mathutils.Matrix.Translation(wrist) @ hand.to_4x4()
+pair = []
+for side, flip_ in (('R', 1), ('L', -1)):
+    m = me.copy()
+    m.transform(mathutils.Matrix.Diagonal((flip_, 1, 1, 1)) @ to_world)
+    if flip_ < 0:
+        m.flip_normals()
+    m.transform(arms.matrix_world.inverted())
+    o = bpy.data.objects.new('glove-' + side, m)
+    o.matrix_world = arms.matrix_world
+    scene.collection.objects.link(o)
+    groups = {}
+    for v, w in zip(m.vertices, weights):
+        for k, x in w.items():
+            g = groups.get(k) or groups.setdefault(k, o.vertex_groups.new(name=f'Bip01 {side} {k}'))
+            g.add([v.index], x, 'REPLACE')
+    pair.append(o)
+bpy.data.objects.remove(ob)
+bpy.ops.object.select_all(action='DESELECT')
+for o in (*pair, arms):
+    o.select_set(True)
+bpy.context.view_layer.objects.active = arms
+arms.data.uv_layers[0].name = 'UVMap'
+bpy.ops.object.join()
 lib.log('soldier', sum(len(p.vertices) - 2 for p in body.data.polygons), 'triangles, arms', sum(len(p.vertices) - 2 for p in arms.data.polygons))
 
 # ---- Clips. Both skeletons follow the same convention, so directions can be copied bone by bone.

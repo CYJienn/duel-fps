@@ -446,6 +446,7 @@ export class Combat implements PracticeFeedback {
     this.audio.update([here.x, here.y, here.z], yaw, above ? 0 : pitch, views);
     // The dot in the sight of the rifle takes the place of the crosshair.
     this.hud.update(p, yaw, frameMs, showAim, p !== null && (p.slot === RIFLE || p.slot === SNIPER) && this.aimed > 0.5, camera.fov, scoped);
+    renderer.world.shafts.tick(seconds);
     renderer.world.festive.update(seconds, game !== null && game.phase !== 'live');
     renderer.dazzle(this.hud.white);
     // How long the grenade in the hand has left.

@@ -217,6 +217,7 @@ export class Renderer {
       key.shadow.map?.dispose();
       key.shadow.map = null;
     }
+    this.world.shafts.root.visible = quality !== 'low';
     this.world.mirror.share = this.phone ? 0 : SURFACE.mirror[quality];
     surfaceUniforms.wearFine.value = quality === 'low' ? 0 : 1;
     this.post?.dispose();

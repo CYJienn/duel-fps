@@ -163,10 +163,10 @@ def container_details(lo, hi, mat, hidden, letters):
         end = f.b if f.right == 1 else f.a
         long = f.b - f.a
         if f.along_x == along_x:
-            sign(code, f.point(end - f.right * 0.85, y1 - 0.36, -0.026), 0.11, f.name, letters)
-            sign('MAX. GROSS 30 480 KG', f.point(end - f.right * 0.80, y1 - 0.53, -0.026), 0.05, f.name, letters)
+            sign(code, f.point(end - f.right * 0.85, y1 - 0.36, -0.0285), 0.11, f.name, letters)
+            sign('MAX. GROSS 30 480 KG', f.point(end - f.right * 0.80, y1 - 0.53, -0.0285), 0.05, f.name, letters)
             if name:
-                sign(name, f.point((f.a + f.b) / 2, y0 + (y1 - y0) * 0.45, -0.026), min(0.5, long / len(name) * 0.72), f.name, letters)
+                sign(name, f.point((f.a + f.b) / 2, y0 + (y1 - y0) * 0.45, -0.0285), min(0.5, long / len(name) * 0.72), f.name, letters)
             continue
         # The doors.
         w = 0.12
@@ -182,8 +182,8 @@ def container_details(lo, hi, mat, hidden, letters):
                 y = y0 + w + 0.15 + (y1 - y0 - 2 * w - 0.3) * i / 3
                 f.plate(u - 0.045, u + 0.045, y - 0.045, y + 0.045, 0.004, mat, start=-0.02, density=0.25)
         u = (f.a + f.b) / 2 + f.right * long * 0.24
-        sign(code[:4], f.point(u, y1 - 0.40, -0.022), 0.10, f.name, letters)
-        sign(code[5:], f.point(u, y1 - 0.56, -0.022), 0.10, f.name, letters)
+        sign(code[:4], f.point(u, y1 - 0.40, -0.0285), 0.10, f.name, letters)
+        sign(code[5:], f.point(u, y1 - 0.56, -0.0285), 0.10, f.name, letters)
         f.plate(u - 0.13, u + 0.13, y0 + 1.25, y0 + 1.44, -0.018, 'galvanised', start=-0.027)
 
 
@@ -282,7 +282,7 @@ def tube(a, b, r, mat, sides=10):
 def sign(text, at, height, facing, mat='ink'):
     """Letters painted on a wall. facing is the direction the wall looks towards."""
     # They become a mesh in a scene of their own. In the large one Blender would go through everything for each word.
-    desk = bpy.data.scenes.get('letters') or bpy.data.scenes.new('letters')
+    desk = bpy.data.scenes.get('desk') or bpy.data.scenes.new('desk')
     c = bpy.data.curves.new('sign', 'FONT')
     c.body, c.size, c.align_x, c.align_y = text, height * 1.4, 'CENTER', 'CENTER'
     # Round letters need few corners at this size.

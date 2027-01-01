@@ -7,6 +7,7 @@ import { Festive } from './festive.ts';
 import { breathe, captureProbes, captureReflections, easeKeyLight, lampLight, lightFrom, LIGHTMAP_SCALE, newKeyLight, sunOf } from './lighting.ts';
 import { Marking } from './marking.ts';
 import { Mirror } from './mirror.ts';
+import { Shafts } from './shafts.ts';
 import { age } from './surface.ts';
 
 interface Slant {
@@ -48,6 +49,8 @@ export class World {
 
   /** The reflection in the floor. */
   readonly mirror = new Mirror();
+  /** Sunbeams in the dust. */
+  readonly shafts = new Shafts();
 
   /** Lanterns and papers for Chinese New Year. */
   readonly festive = new Festive();
@@ -61,7 +64,7 @@ export class World {
     key.shadow.bias = -0.0008;
     key.shadow.radius = 3;
     this.cover(1.9);
-    this.scene.add(key, key.target, this.marking.group, this.festive.root);
+    this.scene.add(key, key.target, this.marking.group, this.festive.root, this.shafts.root);
   }
 
   /** Takes the last map out and frees the graphics memory it used. */
@@ -80,6 +83,7 @@ export class World {
     scene.environment = null;
     probes?.removeFromParent();
     probes?.dispose();
+    this.shafts.clear();
     this.model = this.probes = null;
     if (scene.background instanceof THREE.Texture) scene.background.dispose();
     scene.background = NIGHT;
@@ -189,6 +193,8 @@ export class World {
     this.scene.environment = captureReflections(gl, this.scene, map.reflections);
     await breathe();
     this.probes = await captureProbes(gl, this.scene, map, lamps);
+    // After the samples of the light, or it would count twice.
+    this.shafts.show(map);
   }
 
   /** The shadow picture covers this many metres to each side. */

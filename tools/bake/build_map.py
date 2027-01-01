@@ -514,7 +514,7 @@ for k in (1, -1):
 WARM, COOL, DAY = (1.0, 0.86, 0.68), (0.92, 0.97, 1.0), (0.80, 0.90, 1.0)
 lights = []
 # What the sun brings to a square metre that faces it, in the same measure as in the game.
-SUN = 26.0
+SUN = 20.0
 
 
 def lamp(x, z, power, along='x', length=1.5, top=H):
@@ -634,14 +634,14 @@ else:
     # their own. That leaves the walls and floors, where shadows show, with sharp light.
     big = [o for o in parts if o['density'] > 0.6 or o.name.startswith('ceiling')]
     small = [o for o in parts + props if o not in big]
-    groups = [('map', big, 4), ('props', small, 2)]
+    groups = [('map', big, 4, 3.2), ('props', small, 1, 2.2)]
     if MODE == 'pack':
-        for name, objects, padding in groups:
-            lib.pack_lightmap(objects, SIZES[name], 40, padding)
+        for name, objects, padding, least in groups:
+            lib.pack_lightmap(objects, SIZES[name], 40, padding, least)
         sys.exit(0)
-    for name, objects, padding in groups:
+    for name, objects, padding, least in groups:
         size = SIZES[name]
-        ob = lib.pack_lightmap(objects, size, 40, padding)
+        ob = lib.pack_lightmap(objects, size, 40, padding, least)
         ob.name = ob.data.name = name
         noisy, clean = os.path.join(OUT, f'{name}-noisy.exr'), os.path.join(OUT, f'{name}-clean.exr')
         lib.save_exr(lib.bake_lightmap(ob, size, SAMPLES), noisy)

@@ -218,6 +218,7 @@ body.name = 'woman'
 lib.log('woman', sum(len(p.vertices) - 2 for p in me.polygons), 'triangles, highest point', round(max((to_world @ v.co).z for v in me.vertices), 3))
 for o in (man, his, hers):
     bpy.data.objects.remove(o)
+soldiers.shade(body, SRC)
 
 if PREVIEW:
     import mathutils

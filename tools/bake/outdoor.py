@@ -1,6 +1,6 @@
 """Builds an outdoor map from src/shared/maps/<id>.json, so what players see is what they hit, then bakes its light.
 
-    blender -b --factory-startup -P tools/bake/outdoor.py -- <harbour | oldtown> <work folder> [preview | bake | count] [samples] [views]
+    blender -b --factory-startup -P tools/bake/outdoor.py -- <harbour | oldtown> <work folder> [preview | pack | bake] [samples] [views]
 
 The walls are drawn from the 2 x 2 m cells of the plan: neighbouring boxes of the collision become one building with
 doors, windows and a roof. How a building looks is in this file, where it stands is not.
@@ -22,7 +22,8 @@ from kit import M, SCALE, SOLIDS, crate, load, parts, place, props, sign, tube
 args = sys.argv[sys.argv.index('--') + 1:]
 ID, OUT, MODE, SAMPLES = args[0], args[1], args[2] if len(args) > 2 else 'preview', int(args[3]) if len(args) > 3 else 384
 HARBOUR = ID == 'harbour'
-SIZE, CELL = 2048, 2
+# Pixels of the light pictures, and metres of one cell of the plan.
+SIZES, CELL = {'map': 3072, 'props': 2048}, 2
 os.makedirs(OUT, exist_ok=True)
 random.seed(5 if HARBOUR else 9)
 scene = lib.reset()
@@ -1347,10 +1348,16 @@ if MODE == 'preview':
         lib.camera(*VIEWS[name], 73.7 if name != 'above' else 60, 960, 540)
         scene.camera.data.clip_end = 400
         lib.render(os.path.join(OUT, f'preview-{name}.png'), SAMPLES)
-elif MODE == 'bake':
-    # The floor has a light picture of its own, because that is where shadows show most.
-    for name, objects, padding in (('map', [floor], 4), ('props', parts + props, 2)):
-        ob = lib.pack_lightmap(objects, SIZE, 28 if name == 'map' else 24, padding)
+else:
+    # Floor and walls have a light picture of their own, because that is where shadows show most. Thousands of small things, each
+    # with its margin, would take the room away from them.
+    floor['density'] = 1.3
+    big = [floor, *(o for o in parts if o['density'] > 0.55 and not o.name.startswith(('sign', 'tube')))]
+    for name, objects, padding in (('map', big, 3), ('props', [o for o in (*parts, *props) if o not in big], 1)):
+        SIZE = SIZES[name]
+        ob = lib.pack_lightmap(objects, SIZE, 24, padding, 3.2 if name == 'map' else 2.2)
+        if MODE == 'pack':
+            continue
         ob.name = ob.data.name = name
         noisy, clean = os.path.join(OUT, f'{name}-noisy.exr'), os.path.join(OUT, f'{name}-clean.exr')
         lib.save_exr(lib.bake_lightmap(ob, SIZE, SAMPLES), noisy)
@@ -1358,4 +1365,6 @@ elif MODE == 'bake':
         img = bpy.data.images.load(clean)
         img.colorspace_settings.name = 'Linear Rec.709'
         lib.save_exr(lib.grime(ob, img, SIZE), os.path.join(OUT, f'{name}-light.exr'), 'DWAB', half=True)
+    if MODE == 'pack':
+        sys.exit(0)
     lib.export_glb([bpy.data.objects['map'], bpy.data.objects['props']], os.path.join(OUT, 'map.glb'))
