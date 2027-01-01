@@ -592,6 +592,8 @@ export const LIGHT = {
   adaptSeconds: 0.12,
   /** How bright the place is where the reflections are captured. */
   reflectionBounce: 1.2,
+  /** Light on the outline of everybody at a distance, so that nobody gets lost in front of a detailed wall. */
+  outline: 0.55,
   /** Light on our own gun and hands that is there even in the darkest corner. */
   gunFill: { indoors: 0.3, outdoors: 0.5 },
   /** Darkness of a player's shadow on the floor, 0 to 1. */

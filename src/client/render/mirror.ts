@@ -31,6 +31,8 @@ export class Mirror {
   private readonly size = new THREE.Vector2();
   /** Size of this picture compared with the one on screen. 0 switches it off. */
   share = 0;
+  /** Small things that nobody would miss in a blurred reflection: leaves, letters, tiles. They are most of the triangles of a map. */
+  skip: THREE.Object3D[] = [];
 
   draw(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
     const { eye, at, look, target } = this;
@@ -69,7 +71,9 @@ export class Mirror {
     gl.shadowMap.autoUpdate = false;
     gl.autoClear = true;
     gl.setRenderTarget(target);
+    for (const o of this.skip) o.visible = false;
     gl.render(scene, eye);
+    for (const o of this.skip) o.visible = true;
     gl.setRenderTarget(before);
     gl.shadowMap.autoUpdate = shadows;
     gl.autoClear = clear;

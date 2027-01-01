@@ -160,6 +160,7 @@ export class World {
     this.outdoors(map, sky);
     this.closeTops(map);
     this.model = model.scene;
+    this.mirror.skip = [];
     this.marking.paint(map);
     const lamps: THREE.Object3D[] = [];
     model.scene.traverse((o) => {
@@ -185,6 +186,7 @@ export class World {
       o.matrixAutoUpdate = false;
       o.updateMatrix();
       if (m.emissive.getHex() !== 0) lamps.push(o);
+      else if (group === 'props' && !/^(rollershutter|barrel|steel$|yellow$|galvanised$|wood|box-)/i.test(m.name)) this.mirror.skip.push(o);
     });
     this.scene.add(model.scene);
     this.scene.updateMatrixWorld(true);

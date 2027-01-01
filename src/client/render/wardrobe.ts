@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
-import { TEAM, type Team } from '../../shared/config.ts';
+import { LIGHT, TEAM, type Team } from '../../shared/config.ts';
 import { BANDS, EYE_COLOURS, GUN_COLOURS, HAIR_COLOURS, HAIRS, SHIRTS, SHOES, SKINS, type BodyKind, type Look, type Paint } from '../../shared/look.ts';
 
 /** The colour of each team, on armbands, helmets, names and the small map. */
@@ -90,12 +90,21 @@ const SHINE = 'reflectedLight.directSpecular += irradiance * specularBRDF * mate
 const soften = (fragment: string): string => fragment.replace('#include <lights_physical_pars_fragment>', THREE.ShaderChunk.lights_physical_pars_fragment
   .replace(SHINE, `${SHINE}\n\tirradiance = saturate( ( dot( geometryNormal, directLight.direction ) + 0.4 ) / 1.4 ) * directLight.color;`));
 
+/**
+ * Walls are full of detail, and a grey uniform would get lost in front of them. So the outline of every body catches a little more
+ * light than it really would, and more of it the further away somebody is. Everybody gets the same, on every quality.
+ */
+const EDGE = `
+	float outline = pow( 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ), 2.5 );
+	outgoingLight += vec3( 0.92, 0.97, 1.0 ) * outline * ${LIGHT.outline.toFixed(3)} * smoothstep( 2.0, 12.0, length( vViewPosition ) );`;
+
 /** Adds uniforms and some lines right after the picture of the surface has been read. */
 function edit(m: Standard, name: string, uniforms: Record<string, THREE.IUniform>, declare: string, code: string, vertex?: readonly [string, string], soft = false): void {
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${declare}`)
-      .replace('#include <map_fragment>', `#include <map_fragment>\n{ float light = dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );\n${code}\n}`);
+      .replace('#include <map_fragment>', `#include <map_fragment>\n{ float light = dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );\n${code}\n}`)
+      .replace('#include <opaque_fragment>', `${EDGE}\n#include <opaque_fragment>`);
     if (soft) shader.fragmentShader = soften(shader.fragmentShader);
     if (vertex) shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${vertex[0]}`).replace('#include <uv_vertex>', `#include <uv_vertex>\n${vertex[1]}`);
   };
