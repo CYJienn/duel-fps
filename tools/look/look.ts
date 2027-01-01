@@ -561,7 +561,9 @@ function festive(want: { ropes: number; doors: number; papers: number; years: nu
       let flat = true;
       for (let i = -4; i <= 4 && flat; i++) for (let j = -3; j <= 3 && flat; j++) {
         const p = at.clone().addScaledVector(out, 0.5).addScaledVector(side, (i / 8) * w).setY(at.y + (j / 6) * h);
-        flat = Math.abs(seen(p, wall, 1, normal) - 0.5) < 0.012 && normal.dot(out) > 0.995;
+        // A container can stand in front of the wall. From within it nothing of it is seen.
+        flat = Math.abs(seen(p, wall, 1, normal) - 0.5) < 0.012 && normal.dot(out) > 0.995
+          && !MAP.solids.some(({ min, max }) => p.x > min[0] && p.x < max[0] && p.y > min[1] && p.y < max[1] && p.z > min[2] && p.z < max[2]);
       }
       if (flat) found.set(key, { at, out: out.clone() });
     }

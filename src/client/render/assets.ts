@@ -32,7 +32,7 @@ export interface MapAssets {
 export const FILES = { rifle: ['rifle.glb', 3.8], soldier: ['soldier.glb', 4], woman: ['woman.glb', 2], pistol: ['pistol.glb', 1.6], gear: ['gear.glb', 1], arms: ['arms.glb', 1.5], hair: ['hair.glb', 2.6] } as const;
 type MapFiles = Record<'model' | 'props' | 'map', readonly [string, number]> & { sky?: readonly [string, number] };
 export const MAP_FILES: Readonly<Record<MapId, MapFiles>> = {
-  depot: { model: ['maps/depot/map.glb', 11.3], props: ['maps/depot/props-light.exr', 4.4], map: ['maps/depot/map-light.exr', 3.6] },
+  depot: { model: ['maps/depot/map.glb', 13.1], props: ['maps/depot/props-light.exr', 4.4], map: ['maps/depot/map-light.exr', 4] },
   harbour: { model: ['maps/harbour/map.glb', 7.6], props: ['maps/harbour/props-light.exr', 3.5], map: ['maps/harbour/map-light.exr', 3.6], sky: ['maps/harbour/sky.jpg', 0.1] },
   oldtown: { model: ['maps/oldtown/map.glb', 11.3], props: ['maps/oldtown/props-light.exr', 4.5], map: ['maps/oldtown/map-light.exr', 3.6], sky: ['maps/oldtown/sky.jpg', 0.06] },
 };

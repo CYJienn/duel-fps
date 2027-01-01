@@ -610,10 +610,10 @@ export const SURFACE = {
   /** How fast a rough floor blurs it: steps of half the size, and how far it is pulled long, as a share of the picture. */
   mirrorBlur: 7.5,
   mirrorStretch: 0.085,
-  mirrorStrength: 1.9,
+  mirrorStrength: 1.3,
   ripple: 0.05,
   /** The sun in the dust under a skylight, and how many grains of it can be seen in each beam. */
-  shaft: 0.17,
+  shaft: 0.12,
   grains: 90,
   /**
    * For each map: the darkest and lightest stains, water that ran down a wall, the floor where it is smooth and where it is dull,
