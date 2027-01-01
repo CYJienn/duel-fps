@@ -28,8 +28,10 @@ async function createRoom(request: Request, env: Cloudflare.Env): Promise<Respon
   }
   // ?hint=none exists so both placements can be measured without a redeploy.
   const query = new URL(request.url).searchParams;
+  const number = (v: string | null, usual: unknown): unknown => (v === null ? usual : v === 'random' ? v : Number(v));
   const setup = setupFrom({
-    size: Number(query.get('size') ?? DEFAULT_SETUP.size), mode: query.get('mode') ?? DEFAULT_SETUP.mode, map: query.get('map') ?? DEFAULT_SETUP.map,
+    size: number(query.get('size'), DEFAULT_SETUP.size), mode: query.get('mode') ?? DEFAULT_SETUP.mode, map: query.get('map') ?? DEFAULT_SETUP.map,
+    length: number(query.get('length'), DEFAULT_SETUP.length), first: number(query.get('first'), DEFAULT_SETUP.first), newYear: query.get('newYear') === 'true',
   });
   // With a level here the room is full of bots from the start.
   const bots = query.get('bots');

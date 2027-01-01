@@ -42,6 +42,8 @@ export class Touch {
   private readonly keyboard: Keyboard;
   private readonly mouse: Mouse;
   private readonly onChange: () => void;
+  /** Two fingers, from above: how many times further away they want to look. */
+  onPinch: (by: number) => void = () => undefined;
 
   constructor(keyboard: Keyboard, mouse: Mouse, onChange: () => void) {
     this.keyboard = keyboard;
@@ -206,6 +208,16 @@ export class Touch {
     const f = this.fingers.get(e.pointerId);
     if (!f) return;
     if (f.kind === 'stick') return this.push(e.clientX - f.x, e.clientY - f.y);
+    const others = [...this.fingers].filter(([id, o]) => id !== e.pointerId && o.kind === 'turn').map(([, o]) => o);
+    const other = others[0];
+    if (other && this.mouse.over) {
+      // Two fingers from above: how far they are apart is how close we look.
+      const gap = (x: number, y: number): number => Math.max(20, Math.hypot(x - other.x, y - other.y));
+      this.onPinch(gap(f.x, f.y) / gap(e.clientX, e.clientY));
+      f.x = e.clientX;
+      f.y = e.clientY;
+      return;
+    }
     const k = TOUCH.turn * this.speed;
     this.mouse.turn((e.clientX - f.x) * k, (e.clientY - f.y) * k);
     f.x = e.clientX;

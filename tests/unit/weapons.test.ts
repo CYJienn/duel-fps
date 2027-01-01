@@ -8,7 +8,7 @@ import { packPitch, packYaw } from '../../src/shared/math.ts';
 import { bodyHeight, BTN, eyeHeight } from '../../src/shared/movement.ts';
 import { freshPlayer, NOTHING, stepPlayer, type PlayerState } from '../../src/shared/player.ts';
 import { SPRAY } from '../../src/shared/sprayPattern.ts';
-import { strike } from '../../src/shared/strike.ts';
+import { isBehind, strike } from '../../src/shared/strike.ts';
 import { ACTION, aimAngles, coneOf, reloadTicks, type Shot } from '../../src/shared/weapons.ts';
 
 const player = (slot: Slot = 0): PlayerState => {
@@ -241,12 +241,21 @@ describe('knife', () => {
     expect(WEAPONS[KNIFE].runSpeed).toBeGreaterThan(Math.max(WEAPONS[0].runSpeed, WEAPONS[1].runSpeed));
   });
 
-  it('one slice kills, with or without armour', () => {
+  it('two slices kill, and one from behind, with or without armour', () => {
     for (const part of PARTS) for (const [armour, helmet] of [[0, false], [100, true], [5, true]] as const) {
       // The game always counts a slice as the chest. The other parts would only be stronger, except the legs.
       if (part !== 'chest') continue;
-      expect(damageFor(KNIFE, part, 1, armour, helmet).hp, `${part} ${armour}`).toBeGreaterThanOrEqual(COMBAT.hp);
+      const { hp } = damageFor(KNIFE, part, 1, armour, helmet);
+      expect(hp, `${part} ${armour}`).toBeLessThan(COMBAT.hp);
+      expect(2 * hp, `${part} ${armour}`).toBeGreaterThanOrEqual(COMBAT.hp);
+      expect(damageFor(KNIFE, part, 1, armour, helmet, true).hp, `${part} ${armour}`).toBeGreaterThanOrEqual(COMBAT.hp);
     }
+  });
+
+  it('knows which side is behind', () => {
+    // The victim stands at 0 and looks north, towards smaller z.
+    const back = (deg: number): boolean => isBehind([Math.sin((deg * Math.PI) / 180), 1.6, Math.cos((deg * Math.PI) / 180)], { x: 0, z: 0, yaw: 0 });
+    expect([0, 55, -55, 65, -65, 90, 180].map(back)).toEqual([true, true, true, false, false, false, false]);
   });
 
   it('reaches only somebody who is close and in front', () => {

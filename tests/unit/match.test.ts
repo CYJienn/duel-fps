@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { clockText, roundText, type RoundView } from '../../src/client/ui/roundText.ts';
 import { Simulation } from '../../src/server/simulation.ts';
 import { BOMB, KNIFE, MATCH, TICK_RATE, WEAPONS, type Team, type TeamSize } from '../../src/shared/config.ts';
-import { DEFUSE_TICKS, FUSE_TICKS, newBomb, PLANT_TICKS } from '../../src/shared/bomb.ts';
+import { DEFUSE_TICKS, FUSE_TICKS, HALF_TICKS, newBomb, PLANT_TICKS } from '../../src/shared/bomb.ts';
 import { HOME, MAP_IDS, MAPS, middleOfRect, type GameMap } from '../../src/shared/map.ts';
 import {
-  attackersIn, cloneMatch, FREEZE_TICKS, isPistolRound, layoutFor, matchWinner, newMatch, RESULT_TICKS, resumeMatch, roundTicks, sidesChanged,
+  attackersIn, cloneMatch, FREEZE_TICKS, isExtraStart, isPistolRound, layoutFor, matchWinner, newMatch, RESULT_TICKS, resumeMatch, roundTicks, sidesChanged,
   stepMatch, SWITCH_TICKS, type MatchChange, type MatchState,
 } from '../../src/shared/match.ts';
 import { packYaw } from '../../src/shared/math.ts';
@@ -93,10 +93,29 @@ describe('a match', () => {
     }
   });
 
+  it('goes to 14 when that was chosen, and to 15 after 13 to 13', () => {
+    const r = new Referee();
+    Object.assign(r.m, { length: 14, first: 1 });
+    for (let i = 0; i < 12; i++) for (const w of [0, 1] as const) expect(r.round(w)).toBe('freeze');
+    r.round(0);
+    expect([r.m.score, matchWinner(r.m)]).toEqual([[13, 12], null]);
+    r.round(1);
+    expect([r.m.score, matchWinner(r.m), isExtraStart(r.m.score, r.m)]).toEqual([[13, 13], null, true]);
+    expect([r.round(1), r.round(1)]).toEqual(['freeze', 'over']);
+    expect([r.m.score, matchWinner(r.m)]).toEqual([[13, 15], 1]);
+  });
+
   it('lets one team attack for 6 rounds, then the other, then both in turn', () => {
-    expect(Array.from({ length: 15 }, (_, i) => attackersIn(i + 1)).join('')).toBe('000000111111010');
-    expect(Array.from({ length: 15 }, (_, i) => i + 1).filter(sidesChanged)).toEqual([7, 13, 14, 15]);
-    expect(Array.from({ length: 15 }, (_, i) => i + 1).filter(isPistolRound)).toEqual([1, 7]);
+    const rounds = (n: number): number[] => Array.from({ length: n }, (_, i) => i + 1);
+    const short = { length: 7, first: 0 } as const;
+    expect(rounds(15).map((r) => attackersIn(r, short)).join('')).toBe('000000111111010');
+    expect(rounds(15).filter((r) => sidesChanged(r, short))).toEqual([7, 13, 14, 15]);
+    expect(rounds(15).filter((r) => isPistolRound(r, short))).toEqual([1, 7]);
+    // Orange first, and a long match.
+    expect(rounds(15).map((r) => attackersIn(r, { length: 7, first: 1 })).join('')).toBe('111111000000101');
+    const long = { length: 14, first: 1 } as const;
+    expect(rounds(29).map((r) => attackersIn(r, long)).join('')).toBe(`${'1'.repeat(13)}${'0'.repeat(13)}101`);
+    expect(rounds(29).filter((r) => isPistolRound(r, long))).toEqual([1, 14]);
   });
 
   it('draws where the teams start, and gives both teams the same places to attack from', () => {
@@ -237,7 +256,7 @@ describe('the bomb', () => {
     expect(sim.match.bomb.state).toBe('planted');
     const [x, z] = [sim.match.bomb.x, sim.match.bomb.z];
     put(sim, 0, [16.5, 0]);
-    put(sim, 5, [x + BOMB.defuseM + 0.1, z]);
+    put(sim, 5, [x - BOMB.defuseM - 0.1, z]);
     hold(sim, 5, 60);
     expect(sim.players[5]!.state.use).toBe(0);
     put(sim, 5, [x + 0.6, z]);
@@ -245,6 +264,40 @@ describe('the bomb', () => {
     expect(sim.match.bomb.state).toBe('planted');
     hold(sim, 5, 8);
     expect(sim.match).toMatchObject({ phase: 'roundEnd', result: { winner: 1, reason: 'defused' }, score: [0, 1] });
+  });
+
+  it('keeps the first half of the defusing, so that the next try goes on from there', () => {
+    const sim = planting(HOME, 'B', 2);
+    hold(sim, 0, PLANT_TICKS + 4);
+    const { x, z } = sim.match.bomb;
+    for (const s of [0, 1]) put(sim, s, [16.5, 0]);
+    put(sim, 5, [x + 0.6, z]);
+    put(sim, 6, [x - 0.6, z]);
+    const letGo = (seat: number): void => {
+      press(sim, seat, 0);
+      sim.step();
+    };
+    // Not quite half: all of it is lost.
+    hold(sim, 5, HALF_TICKS - 1);
+    letGo(5);
+    expect(sim.match.bomb.half).toBe(false);
+    hold(sim, 5, 1);
+    expect(sim.players[5]!.state.use).toBe(1);
+    letGo(5);
+    // A little more than half: that half is done, for everybody in the team.
+    hold(sim, 5, HALF_TICKS + 20);
+    letGo(5);
+    expect(sim.match.bomb).toMatchObject({ state: 'planted', half: true });
+    expect(sim.players[5]!.state.use).toBe(0);
+    hold(sim, 6, 1);
+    expect(sim.players[6]!.state.use).toBe(HALF_TICKS + 1);
+    hold(sim, 6, DEFUSE_TICKS - HALF_TICKS - 3);
+    expect(sim.match.bomb.state).toBe('planted');
+    hold(sim, 6, 2);
+    expect(sim.match).toMatchObject({ phase: 'roundEnd', result: { winner: 1, reason: 'defused' } });
+    // The next bomb is a new one.
+    run(sim, 'freeze');
+    expect(sim.match.bomb.half).toBe(false);
   });
 
   it('keeps the round going when all attackers are down, until it is defused or goes off', () => {
@@ -261,6 +314,25 @@ describe('the bomb', () => {
       expect(sim.match).toMatchObject({ phase: 'roundEnd', result: defused ? { winner: 1, reason: 'defused' } : { winner: 0, reason: 'exploded' } });
       expect(sim.tick <= endTick).toBe(true);
     }
+  });
+
+  it('is still seen by its team when nobody of them is left, with whoever comes to it', () => {
+    const sim = planting(HOME, 'B', 2);
+    hold(sim, 0, PLANT_TICKS + 4);
+    const { x, z } = sim.match.bomb;
+    put(sim, 1, [-16, 0]);
+    put(sim, 5, [x + 0.6, z]);
+    put(sim, 6, [16.5, 0]);
+    sim.players[0]!.state.hp = 0;
+    for (let i = 0; i < 120; i++) sim.step();
+    // Ann's team-mate lives, so she sees with his eyes and hears nothing of the enemy at the bomb.
+    expect(sim.snapshotFor(0, 0)).toMatchObject({ eyes: { seat: 1 } });
+    expect(sim.snapshotFor(0, 0).bodies.map((b) => b.seat)).toEqual([1]);
+    sim.players[1]!.state.hp = 0;
+    sim.step();
+    const { eyes, bodies, bomb } = sim.snapshotFor(0, 0);
+    expect([eyes, bomb?.state]).toEqual([null, 'planted']);
+    expect(bodies.filter((b) => b.alive).map((b) => [b.seat, b.hp])).toEqual([[5, 0]]);
   });
 
   it('cannot be planted outside the zones, nor in the zone where the attackers started', () => {
@@ -363,7 +435,7 @@ describe('rounds in the simulation', () => {
     expect(sim.players[0]!.state.z).toBeCloseTo(z, 9);
   });
 
-  it('a knife kills with one slice, armour or not, and both players are told with what', () => {
+  it('a knife kills with two slices from the front and with one from behind, and both players are told with what', () => {
     const sim = newSim();
     sim.players[0]!.state.hp = 0;
     run(sim, 'live');
@@ -390,8 +462,31 @@ describe('rounds in the simulation', () => {
     expect(sim.players[5]!.events).toMatchObject([{ t: 'shot', seat: 0, slot: KNIFE, target: 'none' }]);
     expect(sim.match.phase).toBe('live');
     Object.assign(sim.players[5]!.state, { armour: 100, helmet: true });
+    // Ann slices towards larger x. Ben looks at her, then to the side, and at last away from her.
+    const look = (deg: number): void => void (sim.players[5]!.yaw = packYaw(((deg - 90) * Math.PI) / 180));
+    look(180);
     slice(1.3);
-    expect(sim.players[5]!.state).toMatchObject({ hp: 0 });
+    expect(sim.players[5]!.state).toMatchObject({ hp: 45, armour: 100 });
+    sim.players[5]!.state.hp = 100;
+    look(90);
+    slice(1.3);
+    expect(sim.players[5]!.state.hp).toBe(45);
+    look(180);
+    sim.players[5]!.state.hp = 100;
+    slice(1.3);
+    slice(1.3);
+    expect(sim.players[5]!.state.hp).toBe(0);
+    const again = newSim();
+    run(again, 'live');
+    Object.assign(again.players[0]!.state, { slot: KNIFE, action: 0 });
+    put(again, 0, [7.5, 0]);
+    put(again, 5, [8.8, 0]);
+    // Not exactly from behind.
+    again.players[5]!.yaw = packYaw(((40 - 90) * Math.PI) / 180);
+    for (let i = 0; i < 5; i++) again.step();
+    again.players[0]!.queue.push([{ seq: again.players[0]!.queue.ackSeq + 1, buttons: BTN.fire, yaw: packYaw(-Math.PI / 2), pitch: 0, viewTime: again.tick * 256 }]);
+    again.step();
+    expect(again.players[5]!.state.hp).toBe(0);
     const kill = { t: 'kill', seat: 0, victim: 5, weapon: KNIFE, headshot: false, helpers: [] };
     expect(sim.players[0]!.events).toContainEqual(kill);
     expect(sim.players[5]!.events).toContainEqual(kill);
@@ -502,10 +597,10 @@ describe('rounds in the simulation', () => {
 
 describe('what the screen says', () => {
   const view = (over: Partial<RoundView>, result: RoundView['round']['result'] = null): RoundView => ({
-    phase: 'live', round: { number: 3, layout: 0, liveTicks: roundTicks(1), result }, score: [2, 1], team: 0, size: 1, mode: 'classic', names: ['Ann', 'Ben'], ticksLeft: 90,
+    phase: 'live', round: { number: 3, layout: 0, liveTicks: roundTicks(1), result, length: 7, first: 0 }, score: [2, 1], team: 0, size: 1, mode: 'classic', names: ['Ann', 'Ben'], ticksLeft: 90,
     bomb: null, zones: ['A', 'B', 'C'], closed: 'C', carrier: false, ...over,
   });
-  const round = (number: number, liveTicks = roundTicks(1)): RoundView['round'] => ({ number, layout: 0, liveTicks, result: null });
+  const round = (number: number, liveTicks = roundTicks(1)): RoundView['round'] => ({ number, layout: 0, liveTicks, result: null, length: 7, first: 0 });
 
   it('says before the start what each side has to do', () => {
     expect(roundText(view({ phase: 'freeze' }))).toEqual({ title: 'Round 3', detail: 'Pick up the bomb and plant it at A or B. Starting in 2' });

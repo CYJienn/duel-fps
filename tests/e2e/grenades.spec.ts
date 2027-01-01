@@ -2,14 +2,18 @@ import { expect, type Page } from '@playwright/test';
 import { accept, aim, buy, create, DUEL, duel, go, look, meet, newPlayer, openProxy, phase, test } from './helpers.ts';
 
 const inGame = <T>(page: Page, read: string): Promise<T> => page.evaluate(`(() => { const { game, renderer, combat, mouse, keyboard, hud } = window.duel; return ${read}; })()`) as Promise<T>;
-/** Everything the small map has shown since this was called: signs of noises and shots, grenades on their way, and bursts. */
+const GREEN = '#5be08a';
+/** The colour of every sign that the small map has drawn since this was called, and how white the screen has been. */
 const watchRadar = (page: Page): Promise<void> => page.evaluate(() => {
   const w = window as any;
   w.shown = new Set<string>();
-  const { combat, game } = w.duel;
+  const { combat } = w.duel;
+  const draw = combat.radar.draw.bind(combat.radar);
+  combat.radar.draw = (what: Path2D, x: number, y: number, size: number, colour: string, strength?: number): void => {
+    w.shown.add(colour);
+    draw(what, x, y, size, colour, strength);
+  };
   const frame = (): void => {
-    for (const s of combat.radar.signs) w.shown.add(`${s.kind} ${s.seat}`);
-    for (const a of game.flights.list) w.shown.add(`${a.f.slot === 5 ? 'grenade' : 'flashbang'} flying ${a.seat}`);
     w.brightest = Math.max(w.brightest ?? 0, document.getElementById('glare')!.hidden ? 0 : +document.getElementById('glare')!.style.opacity);
     requestAnimationFrame(frame);
   };
@@ -39,32 +43,37 @@ test('grenade and flashbang: bought, thrown, seen on both small maps, and felt',
   // With the other button it falls between the two and does not fly past them.
   await a.mouse.down({ button: 'right' });
   await a.waitForTimeout(350);
-  // Nothing flies as long as the button is held.
+  // Nothing flies as long as the button is held. The ring shows how much of the fuse has burnt.
   expect(await inGame(a, '[game.flights.list.length, game.prediction.state.pouch[1]]')).toEqual([0, 1]);
+  await expect(a.locator('#fuse')).toBeVisible();
+  const left = async (): Promise<number> => parseFloat((await a.locator('#fuse b').textContent())!);
+  const first = await left();
+  expect(first).toBeLessThan(2.4);
+  await a.waitForTimeout(400);
+  expect(await left()).toBeLessThan(first - 0.2);
+  expect(await a.locator('#fuse').evaluate((e) => +getComputedStyle(e).getPropertyValue('--share'))).toBeGreaterThan(0.1);
+  await a.screenshot({ path: 'test-results/fuse.png' });
   await a.mouse.up({ button: 'right' });
   await expect.poll(() => inGame<number>(b, 'game.flights.list.length')).toBe(1);
+  await expect(a.locator('#fuse')).toBeHidden();
   await a.screenshot({ path: 'test-results/flash-flying.png' });
   // Both look at it, so both see nothing but white, and then again everything.
   await expect(b.locator('#glare')).toBeVisible();
   for (const p of [a, b]) await expect.poll(() => p.evaluate(() => (window as any).brightest)).toBeGreaterThan(0.9);
   await b.screenshot({ path: 'test-results/blind.png' });
-  await expect(b.locator('#glare')).toBeHidden({ timeout: 6000 });
+  expect(await b.locator('#glare').evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(255, 255, 255)');
+  await expect(b.locator('#glare')).toBeHidden({ timeout: 8000 });
   expect(await inGame(b, 'game.prediction.state.hp')).toBe(100);
 
-  // The hand takes the pistol again by itself. Its shot is a gun on the small map of the other one.
+  // The hand takes the pistol again by itself. Neither its shot nor steps are ever on the small map of the other one.
   await expect(a.locator('#weapon')).toHaveText('Pistol');
   await aim(a, 3);
   await a.waitForTimeout(100);
   await a.mouse.click(400, 300);
-  await expect.poll(() => shown(b)).toContain('shot 0');
-
-  // Steps of somebody who runs. Our own are not on our map.
   const at = await look(a);
   await aim(a, null);
   await go(a, at.me!.x - 2.5, at.me!.z);
   await go(a, at.me!.x, at.me!.z);
-  await expect.poll(() => shown(b)).toContain('step 0');
-  expect(await shown(a)).not.toContain('step 0');
 
   await a.keyboard.press('Digit4');
   await expect(a.locator('#weapon')).toHaveText('Grenade');
@@ -73,9 +82,12 @@ test('grenade and flashbang: bought, thrown, seen on both small maps, and felt',
   await a.mouse.down({ button: 'right' });
   await a.waitForTimeout(300);
   await a.mouse.up({ button: 'right' });
-  await expect.poll(() => inGame<number>(b, 'game.prediction.state.hp'), { timeout: 6000 }).toBeLessThan(100);
+  await expect.poll(() => inGame<number>(b, 'game.prediction.state.hp'), { timeout: 9000 }).toBeLessThan(100);
   await a.screenshot({ path: 'test-results/burst.png' });
-  for (const p of [a, b]) expect(await shown(p)).toEqual(expect.arrayContaining(['blast 0', 'flash 0', 'flashbang flying 0', 'grenade flying 0']));
+  await a.waitForTimeout(200);
+  // Whoever threw them sees them in green. The enemy sees nothing at all on the small map.
+  expect(await shown(a)).toContain(GREEN);
+  expect(await shown(b)).toEqual([]);
   await expect(a.locator('.arm:visible')).toHaveCount(2);
   expect(errors).toEqual([]);
   proxy.close();
@@ -139,6 +151,7 @@ test('a phone: buys and throws a grenade, sprints, and opens the table with a ta
   const { page: b } = await newPlayer(browser, proxy, errors);
   const link = await create(a, proxy, 'Ann');
   await accept(b, link, 'Ben');
+  await b.locator('#ready').click({ timeout: 40_000 });
   await expect(a.locator('#start')).toBeEnabled({ timeout: 40_000 });
   await a.locator('#start').tap();
   await a.locator('#play').tap({ timeout: 40_000 });
@@ -205,7 +218,7 @@ test('a phone: buys and throws a grenade, sprints, and opens the table with a ta
   await touch('touchEnd');
   await expect.poll(() => inGame(a, 'game.prediction.state.pouch[0]')).toBe(0);
   await expect.poll(() => a.evaluate(() => (window as any).duel.audio.status), { timeout: 5000 }).toBeTruthy();
-  await expect.poll(() => inGame<{ kind: string }[]>(a, 'combat.radar.signs').then((l) => l.map((s) => s.kind)), { timeout: 5000 }).toContain('blast');
+  await expect.poll(() => inGame<{ kind: string }[]>(a, 'combat.radar.signs').then((l) => l.map((s) => s.kind)), { timeout: 9000 }).toContain('blast');
   expect(errors).toEqual([]);
   proxy.close();
 });

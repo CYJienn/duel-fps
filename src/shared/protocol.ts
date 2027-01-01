@@ -1,9 +1,9 @@
 import { BOMB_STATES, type Bomb } from './bomb.ts';
-import { BODY, COMBAT, GRENADE, isBotLevel, isMode, isPrimary, KNIFE, NET, ROOM, SEATS, TEAM, WEAPONS, type BotLevel, type GunSlot, type Mode, type Slot, type Team, type TeamSize, type ThrownSlot } from './config.ts';
+import { BODY, COMBAT, GRENADE, isBotLevel, isMode, isPrimary, KNIFE, MATCH, NET, ROOM, SEATS, TEAM, WEAPONS, type BotLevel, type GunSlot, type Length, type Mode, type Slot, type Team, type TeamSize, type ThrownSlot } from './config.ts';
 import { PARTS, type Part } from './hitboxes.ts';
 import { lookFrom, type Look } from './look.ts';
 import { isMapId, ZONES, type MapId, type Vec3 } from './map.ts';
-import type { RoundResult } from './match.ts';
+import type { RoundResult, Rules } from './match.ts';
 import { ALL_BUTTONS } from './movement.ts';
 import type { PlayerState } from './player.ts';
 import { isGood, type Good } from './shop.ts';
@@ -25,10 +25,17 @@ export interface Setup {
   size: TeamSize;
   mode: Mode;
   map: MapId | 'random';
+  /** Rounds that win a match. */
+  length: Length | 'random';
+  /** The team that has the bomb first. */
+  first: Team | 'random';
+  /** The maps are decorated for Chinese New Year. */
+  newYear: boolean;
 }
 
 export type ClientMessage =
-  | { t: 'join'; protocol: number; mapHash: string; name: string; look: Look; reconnectToken?: string }
+  /** browser: a random word that this browser has made up for itself, so that somebody who was sent away stays away. */
+  | { t: 'join'; protocol: number; mapHash: string; name: string; look: Look; reconnectToken?: string; browser?: string }
   | { t: 'look'; look: Look }
   /** Move to another place. To a place somebody has: asks them, and they say yes by asking for ours. */
   | { t: 'sit'; seat: number }
@@ -37,6 +44,10 @@ export type ClientMessage =
   /** The owner puts a bot on an empty place, changes how good it is, or takes it away with null. Without a seat: on all empty places, or all bots. */
   | { t: 'bot'; seat: number | null; level: BotLevel | null }
   | { t: 'start' }
+  /** Between two matches: we can begin, or not yet. */
+  | { t: 'ready'; on: boolean }
+  /** Only the owner: sends a person away, or makes them the owner. */
+  | { t: 'kick' | 'host'; seat: number }
   /** This browser has the map and could play on it. */
   | { t: 'loaded'; map: MapId }
   /** Whose eyes to look through while dead or watching. */
@@ -48,10 +59,11 @@ const seatFrom = (v: unknown): number | null => (Number.isInteger(v) && (v as nu
 
 export function setupFrom(raw: unknown): Setup | null {
   if (typeof raw !== 'object' || raw === null) return null;
-  // A choice that was saved before there were two modes is a classic one.
-  const { size, mode = 'classic', map } = raw as Record<string, unknown>;
+  // Browsers keep the last choice. An old one lacks what has been added since.
+  const { size, mode = 'classic', map, length = 7, first = 'random', newYear = false } = raw as Record<string, unknown>;
   if (!TEAM.sizes.includes(size as TeamSize) || !isMode(mode) || !(map === 'random' || isMapId(map))) return null;
-  return { size: size as TeamSize, mode, map };
+  if (!(length === 'random' || MATCH.lengths.includes(length as Length)) || !(first === 'random' || first === 0 || first === 1) || typeof newYear !== 'boolean') return null;
+  return { size: size as TeamSize, mode, map, length: length as Setup['length'], first, newYear };
 }
 
 /** Drops control and direction-override characters. The page still escapes names when showing them. */
@@ -72,11 +84,14 @@ export function parseClientMessage(text: string): ClientMessage | null {
       if (typeof o.protocol !== 'number' || typeof o.mapHash !== 'string' || typeof o.name !== 'string') return null;
       const out: ClientMessage = { t: 'join', protocol: o.protocol, mapHash: o.mapHash, name: cleanName(o.name), look: lookFrom(o.look) };
       if (typeof o.reconnectToken === 'string') out.reconnectToken = o.reconnectToken;
+      if (typeof o.browser === 'string' && /^[\w-]{16,40}$/.test(o.browser)) out.browser = o.browser;
       return out;
     }
     case 'look':
       return { t: 'look', look: lookFrom(o.look) };
     case 'sit':
+    case 'kick':
+    case 'host':
     case 'watch': {
       const seat = seatFrom(o.seat);
       return seat === null ? null : { t: o.t, seat };
@@ -92,6 +107,8 @@ export function parseClientMessage(text: string): ClientMessage | null {
     }
     case 'start':
       return { t: 'start' };
+    case 'ready':
+      return typeof o.on === 'boolean' ? { t: 'ready', on: o.on } : null;
     case 'buy':
       return isGood(o.good) ? { t: 'buy', good: o.good } : null;
     case 'loaded':
@@ -105,7 +122,7 @@ export function parseClientMessage(text: string): ClientMessage | null {
 
 // ---- Lobby: server to client
 
-export type RefusalCode = 'full' | 'expired' | 'version' | 'map';
+export type RefusalCode = 'full' | 'expired' | 'version' | 'map' | 'kicked';
 export type EndReason = 'score' | 'forfeit' | 'left' | 'idle';
 
 export interface PlayerInfo {
@@ -116,6 +133,8 @@ export interface PlayerInfo {
   /** A bot that finishes the match for somebody who has left. After the match the place is empty again. */
   gone: boolean;
   connected: boolean;
+  /** They have said that the next match can begin. The owner says so with the start. */
+  ready: boolean;
   /** Their browser does not have the map yet. */
   loading: boolean;
   /** Milliseconds until a missing person loses the place. */
@@ -127,7 +146,7 @@ export interface PlayerInfo {
   assists: number;
 }
 
-export interface RoundInfo {
+export interface RoundInfo extends Rules {
   /** From 1. */
   number: number;
   /** Which of the map's layouts is used. Null for the defenders: it would tell them where the attackers start. */
@@ -179,6 +198,7 @@ export interface Item {
 export interface FloorMessage {
   t: 'floor';
   items: Item[];
+  /** Our own team, and the enemies whom our team has taken down. Whom their own bomb has killed we are not told. */
   fallen: { seat: number; x: number; z: number }[];
 }
 
@@ -205,7 +225,7 @@ export type ServerMessage =
   | { t: 'loop'; p50: number; p95: number; max: number; rewindMs: number };
 
 /** WebSocket close codes the client treats as final (no automatic reconnect). */
-export const CLOSE = { refused: 4000, replaced: 4001, left: 4002, expired: 4003 } as const;
+export const CLOSE = { refused: 4000, replaced: 4001, left: 4002, expired: 4003, kicked: 4004 } as const;
 
 // ---- Input
 
@@ -470,7 +490,7 @@ function getBody(c: Cursor): BodyState {
 }
 
 function putBomb(c: Cursor, b: Bomb): void {
-  c.pu8(BOMB_STATES.indexOf(b.state) | ((b.zone ? ZONES.indexOf(b.zone) + 1 : 0) << 4));
+  c.pu8(BOMB_STATES.indexOf(b.state) | ((b.zone ? ZONES.indexOf(b.zone) + 1 : 0) << 4) | (b.half ? 128 : 0));
   c.pu8(b.seat ?? NOBODY);
   putPlace(c, b.x, b.y, b.z);
   c.pu32(b.endTick);
@@ -479,7 +499,7 @@ function putBomb(c: Cursor, b: Bomb): void {
 function getBomb(c: Cursor): Bomb {
   const [f, seat] = [c.u8(), c.u8()];
   const [x, y, z] = getPlace(c);
-  return { state: BOMB_STATES[f & 15] ?? 'carried', zone: ZONES[(f >> 4) - 1] ?? null, seat: seat === NOBODY ? null : seat, x, y, z, endTick: c.u32() };
+  return { state: BOMB_STATES[f & 15] ?? 'carried', zone: ZONES[((f >> 4) & 7) - 1] ?? null, half: (f & 128) !== 0, seat: seat === NOBODY ? null : seat, x, y, z, endTick: c.u32() };
 }
 
 function putEvent(c: Cursor, e: GameEvent): void {

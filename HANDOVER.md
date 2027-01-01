@@ -1,15 +1,16 @@
-# Handover, 31 December 2026
+# Handover, 1 January 2027
 
 What is still open. The results of the last update are at the end of section 7 in `PLAN.md`.
 
 ## Where things stand
 
-- **The live game** has everything up to pull request 8 (commit `9c50bf0`). Network protocol version 11. Everybody who plays there uses the free daily limit of the owner. So its address is a secret: it has a name that nobody can guess, and it must never be written in this repository, a pull request or a commit. The owner has it, and the laptop keeps the name in `.wrangler/live-name.txt`, which git ignores. Strangers are sent to "Put your own copy online" in the README.
+- **The live game** has everything up to pull request 11 (commit `805acc2`, network protocol version 11). It was uploaded under its new, secret name on 1 January. Nobody has opened it from outside since, and the old name still has to be deleted: the file on the laptop asks for that. Everybody who plays there uses the free daily limit of the owner. So its address is a secret: it has a name that nobody can guess, and it must never be written in this repository, a pull request or a commit. The owner has it, and the laptop keeps the name in `.wrangler/live-name.txt`, which git ignores. Strangers are sent to "Put your own copy online" in the README.
 - **The repository is public.** The whole history was searched for secrets and private data before that. Only the owner can push and create pull requests, and nobody can push by force or delete a branch: see the rulesets and the pull request permissions in the settings on GitHub. So changes come as pull requests that the owner merges, and old branches stay.
 - **The game shows no licences any more.** The credits are in the README and in `/licences.txt`.
 
 ## What is left to do
 
+0. **Merge and upload the update of 1 January** (protocol version 12): the room, watching from above, grenades with a fuse, the larger Depot and Chinese New Year. While it goes online nobody should play.
 1. **Try the button "Deploy to Cloudflare"** in the README once. Nobody has yet. If it fails because the repository is too large, take it out.
 2. **Play it** with a real mouse and a real phone. Prices and the numbers of the sniper and the machine gun are starting values in `src/shared/config.ts`, and so are those of the grenades.
 3. **Browser tests with the real picture** on the laptop, plugged in: `npx playwright test --workers=1`. In the cloud they run without drawing the 3D scene (`DUEL_NO_PICTURE=1`).
@@ -29,7 +30,7 @@ What is still open. The results of the last update are at the end of section 7 i
 - For some seconds after an upload the site can answer with the start page instead of its new code, and the page stays dark. Loading it again helps. The wrong answer is not stored.
 - Windows puts programs without a window on four energy-saving cores. `tests/e2e/setup.ts` deals with it. On battery everything is slower, and with the lid closed the laptop sleeps.
 - Never run browser tests on the laptop or deploy while the user is playing.
-- In the cloud Blender works as the Python module `bpy` 5.3.1, on the processor only. Baking Depot takes about 80 minutes there. Heavy work beside the browser tests makes them fail.
+- In the cloud Blender works as the Python module `bpy` 5.3.1, on the processor only. Baking Depot takes about 90 minutes there. Smoke and fire simulations of Blender fail in that module, so `tools/bake/explosion.py` has its own. Heavy work beside the browser tests makes them fail.
 - A test must not keep its own process busy for seconds: the delay proxy lives in it, and the game loses its connection.
 
 ## Not tested by anybody yet

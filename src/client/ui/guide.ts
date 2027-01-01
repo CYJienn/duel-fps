@@ -39,6 +39,7 @@ export function guideParts(keys: Keys, onEnd: (() => void) | null): HTMLElement[
     wait();
   }, failed);
   const k = (a: keyof Keys): string => keyName(keys[a]);
+  const [short, long] = MATCH.lengths;
   return [
     h('div', { cls: 'film' }, video, caption),
     h('div', { cls: 'rules' },
@@ -47,21 +48,22 @@ export function guideParts(keys: Keys, onEnd: (() => void) | null): HTMLElement[
         `The other team defends. It wins by stopping that until the time is up, or by defusing the bomb, which takes ${BOMB.defuseMs / 1000} seconds.`,
         'A team also wins when nobody of the other one is left. A bomb that ticks must still be defused.',
         'The bomb lies in front of the attackers. Whoever walks over it carries it. The zone where they start is closed for that round, and only they see that.',
-        `The sides change after ${MATCH.halfRounds} rounds. The first to win ${MATCH.roundsToWin} wins the match, or ${MATCH.longRoundsToWin} once it stands ${MATCH.halfRounds} to ${MATCH.halfRounds}.`,
+        `Whoever stops halfway through defusing has to begin again. After half of it that half is kept, and the next try goes on from there.`,
+        `The first to win ${short} rounds wins the match, or ${long} in a long one. The host of the room chooses, and also which team has the bomb first. The sides change after ${short! - 1} rounds, or ${long! - 1}. At ${short! - 1} to ${short! - 1} one round more is needed.`,
         `Deathmatch has no bomb: the last team alive wins the round. ${MATCH.revealMs / 1000} seconds before the end everybody is shown on the small map.`),
       list('Money',
-        `${k('shop')} opens the shop before the start and for a moment after it. Rounds ${MATCH.pistolRounds.join(' and ')} begin with ${dollars(MONEY.start)} and a pistol.`,
+        `${k('shop')} opens the shop before the start and for a moment after it. The first round, and the one after the sides have changed, begin with ${dollars(MONEY.start)} and a pistol.`,
         `A kill, a round won and being alive at the end bring money. A round lost brings less.`,
         `A helmet stops the first shot to the head from the ${WEAPONS[0].name.toLowerCase()} and the ${WEAPONS[4].name.toLowerCase()}. The second one kills. Against the ${WEAPONS[3].name.toLowerCase()} it does not help.`,
         `Whoever survives keeps guns and armour. ${k('toss')} drops your gun, and anybody can walk over it and take it, also an enemy.`),
       list('Tips',
         `${k('use')} plants and defuses while you hold it. ${k('drop')} drops the bomb for a team-mate.`,
-        'The small map shows your team, and enemies that somebody sees. Feet stand for steps you hear, a gun for shots. ' + `${k('map')} makes it large.`,
+        'The small map shows your team, and enemies that somebody sees. A gun stands for shots you hear. Steps are never shown: listen. ' + `${k('map')} makes it large.`,
         `Press ${k('forward')} twice and hold it to sprint. On a phone, push the stick forward twice. Everybody hears it from further away.`,
-        `${k('slot4')} takes the grenade and ${k('slot5')} a flashbang. You can carry ${THROW.most[0]} grenade and ${THROW.most[1]} flashbangs. Hold ${k('fire')} and let go to throw, or ${k('aim')} for a short throw. Look away from your own flashbang.`,
+        `${k('slot4')} takes the grenade and ${k('slot5')} a flashbang. You can carry ${THROW.most[0]} grenade and ${THROW.most[1]} flashbangs. Hold ${k('fire')} and let go to throw, or ${k('aim')} for a short throw. The fuse burns while you hold it: the ring shows how long. Look away from your own flashbang.`,
         `Hold ${k('table')} to see the kills, deaths and assists of everybody. On a phone, tap the button beside the pause button.`,
         `Stand still when you shoot, and aim at head height. ${k('aim')} brings the gun to your eye for as long as you hold it.`,
-        `${k('slot3')} takes the knife. One slice kills, but only up close.`,
+        `${k('slot3')} takes the knife. Two slices kill, and from behind one is enough.`,
         `The ${WEAPONS[3].name.toLowerCase()} needs its scope: from the hip it hits nobody far away.`,
         `Listen for steps. ${k('walk')} makes yours silent.`)),
     keysLine(keys),

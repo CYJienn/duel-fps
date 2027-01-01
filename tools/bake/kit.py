@@ -93,12 +93,14 @@ def board_uv(ob, a, b):
 
 
 def container(s, mats):
-    """Two stacked steel containers that fill a full-height block."""
+    """Steel containers, one on top of the other: as many as there are materials."""
     lo, hi, skip = s['min'], s['max'], hidden_faces(s)
-    half = hi[1] / 2
+    half = hi[1] / len(mats)
+    # Up to the ceiling nobody sees the top.
+    closed = hi[1] > 3
     for i, other in enumerate(mats):
         y0, y1 = i * half, (i + 1) * half
-        add(s['id'], (lo[0] + 0.03, y0 + 0.02, lo[2] + 0.03), (hi[0] - 0.03, y1 - 0.02, hi[2] - 0.03), other, skip=[*skip, 'bottom', *(['top'] if i else [])], density=0.9)
+        add(s['id'], (lo[0] + 0.03, y0 + 0.02, lo[2] + 0.03), (hi[0] - 0.03, y1 - 0.02, hi[2] - 0.03), other, skip=[*skip, 'bottom', *(['top'] if i or closed else [])], density=0.9)
         w = 0.12
         for x in (lo[0], hi[0] - w):
             for z in (lo[2], hi[2] - w):

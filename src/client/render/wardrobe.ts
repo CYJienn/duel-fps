@@ -26,6 +26,7 @@ interface Style {
   geometry: THREE.BufferGeometry;
   position: THREE.Vector3;
   scale: THREE.Vector3;
+  material: Standard;
 }
 
 /** Everybody wears the same few materials, so ten people cost no more pictures than one. */
@@ -34,7 +35,6 @@ export class Wardrobe {
   /** Which of the files' materials each of ours was made from. */
   private readonly origin = new Map<THREE.Material, Standard>();
   private readonly styles = new Map<string, Style>();
-  private hairs: Standard | null = null;
   private eyes: Readonly<Record<BodyKind, THREE.Vector3>> | null = null;
 
   /** eyes: the point between them on each body, before anybody has moved. */
@@ -42,8 +42,7 @@ export class Wardrobe {
     this.eyes = eyes;
     hair.scene.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
-      this.hairs = o.material as Standard;
-      this.styles.set(o.name, { geometry: o.geometry, position: o.position.clone(), scale: o.scale.clone() });
+      this.styles.set(o.name, { geometry: o.geometry, position: o.position.clone(), scale: o.scale.clone(), material: o.material as Standard });
     });
   }
 
@@ -56,7 +55,7 @@ export class Wardrobe {
     const fit = HAIR_FIT[look.body];
     mesh.position.copy(style.position).sub(this.eyes!.male).multiplyScalar(fit).add(this.eyes![look.body]);
     mesh.scale.copy(style.scale).multiplyScalar(fit);
-    mesh.material = this.get(`hair ${look.hairColour}`, this.hairs!, (m) => paintHair(m, HAIR_COLOURS[look.hairColour]![1]!));
+    mesh.material = this.get(`${style.material.name} ${look.hairColour}`, style.material, (m) => paintHair(m, HAIR_COLOURS[look.hairColour]![1]!));
   }
 
   /** now: what the part wears at the moment. Works for the body and for guns. */
@@ -86,12 +85,18 @@ export class Wardrobe {
 /** The materials of the guns that can be painted. Knife and sight stay as they are. */
 const GUNS: ReadonlySet<string> = new Set(['rifle', 'pistol', 'pistol-2', 'arms']);
 
+/** Light passes through skin and hair a little, so the shade does not begin at a sharp line. The shine on them stays as it is. */
+const SHINE = 'reflectedLight.directSpecular += irradiance * specularBRDF * material.multiScatteringCompensation;';
+const soften = (fragment: string): string => fragment.replace('#include <lights_physical_pars_fragment>', THREE.ShaderChunk.lights_physical_pars_fragment
+  .replace(SHINE, `${SHINE}\n\tirradiance = saturate( ( dot( geometryNormal, directLight.direction ) + 0.4 ) / 1.4 ) * directLight.color;`));
+
 /** Adds uniforms and some lines right after the picture of the surface has been read. */
-function edit(m: Standard, name: string, uniforms: Record<string, THREE.IUniform>, declare: string, code: string, vertex?: readonly [string, string]): void {
+function edit(m: Standard, name: string, uniforms: Record<string, THREE.IUniform>, declare: string, code: string, vertex?: readonly [string, string], soft = false): void {
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${declare}`)
       .replace('#include <map_fragment>', `#include <map_fragment>\n{ float light = dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );\n${code}\n}`);
+    if (soft) shader.fragmentShader = soften(shader.fragmentShader);
     if (vertex) shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${vertex[0]}`).replace('#include <uv_vertex>', `#include <uv_vertex>\n${vertex[1]}`);
   };
   m.customProgramCacheKey = () => name;
@@ -108,12 +113,15 @@ function paintSkin(m: Standard, face: readonly [number, number, number], look: L
   const style = HAIRS[look.hair]!;
   // A shaved head keeps a shadow of its hair. Under longer hair the scalp is dark, so that no gap shows.
   const share = style === 'shaved' ? 0.12 : style === 'mohawk' ? 0.16 : 0.88;
-  const hair = new THREE.Color(HAIR_COLOURS[look.hairColour]![1]!).multiplyScalar(style === 'shaved' || style === 'buzz' || style === 'mohawk' ? 1 : 0.6);
+  const painted = style === 'shaved' || style === 'buzz' || style === 'mohawk';
+  const hair = new THREE.Color(HAIR_COLOURS[look.hairColour]![1]!).multiplyScalar(painted ? 1 : 0.6);
   edit(m, woman ? 'skin of a woman' : 'skin of a man', {
     skinTone: { value: to }, skinRatio: { value: new THREE.Vector3(to.r / face[0], to.g / face[1], to.b / face[2]) },
     hairPaint: { value: new THREE.Vector4(hair.r, hair.g, hair.b, share) },
     eyePaint: { value: paint(EYE_COLOURS[look.eyeColour]!) },
-  }, 'uniform vec3 skinTone;\nuniform vec3 skinRatio;\nuniform vec4 hairPaint;\nuniform vec4 eyePaint;', `
+    // Under real hair the paint must not reach its edge.
+    hairUnder: { value: painted ? 0 : 0.035 },
+  }, 'uniform vec3 skinTone;\nuniform vec3 skinRatio;\nuniform vec4 hairPaint;\nuniform vec4 eyePaint;\nuniform float hairUnder;', `
         vec3 c = diffuseColor.rgb;
         light = max( max( c.r, c.g ), c.b );
         float warm = ( c.r - c.b ) / max( light, 0.001 );
@@ -128,7 +136,7 @@ function paintSkin(m: Standard, face: readonly [number, number, number], look: L
         c = mix( c, eyePaint.rgb * min( light * 9.0, 1.5 ), iris * ( 1.0 - smoothstep( 0.35, 0.6, light ) ) );
         // The lids shade the eyes, which the picture does not show.
         float eye = step( 0.83, vMapUv.y ) * step( 0.18, vMapUv.x ) * step( vMapUv.x, 0.36 );
-        diffuseColor.rgb = mix( c * ( 1.0 - ( 0.45 - 0.25 * iris ) * eye ), tone, max( isSkin, hair ) );`);
+        diffuseColor.rgb = mix( c * ( 1.0 - ( 0.45 - 0.25 * iris ) * eye ), tone, max( isSkin, hair ) );`, undefined, true);
 }
 
 const MAN_HAIR = `
@@ -137,9 +145,10 @@ const MAN_HAIR = `
         vec3 tone = min( c * skinRatio * mix( 1.0, pow( clamp( light / 0.41, 0.12, 1.0 ), -0.42 ), beard ), vec3( 0.9 ) );
         // Short hair above the forehead, the temples and the neck. The ears stay free.
         vec2 at = vec2( abs( vMapUv.x - 0.5 ), vMapUv.y );
+        at.y += hairUnder;
         float line = at.x < 0.155 ? 0.148 : at.x < 0.2 ? mix( 0.148, 0.31, ( at.x - 0.155 ) / 0.045 ) : mix( 0.33, 0.415, ( at.x - 0.2 ) / 0.3 );
         float hair = 1.0 - smoothstep( line - 0.02, line + 0.012, at.y );
-        hair *= smoothstep( 0.85, 1.15, length( ( at - vec2( 0.252, 0.345 ) ) / vec2( 0.05, 0.062 ) ) );
+        hair *= smoothstep( 0.85, 1.15, length( ( vec2( at.x, vMapUv.y ) - vec2( 0.252, 0.345 ) ) / vec2( 0.05, 0.062 ) ) );
         tone = mix( tone, hairPaint.rgb * ( 0.45 + 4.5 * light ), hairPaint.a * hair );`;
 /** Her picture shows long dark hair. Its fine edge at the forehead stays, and below it is a scalp in the colour of the skin. */
 const WOMAN_HAIR = `
@@ -200,11 +209,20 @@ function paintGun(m: Standard, colour: Paint): void {
         diffuseColor.rgb = mix( diffuseColor.rgb, gunPaint.rgb * clamp( 0.35 + 0.65 * light / ${GREY.gun.toFixed(3)}, 0.2, 1.5 ), gunPaint.a * mix( 0.9, 0.35, smoothstep( 0.4, 0.9, steel ) ) );`);
 }
 
+/** How much lighter than the chosen colour a strand can be: BRIGHT in tools/bake/build_hair.py. */
+const BRIGHT = 2.6;
 function paintHair(m: Standard, hex: string): void {
-  m.color.set(hex).multiplyScalar(1.35);
+  // A little less, because the lamps are brighter than the page on which the colour is chosen.
+  m.color.set(hex).multiplyScalar(BRIGHT * 0.72);
+  // Light strands lie higher than the dark ones between them.
+  m.bumpMap = m.map;
+  m.bumpScale = 1.4;
   m.onBeforeCompile = (shader) => {
     // Both sides of a strip are lit like the outside of the head.
-    shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'));
+    shader.fragmentShader = soften(shader.fragmentShader).replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'))
+      // Hair shines much less than plastic, or black hair looks grey under the lamps.
+      // Only the light strands do it at all, and nothing between them.
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nfloat gloss = 0.55 * sampledDiffuseColor.r;\nmaterial.specularColor *= gloss;\nmaterial.specularColorBlended *= gloss;\nmaterial.specularF90 *= gloss;');
   };
   m.customProgramCacheKey = () => 'hair';
 }

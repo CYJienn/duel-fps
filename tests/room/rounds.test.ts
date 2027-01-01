@@ -1,6 +1,6 @@
 import { runInDurableObject } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
-import { Client, createRoom, inSim, looping, skip, startMatch, status, stubOf, until, winRound } from './helpers.ts';
+import { begin, Client, createRoom, inSim, looping, skip, startMatch, status, stubOf, until, winRound } from './helpers.ts';
 
 const stored = (id: string): Promise<any> => runInDurableObject(stubOf(id), (_, state) => state.storage.get('room'));
 
@@ -26,7 +26,9 @@ describe('rounds over the network', () => {
     b.send({ t: 'start' });
     await scheduler.wait(100);
     expect(b.room()!.phase).toBe('ended');
-    a.send({ t: 'start' });
+    // Nobody is ready any more after a match.
+    expect(b.room()!.seats[5]!.ready).toBe(false);
+    await begin(a, b);
     await until(() => a.snapshots.length > 0 && a.room()!.phase === 'freeze');
     expect(a.room()).toMatchObject({ score: [0, 0], match: match + 1, end: null, round: { number: 1 } });
     expect(a.room()!.seed).not.toBe(seed);

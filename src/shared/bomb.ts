@@ -5,6 +5,8 @@ import type { MoveState } from './movement.ts';
 const ticks = (ms: number): number => Math.round((ms / 1000) * TICK_RATE);
 export const PLANT_TICKS = ticks(BOMB.plantMs);
 export const DEFUSE_TICKS = ticks(BOMB.defuseMs);
+/** Whoever has got this far has done half of it for good. The next one goes on from here. */
+export const HALF_TICKS = Math.round(DEFUSE_TICKS / 2);
 export const FUSE_TICKS = ticks(BOMB.fuseMs);
 
 export const BOMB_STATES = ['carried', 'dropped', 'planted', 'defused', 'exploded'] as const;
@@ -21,9 +23,11 @@ export interface Bomb {
   zone: ZoneName | null;
   /** When it goes off, once it is planted. */
   endTick: number;
+  /** Half of the defusing is done. */
+  half: boolean;
 }
 
-export const newBomb = (seat: number | null = null): Bomb => ({ state: 'carried', seat, x: 0, y: 0, z: 0, zone: null, endTick: 0 });
+export const newBomb = (seat: number | null = null): Bomb => ({ state: 'carried', seat, x: 0, y: 0, z: 0, zone: null, endTick: 0, half: false });
 /** Lies somewhere or ticks, and can still be reached. */
 export const onFloor = (b: Bomb): boolean => b.state === 'dropped' || b.state === 'planted';
 
@@ -51,7 +55,11 @@ export function taskFor({ map, closed, attackers, bomb, live }: Stage, p: MoveSt
   return near ? 'defuse' : 'none';
 }
 
+/** The steps that are done already when somebody begins. */
+export const taskStart = (task: Task, bomb: Bomb | null): number => (task === 'defuse' && bomb?.half ? HALF_TICKS : 0);
 export const taskTicks = (task: Task): number => (task === 'plant' ? PLANT_TICKS : DEFUSE_TICKS);
+/** How long somebody still needs for this bomb. */
+export const leftToDefuse = (bomb: Bomb): number => DEFUSE_TICKS - taskStart('defuse', bomb);
 
 /** Damage of the explosion at this distance, before armour. */
 export const blastAt = (distance: number): number =>

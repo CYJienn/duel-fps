@@ -1,5 +1,5 @@
 import type { Task } from '../../shared/bomb.ts';
-import { COMBAT, FLASHBANG, FX, GRENADE, isGun, isThrown, KNIFE, PISTOL, pouchOf, RIFLE, TICK_RATE, WEAPONS, type Slot, type Team } from '../../shared/config.ts';
+import { ABOVE, COMBAT, FLASHBANG, FX, GRENADE, isGun, isThrown, KNIFE, PISTOL, pouchOf, RIFLE, TICK_RATE, WEAPONS, type Slot, type Team } from '../../shared/config.ts';
 import { whiteness } from '../../shared/grenade.ts';
 import type { PlayerState } from '../../shared/player.ts';
 import type { Weapon } from '../../shared/protocol.ts';
@@ -25,6 +25,8 @@ export interface Tag {
   x: number;
   y: number;
   far: number;
+  /** Seen from above: as clear from far away, and with an arrow that points at them. */
+  high: boolean;
 }
 
 /** One line at the top right: who, with what, whom. */
@@ -52,6 +54,7 @@ export class Hud {
   private readonly board = byId<HTMLElement>('score');
   private readonly hp = byId<HTMLElement>('hp');
   private readonly armour = byId<HTMLElement>('armour');
+  private readonly helmet = byId<HTMLElement>('helmet');
   private readonly weapon = byId<HTMLElement>('weapon');
   private readonly ammo = byId<HTMLElement>('ammo');
   private readonly spare = byId<HTMLElement>('spare');
@@ -73,6 +76,10 @@ export class Hud {
   private readonly glare = byId<HTMLElement>('glare');
   /** Called by the buttons at the name of the player we watch. */
   onWatch: (step: 1 | -1) => void = () => undefined;
+  /** Called by the button that changes between a player's view and the one from above, and by the two for nearer and further away. */
+  onAbove: () => void = () => undefined;
+  onZoom: (by: number) => void = () => undefined;
+  private readonly watchAbove = byId<HTMLElement>('watch-above');
   private readonly where = byId<HTMLElement>('place');
   private readonly news = byId<HTMLElement>('bomb');
   private readonly body = [byId<HTMLElement>('health'), byId<HTMLElement>('corner')];
@@ -80,6 +87,8 @@ export class Hud {
   private useKey = '';
   private shopKey = '';
   private sideKeys = '';
+  private moveKeys = '';
+  private jumpKey = '';
   /** On a phone there is a button instead of a key. */
   touch = false;
   private readonly marker = byId<HTMLElement>('hitmarker');
@@ -89,6 +98,7 @@ export class Hud {
   private starLeft = 0;
   private readonly note = byId<HTMLElement>('note');
   private readonly crosshair = byId<HTMLElement>('crosshair');
+  private readonly ring = byId<HTMLElement>('fuse');
   private readonly aim = byId<HTMLElement>('aim');
   private readonly kills = byId<HTMLElement>('kills');
   /** The big gun, the pistol, the knife, the grenade and the flashbangs. */
@@ -101,7 +111,9 @@ export class Hud {
   private arrowYaw = 0;
   private noteLeft = 0;
   /** Milliseconds until we see again, and how long it takes altogether. */
-  private blindness = { left: 0, whole: 0 };
+  private blindness = { left: 0, whole: 0, soft: false };
+  /** How white the picture is, 0 to 1. */
+  white = 0;
 
   constructor() {
     this.arms = ([RIFLE, PISTOL, KNIFE, GRENADE, FLASHBANG] as const).map((slot) => {
@@ -117,7 +129,19 @@ export class Hud {
         this.onWatch(step);
       };
     }
+    const press = (id: string, act: () => void): void => {
+      byId<HTMLElement>(id).onpointerdown = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        act();
+      };
+    };
+    this.watchAbove.append(icon('above'), h('span', {}));
+    press('watch-above', () => this.onAbove());
+    press('watch-near', () => this.onZoom(1 / ABOVE.step));
+    press('watch-far', () => this.onZoom(ABOVE.step));
     this.clock.before(icon('fuse'));
+    this.helmet.prepend(icon('helmet'));
     byId<HTMLElement>('arms').replaceChildren(...this.arms.map((a) => a.row));
     this.weaponKeys(defaultKeys());
   }
@@ -127,6 +151,8 @@ export class Hud {
     this.useKey = keyName(keys.use);
     this.shopKey = keyName(keys.shop);
     this.sideKeys = `${keyName(keys.left)} and ${keyName(keys.right)}`;
+    this.moveKeys = [keys.forward, keys.left, keys.back, keys.right].map(keyName).join(' ');
+    this.jumpKey = keyName(keys.jump);
     this.arms.forEach(({ key }, i) => set(key, keyName(keys[(['slot1', 'slot2', 'slot3', 'slot4', 'slot5'] as const)[i]!])));
   }
 
@@ -170,11 +196,10 @@ export class Hud {
     this.red.style.setProperty('--strength', String(Math.min(0.75, 0.25 + damage / 100)));
   }
 
-  /** A flashbang. A weaker one does not end a stronger one, and 0 ends all of them. calm: dark instead of white. */
+  /** A flashbang. A weaker one does not end a stronger one, and 0 ends all of them. calm: the white comes up slowly instead of at once. */
   blind(ms: number, calm: boolean): void {
     if (ms > 0 && ms < this.blindness.left) return;
-    this.blindness = { left: ms, whole: ms };
-    this.glare.classList.toggle('calm', calm);
+    this.blindness = { left: ms, whole: ms, soft: calm };
   }
 
   message(text: string, ms = 2200): void {
@@ -252,8 +277,8 @@ export class Hud {
         this.over.append(el);
       }
       el.hidden = false;
-      const near = 1 - Math.min(1, t.far / FX.tagFarM);
-      el.className = `tag team${t.team}${t.bomb ? ' bomb' : ''}`;
+      const near = t.high ? 1 : 1 - Math.min(1, t.far / FX.tagFarM);
+      el.className = `tag team${t.team}${t.bomb ? ' bomb' : ''}${t.high ? ' high' : ''}`;
       set(el.firstElementChild as HTMLElement, t.name);
       el.style.setProperty('--hp', String(t.hp / COMBAT.hp));
       el.style.opacity = String(0.45 + 0.55 * near);
@@ -261,13 +286,17 @@ export class Hud {
     }
   }
 
-  /** Through whose eyes we look, or null for our own. */
-  watching(who: { name: string; team: Team; spectator: boolean } | null): void {
+  /** Through whose eyes we look, or null for our own. note: said instead of how to change it. Only spectators can look from above. */
+  watching(who: { name: string; team: Team | null; spectator: boolean; above: boolean; note?: string } | null): void {
     this.watch.hidden = !who;
     if (!who) return;
-    this.watch.className = `team${who.team}`;
+    const cls = `team${who.team ?? ''}${who.spectator ? ' free' : ''}${who.above ? ' above' : ''}${who.note ? ' still' : ''}`;
+    if (this.watch.className !== cls) this.watch.className = cls;
     set(this.watch.querySelector('b')!, who.name);
-    set(this.watch.querySelector('span')!, this.touch ? 'Watching' : `${this.sideKeys} change the player`);
+    set(this.watch.querySelector('span')!, who.note ?? (who.above
+      ? this.touch ? 'Left thumb moves, right thumb turns' : `${this.moveKeys} move, drag to turn, wheel to zoom`
+      : this.touch ? 'Watching' : `${this.sideKeys} change the player`));
+    set(this.watchAbove.lastElementChild as HTMLElement, `${who.above ? 'Player view' : 'From above'}${this.touch ? '' : `  ${this.jumpKey}`}`);
   }
 
   place(name: string, bomb: string): void {
@@ -275,6 +304,16 @@ export class Hud {
     set(this.news, bomb);
     // The title of a round stands in the same place and says enough.
     this.news.hidden = bomb === '' || this.title.textContent !== '';
+  }
+
+  /** The fuse of what is in the hand, or null: how much of it has burnt, and the seconds that are left. */
+  fuse(now: { share: number; seconds: number } | null): void {
+    this.ring.hidden = now === null;
+    if (!now) return;
+    this.ring.style.setProperty('--share', now.share.toFixed(3));
+    this.ring.className = now.seconds < 0.8 ? 'now' : now.share > 0.5 ? 'soon' : '';
+    set(this.ring.children[1] as HTMLElement, now.seconds.toFixed(1));
+    set(this.ring.children[2] as HTMLElement, now.seconds < 0.8 ? 'Throw it now!' : 'Let go to throw');
   }
 
   /** Points and accuracy instead of the two scores. */
@@ -316,9 +355,10 @@ export class Hud {
     this.crosshair.hidden = !p || p.hp <= 0 || sighted;
 
     this.blindness.left -= frameMs;
-    const white = whiteness(this.blindness.left, this.blindness.whole);
-    this.glare.hidden = white <= 0;
-    if (white > 0) this.glare.style.opacity = white.toFixed(3);
+    const { left, whole, soft } = this.blindness;
+    this.white = whiteness(left, whole) * (soft ? Math.min(1, (whole - left) / FX.softFlashMs) : 1);
+    this.glare.hidden = this.white <= 0;
+    if (this.white > 0) this.glare.style.opacity = this.white.toFixed(3);
 
     this.starLeft -= frameMs;
     if (this.starLeft <= 0) this.star.hidden = true;
@@ -340,6 +380,8 @@ export class Hud {
     set(this.hp, String(p.hp));
     this.hp.classList.toggle('low', p.hp <= COMBAT.hp * 0.3);
     set(this.armour, String(p.armour));
+    set(this.helmet.lastElementChild as HTMLElement, p.helmet ? 'Yes' : 'No');
+    this.helmet.classList.toggle('off', !p.helmet);
     set(this.weapon, p.action === ACTION.reload ? 'Reloading' : WEAPONS[p.slot].name);
     const { slot } = p;
     this.ammo.hidden = this.spare.hidden = !isGun(slot);

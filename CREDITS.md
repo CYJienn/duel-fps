@@ -4,7 +4,7 @@ Every asset needs an entry here before it is added to the game. `node tools/lice
 
 ## Our own work
 
-The three maps with their layouts and buildings, the sky pictures, the textures `own_setts`, `own_slabs`, `own_blocks` and `own_tiles` (`tools/bake/patterns.py`), the bomb, the soldiers' team colours, the small map, the knife, the red dot sight on the rifle, the sniper and the machine gun (`tools/bake/build_arms.py`, designed after no real model), the grenade and the flashbang (`src/client/render/nade.ts`, likewise), all hair styles (`tools/bake/build_hair.py`), the signs on the small map, the weapon, armour and headshot symbols, the glove fabric, bullet marks, muzzle flash, smoke, chips, sparks, shell cases, page icon, the signal tones, all sounds of the bomb, the deep thump in shots and slices, the air behind the knife and the echo of the hall are made by our own code (`tools/bake/`, `tools/audio/`, `src/client/`). The letters on the walls were made with Blender's built-in font.
+The three maps with their layouts and buildings, the sky pictures, the textures `own_setts`, `own_slabs`, `own_blocks` and `own_tiles` (`tools/bake/patterns.py`), the bomb, the soldiers' team colours, the small map, the knife, the red dot sight on the rifle, the sniper and the machine gun (`tools/bake/build_arms.py`, designed after no real model), the grenade and the flashbang (`src/client/render/nade.ts`, likewise), the fire and smoke of explosions (`tools/bake/explosion.py`, a simulation of our own), the lanterns, papers and fireworks for Chinese New Year (`src/client/render/festive.ts`, `tools/bake/festive.py`; the characters on the papers are set in Noto Serif CJK by Adobe and Google, SIL Open Font License 1.1, and the font itself is not part of the game), the signs on the small map, the weapon, armour and headshot symbols, the glove fabric, bullet marks, muzzle flash, smoke, chips, sparks, shell cases, page icon, the signal tones, all sounds of the bomb, the deep thump in shots and slices, the air behind the knife and the echo of the hall are made by our own code (`tools/bake/`, `tools/audio/`, `src/client/`). The letters on the walls were made with Blender's built-in font.
 
 The demo video (`public/assets/demo.mp4`) is our own recording of this game, made with `tools/demo/`. It shows the assets listed below and has no sound.
 
@@ -12,7 +12,7 @@ The demo video (`public/assets/demo.mp4`) is our own recording of this game, mad
 
 **Changes to the two guns:** only the guns themselves are used, not the arms or animations in those files. They were straightened, scaled, split into moving parts, given smaller textures, and the lettering on the pistol was removed (`tools/import-guns.mjs`). Licence: https://creativecommons.org/licenses/by/4.0/
 
-Downloaded in December 2026 by `tools/assets/download.mjs`. The originals are in `assets-src/`; the game only contains reduced copies, recoloured to fit the map.
+Downloaded in December 2026 by `tools/assets/download.mjs`, the hair in January 2027. The originals are in `assets-src/`; the game only contains reduced copies, recoloured to fit the map. Those of the hair (260 MB) are too large for the repository: the same script gets them, and `tools/bake/build_hair.py` cuts the hair out.
 
 | What | Source | Author | Licence | Used for |
 |---|---|---|---|---|
@@ -35,6 +35,7 @@ Downloaded in December 2026 by `tools/assets/download.mjs`. The originals are in
 | Modular Industrial Pipes 01 | https://polyhaven.com/a/modular_industrial_pipes_01 | Jorge Camacho | CC0 1.0 | Pipes |
 | Microsoft Rocketbox, `Military_Male_04` and four clips (idle, walk, run, crouch) | https://github.com/microsoft/Microsoft-Rocketbox | Copyright (c) 2020 Microsoft | MIT, text in `assets-src/opponent/LICENSE.md` | Opponent and first-person arms. Changed: face shapes, skin, shirt and shoes in colours of the player's choice, uniform darkened, flag, badges and goggles removed, gloves replaced, sleeves made slimmer, clips moved to this skeleton |
 | Microsoft Rocketbox, `Military_Female_02` | https://github.com/microsoft/Microsoft-Rocketbox | Copyright (c) 2020 Microsoft | MIT, text in `assets-src/opponent-female/LICENSE.md` | The female soldier. Changed: moved to the skeleton of the other soldier, her modelled hair, hair clip, flags and name tag removed, face shapes, skin, hair, shirt and shoes in colours of the player's choice, uniform darkened |
+| Microsoft Rocketbox, the hair of `Male_Adult_01`, `_02`, `_04`, `_10`, `Female_Adult_01`, `_05`, `_08`, `_13`, `_17` and `Sports_Male_03` | https://github.com/microsoft/Microsoft-Rocketbox | Copyright (c) 2020 Microsoft | MIT, text in `assets-src/opponent/LICENSE.md` | The hair of both soldiers. Changed: cut out of the heads, fitted to ours, made grey so that it takes the colour of the player's choice, and the mohawk made of single strands |
 
 ### Sounds
 

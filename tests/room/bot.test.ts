@@ -1,6 +1,6 @@
 import { evictDurableObject, runDurableObjectAlarm, SELF } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
-import { Client, createRoom, expire, inSim, looping, ORIGIN, skip, status, stubOf, until, winRound } from './helpers.ts';
+import { begin, Client, createRoom, expire, inSim, looping, ORIGIN, skip, status, stubOf, until, winRound } from './helpers.ts';
 
 async function startBotMatch(level: string, size = 1): Promise<{ id: string; a: Client }> {
   const id = await createRoom(`size=${size}&bots=${level}`);
@@ -26,7 +26,7 @@ describe('a match with bots', () => {
   });
 
   it('refuses levels, sizes and maps that do not exist', async () => {
-    for (const q of ['bots=god', 'bots=1', 'mode=race', 'size=6', 'size=0', 'map=nowhere']) {
+    for (const q of ['bots=god', 'bots=1', 'mode=race', 'size=6', 'size=0', 'map=nowhere', 'length=9', 'first=2', 'first=me']) {
       expect((await SELF.fetch(`${ORIGIN}/api/rooms?${q}`, { method: 'POST', headers: { Origin: ORIGIN } })).status, q).toBe(400);
     }
   });
@@ -48,7 +48,7 @@ describe('a match with bots', () => {
     expect(bots(a)).toEqual(['Ann', 'easy', null, null, null, 'Ben', 'expert', null, null, null]);
     a.send({ t: 'bot', seat: 1, level: 'medium' });
     await until(() => a.room()?.seats[1]?.bot === 'medium');
-    a.send({ t: 'start' });
+    await begin(a, b);
     await until(() => a.snapshots.length > 0);
     expect(await inSim(id, (sim) => [...sim.seats])).toEqual([0, 1, 5, 6]);
     expect(await levels(id)).toEqual([null, 'Medium bot', null, 'Expert bot']);
@@ -97,7 +97,7 @@ describe('a match with bots', () => {
     const id = await createRoom('size=2');
     const [a, b] = [await Client.join(id, 'Ann'), await Client.join(id, 'Ben')];
     a.send({ t: 'bot', seat: 6, level: 'hard' });
-    a.send({ t: 'start' });
+    await begin(a, b);
     await until(() => a.snapshots.length > 0);
     b.send({ t: 'leave' });
     await until(() => a.room()?.seats[5]?.gone === true);

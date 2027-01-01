@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { beepGap, onFloor, taskTicks } from '../shared/bomb.ts';
-import { FLASHBANG, FX, HEAVY, isThrown, KNIFE, RIFLE, SNIPER, TEAM, teamOf, TICK_RATE, VIEW, WEAPONS, type Slot } from '../shared/config.ts';
+import { ABOVE, FLASHBANG, FX, HEAVY, isThrown, KNIFE, RIFLE, SNIPER, TEAM, teamOf, TICK_RATE, VIEW, WEAPONS, type Slot } from '../shared/config.ts';
 import { middleOf } from '../shared/hitboxes.ts';
 import { DEFAULT_LOOK, type Look } from '../shared/look.ts';
 import { HOME, placeAt, type GameMap, type Vec3 } from '../shared/map.ts';
@@ -9,7 +9,7 @@ import type { PlayerState } from '../shared/player.ts';
 import type { GameEvent } from '../shared/protocol.ts';
 import { groundAt, NoiseMaker, surfaceOf } from '../shared/sounds.ts';
 import { strikeFirst } from '../shared/strike.ts';
-import { aimShare, isThrow, isWoundUp, recoilOffset, type Shot } from '../shared/weapons.ts';
+import { aimShare, fuseTicks, isBurning, isThrow, isWoundUp, recoilOffset, type Shot } from '../shared/weapons.ts';
 import type { AudioEngine } from './audio/engine.ts';
 import type { Eye, Game } from './game.ts';
 import type { Mouse } from './input/mouse.ts';
@@ -133,15 +133,17 @@ export class Combat implements PracticeFeedback {
     this.audio.clink(at, fast);
   }
 
-  /** A sign on the small map for something an enemy did, or anybody when we only watch. */
+  /** A sign on the small map: for what our own team threw, or for everything when we only watch. Nothing of an enemy is ever shown there. */
   private sign(kind: Sign['kind'], seat: number, x: number, z: number): void {
     const { game } = this;
-    if (game && (game.isFoe(seat) || game.team === null)) this.radar.heard({ kind, seat, x, z });
+    if (!game || game.team === null || (kind !== 'shot' && teamOf(seat) === game.team)) this.radar.heard({ kind, seat, x, z });
   }
 
   event(e: GameEvent, hit?: BodyView): void {
     const { renderer, game } = this;
     const { effects } = renderer;
+    // From above, or beside the bomb: what happens to one player is not felt.
+    if (game && (game.above || game.atBomb) && (e.t === 'blinded' || e.t === 'hit' || e.t === 'damaged')) return;
     switch (e.t) {
       case 'shot': {
         // The player we watch: what they see and hear is what we see and hear.
@@ -174,7 +176,6 @@ export class Combat implements PracticeFeedback {
         const slot = mine ? (this.me?.slot ?? 0) : (game?.views.get(e.seat)?.slot ?? 0);
         this.audio.noise(e.noise, slot, groundAt(this.map.solids, e.x, e.y, e.z), mine ? null : [e.x, e.y, e.z], e.seat);
         if (e.noise === 'reload') renderer.bodyOf(e.seat)?.reload();
-        if (!mine && (e.noise === 'step' || e.noise === 'sprint' || e.noise === 'jump' || e.noise === 'land')) this.sign('step', e.seat, e.x, e.z);
         break;
       }
       case 'thrown': {
@@ -192,7 +193,7 @@ export class Combat implements PracticeFeedback {
         const flash = e.slot === FLASHBANG;
         this.audio.bang(e.slot, at);
         effects.bang(at, flash);
-        this.radar.heard({ kind: flash ? 'flash' : 'blast', seat: e.seat, x: e.x, z: e.z });
+        this.sign(flash ? 'flash' : 'blast', e.seat, e.x, e.z);
         const far = Math.hypot(e.x - renderer.camera.position.x, e.y - renderer.camera.position.y, e.z - renderer.camera.position.z);
         if (!flash && far < 14) this.shake = { pitch: 0, yaw: 0, roll: 1.6 * (1 - far / 14) * RAD, left: FX.shakeMs * 3.5 };
         break;
@@ -344,7 +345,7 @@ export class Combat implements PracticeFeedback {
     for (const v of game.views.values()) {
       if (!v.alive || v.seat === game.camera || (game.team !== null && teamOf(v.seat) !== mine)) continue;
       const at = this.project(v.x, v.y + 2.08, v.z);
-      if (at) out.push({ seat: v.seat, name: game.nameOf(v.seat), team: teamOf(v.seat)!, hp: v.hp, bomb: game.bomb?.state === 'carried' && game.bomb.seat === v.seat, ...at });
+      if (at) out.push({ seat: v.seat, name: game.nameOf(v.seat), team: teamOf(v.seat)!, hp: v.hp, bomb: game.bomb?.state === 'carried' && game.bomb.seat === v.seat, high: game.above !== null, ...at });
     }
     return out;
   }
@@ -406,7 +407,8 @@ export class Combat implements PracticeFeedback {
     this.aimed += (share * share * (3 - 2 * share) - this.aimed) * follow;
     this.zoom += (lerp(1, aim?.zoom ?? 1, share * share * (3 - 2 * share)) - this.zoom) * follow;
     mouse.zoom = eye.turned ? 1 : this.zoom;
-    const fov = (Math.atan(Math.tan((VIEW.fovVertical * RAD) / 2) / this.zoom) * 2) / RAD;
+    const above = eye.ground !== undefined;
+    const fov = (Math.atan(Math.tan((VIEW.fovVertical * RAD) / 2) / (above ? ABOVE.zoom : this.zoom)) * 2) / RAD;
     if (Math.abs(camera.fov - fov) > 1e-3) {
       camera.fov = fov;
       camera.updateProjectionMatrix();
@@ -419,13 +421,16 @@ export class Combat implements PracticeFeedback {
       shake * this.shake.roll + fall * 0.5,
     );
     camera.updateMatrixWorld(true);
+    renderer.cut(above);
+    // Where we are in the map: from above that is the place in the middle of the picture.
+    const here = eye.ground ?? eye;
 
     const views = this.practice ? new Map(this.practice.views.map((v) => [v.seat, v])) : new Map(game!.views);
     // Whoever we look through has no body in front of the camera.
     if (eye.turned) views.delete(seat);
     renderer.people(views, (s) => (game ? { team: teamOf(s), look: game.room?.seats[s]?.look ?? DEFAULT_LOOK } : TARGET_DRESS), seconds);
-    if (views.size > 1 || (game && game.room!.setup.size > 1)) renderer.world.lightAll([...views.values()], eye, seconds);
-    else renderer.world.light([...views.values()][0] ?? null, eye, seconds);
+    if (views.size > 1 || (game && game.room!.setup.size > 1)) renderer.world.lightAll([...views.values()], here, seconds);
+    else renderer.world.light([...views.values()][0] ?? null, here, seconds);
     if (game) this.showBomb(game, seconds);
     else renderer.bomb.update(null, null, seconds);
     // Behind a scope there is only the picture in it.
@@ -438,18 +443,27 @@ export class Combat implements PracticeFeedback {
     renderer.nades.show(from.flights.list, from.alpha);
     effects.update(seconds);
     this.audio.solids = this.map.solids;
-    this.audio.update([eye.x, eye.y, eye.z], yaw, pitch, views);
+    this.audio.update([here.x, here.y, here.z], yaw, above ? 0 : pitch, views);
     // The dot in the sight of the rifle takes the place of the crosshair.
     this.hud.update(p, yaw, frameMs, showAim, p !== null && (p.slot === RIFLE || p.slot === SNIPER) && this.aimed > 0.5, camera.fov, scoped);
-    this.radar.update(game ?? alone(this.map, p, this.practice!.flights), eye, yaw, seconds);
+    renderer.world.festive.update(seconds, game !== null && game.phase !== 'live');
+    renderer.dazzle(this.hud.white);
+    // How long the grenade in the hand has left.
+    const fuse = p && alive && !above && isThrown(p.slot) && isBurning(p) ? fuseTicks(p.slot) : 0;
+    this.hud.fuse(fuse > 0 ? { share: 1 - p!.actionTicks / fuse, seconds: p!.actionTicks / TICK_RATE } : null);
+    this.radar.update(game ?? alone(this.map, p, this.practice!.flights), { ...eye, ...here }, yaw, seconds);
     if (game) {
       this.showRound(game);
       this.hud.tags(this.tags(game));
       if (p) this.showTask(game, p);
+      else this.hud.task(null);
       this.hud.purse(game.money, game.table.shop && game.eyes === null);
       const other = game.eyes?.seat ?? null;
-      this.hud.watching(other === null ? null : { name: game.nameOf(other), team: teamOf(other)!, spectator: game.team === null });
-      this.hud.place(placeAt(this.map, eye.x, eye.z), onBomb(game));
+      const spectator = game.team === null;
+      this.hud.watching(game.above ? { name: 'From above', team: null, spectator, above: true }
+        : other !== null ? { name: game.nameOf(other), team: teamOf(other)!, spectator, above: false }
+          : game.atBomb ? { name: `Your bomb at ${game.bomb!.zone}`, team: game.team, spectator, above: false, note: 'Nobody of your team is left' } : null);
+      this.hud.place(placeAt(this.map, here.x, here.z), onBomb(game));
     } else if (this.practice) {
       this.showPractice(this.practice);
       this.hud.purse(null, true);

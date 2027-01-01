@@ -1,5 +1,5 @@
 import type { ThrownSlot } from '../../shared/config.ts';
-import { flightOf, fuseTicks, stepFlight, type Flight } from '../../shared/grenade.ts';
+import { flightOf, stepFlight, type Flight } from '../../shared/grenade.ts';
 import type { GameMap, Vec3 } from '../../shared/map.ts';
 import { lerp } from '../../shared/math.ts';
 import type { GameEvent } from '../../shared/protocol.ts';
@@ -12,6 +12,8 @@ export interface Airborne {
   id: number | null;
   seat: number;
   f: Flight;
+  /** Steps that were left when it was thrown. */
+  fuse: number;
   before: Vec3;
   /** Metres it has flown, for how it turns. */
   way: number;
@@ -30,19 +32,19 @@ export class Flights {
 
   /** Our own, at the moment it leaves the hand. */
   own(seat: number, f: Flight): void {
-    this.list.push({ id: null, seat, f, before: [f.x, f.y, f.z], way: 0 });
+    this.list.push({ id: null, seat, f, fuse: f.left, before: [f.x, f.y, f.z], way: 0 });
   }
 
   add(map: GameMap, e: Thrown, mine: boolean): void {
     const f = flightOf(e.slot, e.at, e.vel, e.left);
     const ours = mine ? this.list.find((a) => a.id === null && a.f.slot === e.slot) : undefined;
     if (!ours) {
-      this.list.push({ id: e.id, seat: e.seat, f, before: [f.x, f.y, f.z], way: 0 });
+      this.list.push({ id: e.id, seat: e.seat, f, fuse: e.left, before: [f.x, f.y, f.z], way: 0 });
       return;
     }
     // Ours is on its way already. The server's way is the true one, as far along as ours is now.
-    const done = Math.min(fuseTicks(e.slot) - ours.f.left, fuseTicks(e.slot));
-    for (let i = fuseTicks(e.slot) - e.left; i < done; i++) stepFlight(map, f);
+    const done = Math.min(ours.fuse - ours.f.left, ours.fuse);
+    for (let i = ours.fuse - e.left; i < done; i++) stepFlight(map, f);
     ours.id = e.id;
     ours.f = f;
   }

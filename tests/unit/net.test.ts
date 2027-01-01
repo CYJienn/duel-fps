@@ -36,7 +36,7 @@ describe('messages', () => {
       tick: 1000, ackSeq: 55, queueDepth: 2, ping: { stamp: 4242, heldMs: 12 }, phase: 'live', phaseEndTick: 180, you, eyes: null,
       bodies: [body(1), body(5, { hp: 0, slot: 2, busy: true }), body(9, { alive: false, grounded: true, helmet: false, slot: 0, x: 63.5, z: -63.5, hp: 0 })],
       alive: 0b10_0010_0011, marks: [{ seat: 7, seen: true, x: 12, z: -30, age: 0 }, { seat: 8, seen: false, x: -12, z: 30, age: 90 }],
-      bomb: { state: 'planted', seat: 1, x: 27, y: 0, z: -15.5, zone: 'B', endTick: 3400 },
+      bomb: { state: 'planted', seat: 1, x: 27, y: 0, z: -15.5, zone: 'B', endTick: 3400, half: true },
       events: [
         { t: 'shot', seat: 9, slot: 0, number: 65_535, from: [20, 1.5, -30], to: [-17.5, 1.25, 12], target: 'player' },
         { t: 'hit', part: 'head', damage: 100, armoured: true, kill: true, blast: false },
@@ -79,7 +79,7 @@ describe('messages', () => {
   it('a cut or padded snapshot is refused, not half read', () => {
     const buf = encodeSnapshot({
       tick: 1, ackSeq: 1, queueDepth: 0, ping: null, phase: 'live', phaseEndTick: 0, you, eyes: { seat: 2, state: you! }, bodies: [body(5)], alive: 33,
-      marks: [{ seat: 7, seen: true, x: 12, z: -30, age: 0 }], bomb: { state: 'dropped', seat: null, x: 1, y: 0, z: 1, zone: null, endTick: 0 },
+      marks: [{ seat: 7, seen: true, x: 12, z: -30, age: 0 }], bomb: { state: 'dropped', seat: null, x: 1, y: 0, z: 1, zone: null, endTick: 0, half: false },
       events: [{ t: 'kill', seat: 0, victim: 5, weapon: 0, headshot: false, helpers: [2] }, { t: 'ace', seat: 0 }, { t: 'noise', seat: 5, noise: 'step', x: 1, y: 0, z: 2 }],
     });
     expect(decodeSnapshot(buf)).not.toBeNull();

@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { accept, closedOnFloor, create, inSight, look, newPlayer, openProxy, originOf, phase, steer, test } from './helpers.ts';
+import { accept, closedOnFloor, create, DUEL, inSight, look, newPlayer, openProxy, originOf, phase, steer, test } from './helpers.ts';
 
 const inGame = <T>(page: Page, read: string): Promise<T> => page.evaluate(`(() => { const { game, renderer, combat, touch, keyboard } = window.duel; return ${read}; })()`) as Promise<T>;
 
@@ -8,7 +8,7 @@ test('friends choose places, swap, watch, and bots fill the rest', async ({ brow
   const proxy = await openProxy(30);
   const errors: string[] = [];
   const [{ page: a }, { page: b }, { page: c }] = [
-    await newPlayer(browser, proxy, errors, { setup: { size: 2, mode: 'classic', map: 'harbour' } }), await newPlayer(browser, proxy, errors), await newPlayer(browser, proxy, errors)];
+    await newPlayer(browser, proxy, errors, { setup: { ...DUEL, size: 2, map: 'harbour' } }), await newPlayer(browser, proxy, errors), await newPlayer(browser, proxy, errors)];
   const link = await create(a, proxy, 'Ann');
   await accept(b, link, 'Ben');
   await accept(c, link, 'Cat');
@@ -19,13 +19,13 @@ test('friends choose places, swap, watch, and bots fill the rest', async ({ brow
   await expect(a.locator('[id^=add-]')).toHaveCount(1);
 
   // Only the host chooses. Everybody sees the choice at once.
-  await expect(b.locator('.setup')).toHaveCount(0);
-  await expect(b.getByText('Ann can change this and add bots.')).toBeVisible();
-  await expect(b.locator('[id^=add-], #fill')).toHaveCount(0);
+  await expect(b.getByText('Only Ann can change what follows.')).toBeVisible();
+  await expect(b.locator('[id^=add-]')).toHaveCount(0);
+  await expect(b.locator('#fill')).toBeDisabled();
   await a.locator('label:has(input[name=size][value="3"])').click();
-  await expect(b.getByText('3 against 3').first()).toBeVisible();
+  await expect(b.locator('input[name=size][value="3"]')).toBeChecked();
   await a.locator('label:has(input[name=map][value="oldtown"])').click();
-  await expect(b.getByText(/Old Town/).first()).toBeVisible();
+  await expect(b.locator('input[name=map][value="oldtown"]')).toBeChecked();
 
   // Cat goes to the other team by herself, then only watches. Then she asks Ann for her place.
   await c.locator('#sit-6').click();
@@ -42,19 +42,22 @@ test('friends choose places, swap, watch, and bots fill the rest', async ({ brow
   await a.locator('#add-6').click();
   await a.locator('#level-6').selectOption('expert');
   await a.locator('#add-7').click();
-  await expect(b.getByText('Bot, expert')).toBeVisible();
-  await expect(b.getByText('Bot, hard')).toBeVisible();
+  const bots = (level: string) => b.locator('li.bot').filter({ hasText: level });
+  await expect(bots('Expert')).toBeVisible();
+  await expect(bots('Expert')).toContainText('BOT');
+  await expect(bots('Hard')).toBeVisible();
   await a.locator('#remove-7').click();
-  await expect(b.getByText('Bot, hard')).toHaveCount(0);
+  await expect(bots('Hard')).toHaveCount(0);
   await a.locator('label:has(input[name=level][value="easy"])').click();
   await a.locator('#fill').click();
   // The buttons are for all bots at once, the list beside a name is for one.
-  await expect(b.getByText('Bot, easy')).toHaveCount(4);
+  await expect(bots('Easy')).toHaveCount(4);
   await a.locator('#level-6').selectOption('expert');
-  await expect(b.getByText('Bot, easy')).toHaveCount(3);
+  await expect(bots('Easy')).toHaveCount(3);
   await expect(a.locator('#fill')).toBeDisabled();
   await a.screenshot({ path: 'test-results/bots.png' });
   // The host stays the host, also while watching.
+  for (const p of [b, c]) await p.locator('#ready').click({ timeout: 40_000 });
   await expect(a.locator('#start')).toBeEnabled({ timeout: 40_000 });
   await a.locator('#start').click();
   for (const p of [a, b, c]) await p.locator('#play').click({ timeout: 40_000 });
@@ -147,7 +150,7 @@ test('friends choose places, swap, watch, and bots fill the rest', async ({ brow
 test('a phone: every button is in reach, two thumbs move, turn and shoot', async ({ browser }) => {
   test.setTimeout(120_000);
   const proxy = await openProxy(0);
-  const { page, errors } = await newPlayer(browser, proxy, [], { setup: { size: 2, mode: 'classic', map: 'depot' }, phone: true });
+  const { page, errors } = await newPlayer(browser, proxy, [], { setup: { ...DUEL, size: 2 }, phone: true });
   await page.goto(`${originOf(proxy)}/?test`);
   // The start page fits: nothing is cut off at the sides.
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -284,7 +287,7 @@ for (const phone of [false, true]) {
   test(`news about kills and an ACE${phone ? ' on a phone, beside the buttons for the thumbs' : ''}`, async ({ browser }) => {
     test.setTimeout(120_000);
     const proxy = await openProxy(0);
-    const { page, errors } = await newPlayer(browser, proxy, [], { phone, setup: { size: 5, mode: 'classic', map: 'depot' } });
+    const { page, errors } = await newPlayer(browser, proxy, [], { phone, setup: { ...DUEL, size: 5 } });
     await page.goto(`${originOf(proxy)}/?test`);
     await page.getByRole('button', { name: 'Play against bots' }).click();
     await expect(page.locator('#start')).toBeEnabled({ timeout: 40_000 });

@@ -1,4 +1,4 @@
-import { COMBAT, FLASHBANG, GRENADE, pouchOf, THROW, WEAPONS } from '../../shared/config.ts';
+import { BLAST, COMBAT, FLASHBANG, GRENADE, pouchOf, THROW, WEAPONS } from '../../shared/config.ts';
 import type { Kit } from '../../shared/player.ts';
 import { GOODS, gunOf, priceFor, thrownOf, type Good } from '../../shared/shop.ts';
 import { byId, h } from './dom.ts';
@@ -12,7 +12,7 @@ const TEXT: Readonly<Record<Good, readonly [name: string, about: string]>> = {
   heavy: [WEAPONS[4].name, `${WEAPONS[4].magazine} rounds. Heavy, and slow to reload`],
   vest: ['Armour', 'Body only'],
   full: ['Armour and helmet', 'Also stops one shot to the head, but no sniper'],
-  grenade: [WEAPONS[GRENADE].name, 'Hurts enemies close to it, and you'],
+  grenade: [WEAPONS[GRENADE].name, `Hurts enemies up to ${BLAST.reachM} m away, and you`],
   flash: [WEAPONS[FLASHBANG].name, 'Blinds whoever looks at it, also you'],
 };
 const picture = (good: Good): Icon => {

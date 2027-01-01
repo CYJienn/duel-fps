@@ -1,10 +1,11 @@
-import { runDurableObjectAlarm } from 'cloudflare:test';
+import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_LOOK, usualHair } from '../../src/shared/look.ts';
 import { freshPlayer } from '../../src/shared/player.ts';
 import { HOME } from '../../src/shared/map.ts';
 import { BTN } from '../../src/shared/movement.ts';
-import { Client, createRoom, expire, inSim, looping, skip, stubOf, until } from './helpers.ts';
+import { drawRules } from '../../src/server/MatchRoom.ts';
+import { begin, Client, crash, createRoom, expire, inSim, looping, skip, stubOf, until } from './helpers.ts';
 
 const join = async (id: string, ...names: string[]): Promise<Client[]> => {
   const out: Client[] = [];
@@ -57,9 +58,96 @@ describe('the lobby', () => {
     const id = await createRoom('size=2');
     const [a, b, c] = await join(id, 'Ann', 'Ben', 'Cat') as [Client, Client, Client];
     expect(c.seat).toBe(1);
-    a.send({ t: 'setup', setup: { size: 1, map: 'depot' } });
+    a.send({ t: 'setup', setup: { size: 1, map: 'depot', first: 0 } });
     await until(() => c.seat === 10);
     expect([a.seat, b.seat]).toEqual([0, 5]);
+  });
+
+  it('starts only when everybody who plays is ready, and they can take it back', async () => {
+    const id = await createRoom('size=2');
+    const [a, b, c] = await join(id, 'Ann', 'Ben', 'Cat') as [Client, Client, Client];
+    c.send({ t: 'sit', seat: 10 });
+    await until(() => c.seat === 10);
+    expect(a.room()!.seats[5]!.ready).toBe(false);
+    const tries = async (): Promise<string> => {
+      a.send({ t: 'start' });
+      await scheduler.wait(100);
+      return a.room()!.phase;
+    };
+    expect(await tries()).toBe('lobby');
+    b.send({ t: 'ready', on: true });
+    await until(() => a.room()!.seats[5]!.ready);
+    b.send({ t: 'ready', on: false });
+    await until(() => !a.room()!.seats[5]!.ready);
+    expect(await tries()).toBe('lobby');
+    b.send({ t: 'ready', on: true });
+    await until(() => a.room()!.seats[5]!.ready);
+    // The owner and the spectator never have to say it.
+    expect(await tries()).toBe('freeze');
+  });
+
+  it('the owner sends somebody away, who cannot come back with the same browser', async () => {
+    const id = await createRoom('size=2');
+    const word = { browser: 'a-word-of-this-browser' };
+    const a = await Client.join(id, 'Ann', undefined, { browser: 'another-word-of-ann' });
+    const b = await Client.join(id, 'Ben', undefined, word);
+    const c = await Client.join(id, 'Cat');
+    // Nobody else can do that, and the owner cannot do it to themselves.
+    c.send({ t: 'kick', seat: b.seat });
+    a.send({ t: 'kick', seat: 0 });
+    await scheduler.wait(100);
+    expect([a.closeCode, b.closeCode]).toEqual([null, null]);
+    a.send({ t: 'kick', seat: b.seat });
+    await until(() => b.closeCode === 4004);
+    await until(() => a.room()!.seats[5] === null);
+    for (const token of [undefined, b.token]) {
+      const again = await Client.join(id, 'Ben', token, word);
+      expect(again.messages[0]).toEqual({ t: 'refused', code: 'kicked' });
+    }
+    expect((await Client.join(id, 'Dan', undefined, { browser: 'the-word-of-somebody-else' })).seat).toBe(5);
+  });
+
+  it('gives the room to somebody else when its owner wants that', async () => {
+    const id = await createRoom('size=2');
+    const [a, b] = await join(id, 'Ann', 'Ben') as [Client, Client];
+    b.send({ t: 'host', seat: 5 });
+    a.send({ t: 'host', seat: 7 });
+    await scheduler.wait(100);
+    expect(a.room()!.owner).toBe(0);
+    a.send({ t: 'host', seat: 5 });
+    await until(() => a.room()!.owner === 5 && b.room()!.owner === 5);
+    a.send({ t: 'setup', setup: { size: 5, map: 'depot' } });
+    await scheduler.wait(100);
+    expect(b.room()!.setup.size).toBe(2);
+    b.send({ t: 'setup', setup: { size: 3, map: 'depot' } });
+    await until(() => a.room()!.setup.size === 3);
+    // Now Ann has to be ready.
+    b.send({ t: 'start' });
+    await scheduler.wait(100);
+    expect(b.room()!.phase).toBe('lobby');
+    await begin(b, a);
+    await until(() => a.room()!.phase === 'freeze');
+  });
+
+  it('plays with the rules that were chosen, and draws them really at random', async () => {
+    const id = await createRoom('size=1&bots=easy&first=1&length=14&newYear=true');
+    const a = await Client.join(id, 'Ann');
+    await until(() => a.room() !== undefined);
+    expect(a.room()!.setup).toEqual({ size: 1, mode: 'classic', map: 'depot', length: 14, first: 1, newYear: true });
+    a.send({ t: 'start' });
+    await until(() => a.room()!.phase === 'freeze');
+    expect(a.room()!.round).toMatchObject({ number: 1, length: 14, first: 1 });
+    expect(await inSim(id, (sim) => sim.attackers)).toBe(1);
+    // The defenders may not know where the others start.
+    expect(a.room()!.round!.layout).toBeNull();
+    // Drawn many times: each side about as often as the other, and not in turns.
+    const drawn = await runInDurableObject(stubOf(id), () => Array.from({ length: 2000 }, () => drawRules({ size: 1, mode: 'classic', map: 'depot', length: 'random', first: 'random', newYear: false })));
+    const [orange, long] = [drawn.filter((r) => r.first === 1).length, drawn.filter((r) => r.length === 14).length];
+    const changes = drawn.filter((r, i) => i > 0 && r.first !== drawn[i - 1]!.first).length;
+    for (const n of [orange, long, changes]) {
+      expect(n).toBeGreaterThan(850);
+      expect(n).toBeLessThan(1150);
+    }
   });
 
   it('keeps the look that somebody has chosen, and mends nonsense', async () => {
@@ -86,7 +174,7 @@ describe('the lobby', () => {
     expect(a.room()!.phase).toBe('lobby');
     b.send({ t: 'sit', seat: 6 });
     await until(() => b.seat === 6);
-    a.send({ t: 'start' });
+    await begin(a, b);
     await until(() => a.snapshots.length > 0);
     expect(await inSim(id, (sim) => [...sim.seats])).toEqual([0, 6]);
   });
@@ -96,7 +184,7 @@ describe('a team match', () => {
   const start = async (...people: string[]): Promise<{ id: string; all: Client[] }> => {
     const id = await createRoom('size=2&bots=easy');
     const all = await join(id, ...people);
-    all[0]!.send({ t: 'start' });
+    await begin(all[0]!, ...all.slice(1));
     await until(() => all.every((c) => c.snapshots.length > 0));
     return { id, all };
   };
@@ -147,6 +235,79 @@ describe('a team match', () => {
     await until(() => b.snapshots.length > 1);
     expect(b.snapshots.at(-1)!.you).toMatchObject({ hp: 100 });
     expect(await inSim(id, (sim) => sim.players[5]!.bot)).toBeNull();
+  });
+
+  /** Ann leaves her place to a bot and only watches. */
+  const onlyWatching = async (): Promise<{ id: string; a: Client }> => {
+    const { id, all: [a] } = await start('Ann') as { id: string; all: [Client] };
+    a.send({ t: 'sit', seat: 10 });
+    await until(() => a.seat === 10);
+    expect(await looping(id)).toBe(true);
+    return { id, a };
+  };
+
+  it('stops when the last one who only watched has gone, and goes on when they come back in time', async () => {
+    const { id, a } = await onlyWatching();
+    a.ws.close();
+    await scheduler.wait(200);
+    expect(await looping(id)).toBe(false);
+    const back = await Client.join(id, 'Ann', a.token);
+    expect(back.seat).toBe(10);
+    await until(() => back.snapshots.length > 1);
+    expect(await looping(id)).toBe(true);
+    back.ws.close();
+    await scheduler.wait(200);
+    await expire(id, 'hold');
+    await runDurableObjectAlarm(stubOf(id));
+    const b = await Client.join(id, 'Ben');
+    await until(() => b.room()?.phase === 'ended');
+  });
+
+  it('stops at once when the last one who only watched leaves', async () => {
+    const { id, a } = await onlyWatching();
+    a.send({ t: 'leave' });
+    await scheduler.wait(200);
+    expect(await looping(id)).toBe(false);
+  });
+
+  it('waits when one player leaves while the other one is away', async () => {
+    const { id, all: [a, b] } = await start('Ann', 'Ben') as { id: string; all: [Client, Client] };
+    b.ws.close();
+    await until(() => a.room()?.seats[5]?.connected === false);
+    a.send({ t: 'leave' });
+    await scheduler.wait(200);
+    expect(await looping(id)).toBe(false);
+    const back = await Client.join(id, 'Ben', b.token);
+    await until(() => back.snapshots.length > 1);
+    expect(back.snapshots.at(-1)!.you).not.toBeNull();
+  });
+
+  it('goes on after a restart of the server when everybody only watches', async () => {
+    const { id, a } = await onlyWatching();
+    await crash(id);
+    const back = await Client.join(id, 'Ann', a.token);
+    expect(back.seat).toBe(10);
+    await until(() => back.snapshots.length > 1);
+    expect(back.room()!.phase).toBe('freeze');
+  });
+
+  it('keeps somebody who took an empty place just before a restart of the server', async () => {
+    const id = await createRoom('size=2&bots=easy');
+    const a = await Client.join(id, 'Ann');
+    a.send({ t: 'bot', seat: 1, level: null });
+    await until(() => a.room()?.seats[1] === null);
+    a.send({ t: 'start' });
+    await until(() => a.room()?.phase === 'freeze');
+    const b = await Client.join(id, 'Ben');
+    b.send({ t: 'sit', seat: 1 });
+    await until(() => b.seat === 1);
+    expect(await inSim(id, (sim) => [...sim.seats])).toEqual([0, 1, 5, 6]);
+    await crash(id);
+    const [a2, b2] = [await Client.join(id, 'Ann', a.token), await Client.join(id, 'Ben', b.token)];
+    expect([a2.seat, b2.seat]).toEqual([0, 1]);
+    await until(() => a2.snapshots.length > 1 && b2.snapshots.length > 1);
+    expect(b2.snapshots.at(-1)!.you).toMatchObject({ hp: 100 });
+    expect(await inSim(id, (sim) => [...sim.seats])).toEqual([0, 1, 5, 6]);
   });
 
   it('shows the dead what a living team-mate sees, and nobody what is behind a wall', async () => {

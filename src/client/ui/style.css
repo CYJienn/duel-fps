@@ -10,6 +10,8 @@
   --aim: #8dff9a;
   --teal: #35c4cf;
   --orange: #ff9a3d;
+  /* Bots, and nothing else. */
+  --bot: #c37dff;
   font: 16px/1.5 system-ui, 'Segoe UI', sans-serif;
 }
 :root[data-crosshair='cyan'] { --aim: #5ff2ff; }
@@ -91,13 +93,32 @@ html, body { margin: 0; height: 100%; background: #101316; color: var(--ink); ov
 .tag span { display: block; line-height: 1.2; }
 .tag.bomb span::before { content: ''; display: inline-block; width: 9px; height: 7px; margin-right: 5px; background: #ff5a47; box-shadow: 0 0 0 1px #000a; }
 .tag i { display: block; width: 44px; height: 4px; margin: 2px auto 0; background: linear-gradient(90deg, var(--team) calc(var(--hp) * 100%), #000a 0); box-shadow: 0 0 0 1px #0008; }
+.tag.high { padding: 0 6px 3px; background: #0b0f12b8; border-radius: 3px; }
+.tag.high i { width: 100%; min-width: 40px; }
+.tag.high::after { content: ''; position: absolute; left: 50%; top: 100%; translate: -50%; border: 7px solid transparent; border-top-color: var(--team); }
+/* The fuse of the grenade in the hand: a ring round the crosshair that fills until it goes off, and the seconds that are left. */
+#fuse { --burn: #ffd68a; position: absolute; left: 50%; top: 50%; width: 104px; height: 104px; translate: -50% -50%; text-align: center; text-shadow: 0 1px 4px #000, 0 0 2px #000; }
+#fuse.soon { --burn: #ff9d3b; }
+#fuse.now { --burn: #ff4b38; }
+#fuse svg { display: block; width: 100%; rotate: -90deg; overflow: visible; }
+#fuse circle { fill: none; stroke: #0009; stroke-width: 9; }
+#fuse circle + circle { stroke: var(--burn); stroke-width: 6; stroke-dasharray: calc(var(--share) * 100) 100; }
+#fuse b { position: absolute; left: 0; right: 0; top: calc(100% + 4px); font-size: 25px; font-variant-numeric: tabular-nums; color: var(--burn); }
+#fuse span { position: absolute; left: 50%; top: calc(100% + 35px); translate: -50%; white-space: nowrap; font-size: 14px; font-weight: 600; }
 #task { position: absolute; left: 50%; top: 69%; translate: -50%; width: min(330px, 70vw); text-align: center; font-weight: 600; text-shadow: 0 1px 4px #000; }
 #task i { display: none; height: 8px; margin-top: 8px; border-radius: 2px; background: linear-gradient(90deg, var(--accent) calc(var(--share) * 100%), #000a 0); box-shadow: 0 0 0 1px #0009; }
 #task.busy i { display: block; }
-#watch { position: absolute; left: 50%; bottom: calc(26px + env(safe-area-inset-bottom)); translate: -50%; display: flex; align-items: stretch; background: #000a; border-radius: 4px; border-bottom: 3px solid var(--team); text-align: center; font-size: 14px; color: #c9d0d5; }
+#watch { position: absolute; left: 50%; width: max-content; max-width: 96vw; bottom: calc(26px + env(safe-area-inset-bottom)); translate: -50%; display: flex; align-items: stretch; background: #000a; border-radius: 4px; border-bottom: 3px solid var(--team); text-align: center; font-size: 14px; color: #c9d0d5; }
+/* In a narrow window it stands above the health of the player we watch, not on it. */
+@media (max-width: 1240px) { :root:not(.touch) #watch:not(.above) { bottom: calc(92px + env(safe-area-inset-bottom)); } }
 #watch div { min-width: 190px; padding: 8px 12px; }
 #watch button { display: grid; place-items: center; min-width: 52px; padding: 0 14px; border: 0; background: #ffffff1f; pointer-events: auto; }
 #watch button:hover { background: #ffffff3d; }
+#watch-above { grid-auto-flow: column; gap: 9px; font-size: 14px; }
+#watch :is(div, button) { white-space: nowrap; }
+#watch:not(.free) #watch-above, #watch:not(.above) :is(#watch-near, #watch-far), #watch.still button { display: none; }
+#watch :is(#watch-near, #watch-far) { font-size: 22px; }
+#watch.above b { color: var(--ink); }
 #watch b { display: block; font-size: 20px; line-height: 1.3; color: var(--team); }
 #table { position: absolute; left: 50%; top: 52%; translate: -50% -50%; width: min(880px, 94vw); padding: 18px 20px; background: #0d1114ed; border: 1px solid #ffffff24; border-radius: 6px; z-index: 2; }
 .tables { display: grid; grid-template-columns: 1fr 1fr; gap: 0 26px; }
@@ -122,7 +143,7 @@ html, body { margin: 0; height: 100%; background: #101316; color: var(--ink); ov
 #shop .cash { flex: 1; font-size: 20px; color: var(--good); }
 /* The words at the start of a round would lie under it. */
 #hud.handsoff::after { content: 'Click to aim'; position: absolute; left: 50%; top: 56%; translate: -50%; padding: 6px 14px; border-radius: 4px; background: #000b; color: var(--accent); font-size: 18px; font-weight: 600; }
-#hud.shopping #middle, #hud.shopping #task, #hud.shopping #note { visibility: hidden; }
+#hud.shopping #middle, #hud.shopping #fuse, #hud.shopping #task, #hud.shopping #note { visibility: hidden; }
 .good { display: grid; grid-template-columns: auto 74px 1fr auto; align-items: center; gap: 14px; width: 100%; margin-bottom: 6px; padding: 8px 14px; text-align: left; }
 .good kbd { min-width: 24px; padding: 1px 6px; border: 1px solid #ffffff2e; border-radius: 3px; font: inherit; text-align: center; }
 .good .icon { justify-self: center; }
@@ -140,10 +161,9 @@ html, body { margin: 0; height: 100%; background: #101316; color: var(--ink); ov
 #scope::after { width: 1.5px; height: calc(2 * var(--r)); translate: -50% -50%; }
 #scope i { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: calc(2 * var(--r)); height: calc(2 * var(--r)); border-radius: 50%;
   background: linear-gradient(#000 0 0) 0 50% / 38% 5px no-repeat, linear-gradient(#000 0 0) 100% 50% / 38% 5px no-repeat, linear-gradient(#000 0 0) 50% 100% / 5px 38% no-repeat; }
-/* Blinded: white over the game, under the small map and the buttons. Dark for people who cannot bear bright flashes. */
+/* Blinded: white over the game, under the small map and the buttons. With less flashing it comes up slowly, but it is white all the same. */
 #hud[hidden] ~ #glare { display: none; }
-#glare { position: fixed; inset: 0; z-index: 1; pointer-events: none; background: #fbfdff; }
-#glare.calm { background: #20262a; }
+#glare { position: fixed; inset: 0; z-index: 1; pointer-events: none; background: #fff; }
 #kills { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .killed { display: flex; align-items: center; gap: 10px; padding: 5px 12px; background: #000000a6; border: 1px solid #ffffff1f; border-radius: 4px; font-size: 15px; font-weight: 600; animation: arrive 0.14s ease-out; transition: opacity 0.4s; }
 .killed.going { opacity: 0; }
@@ -169,6 +189,12 @@ html, body { margin: 0; height: 100%; background: #101316; color: var(--ink); ov
 @keyframes arrive { from { opacity: 0; translate: 16px; } }
 #health b, #gun b { font-size: 28px; line-height: 1; color: var(--ink); margin: 0 6px 0 2px; }
 #health b.low, #gun b.low { color: #ff7461; }
+/* The helmet has its own place beside the armour: armour alone does not protect the head. */
+#helmet { display: inline-flex; align-items: center; gap: 6px; margin-left: 6px; padding-left: 12px; border-left: 1px solid #ffffff2b; vertical-align: top; height: 28px; }
+#health #helmet b { margin: 0; font-size: 20px; color: var(--good); }
+#helmet .icon { color: var(--good); }
+#health #helmet.off b { color: #98a2aa; }
+#helmet.off .icon { color: #6d767d; }
 #middle { position: absolute; left: 0; right: 0; top: 11%; text-align: center; text-shadow: 0 2px 8px #000; }
 #banner { font-size: 36px; font-weight: 600; line-height: 1.25; }
 /* The team that has won the round. */
@@ -211,16 +237,39 @@ button:disabled { opacity: 0.5; cursor: default; }
 .sides .watchers { grid-column: 1 / -1; }
 .sides h3 { margin: 0; padding-bottom: 6px; font-size: 15px; color: var(--team, var(--dim)); border-bottom: 2px solid var(--team, var(--line)); }
 .players { list-style: none; margin: 0; padding: 0; }
-.watchers .players { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; }
-.players li { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 3px 2px; border-bottom: 1px solid var(--line); font-size: 15px; }
-.players li.mine { background: #ffffff0d; }
+.players li { display: flex; flex-wrap: wrap; align-items: center; position: relative; gap: 4px 10px; min-height: 42px; padding: 3px 4px 3px 60px; border-bottom: 1px solid var(--line); font-size: 15px; }
+.players li.mine { background: #ffffff14; }
+/* The first column says what sits there. */
+.kind { position: absolute; left: 0; top: 0; bottom: 0; display: grid; place-items: center; width: 50px; font-size: 12px; font-weight: 800; letter-spacing: 0.06em; color: var(--accent); }
+.players li.bot { background: color-mix(in srgb, var(--bot) 13%, transparent); }
+.players li.bot .kind { background: var(--bot); color: #1c0630; }
+.players li.bot .who { color: #dcb8ff; }
+.botmark { margin-right: 7px; padding: 1px 5px; border-radius: 3px; background: var(--bot); color: #1c0630; font-size: 11px; font-weight: 800; letter-spacing: 0.05em; }
+.tools { display: flex; gap: 6px; margin-left: auto; }
+/* All places for spectators beside each other, below the teams. */
+.watchers .players { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding-top: 8px; }
+.watchers .players li { flex-direction: column; flex-wrap: nowrap; justify-content: center; align-items: stretch; gap: 4px; padding: 7px 8px; border: 1px solid var(--line); border-radius: 4px; text-align: center; }
+.watchers .kind { position: static; width: auto; }
+.watchers .kind:empty, .watchers li > span:empty { display: none; }
+.watchers .players .who { flex: none; }
+.watchers .tools { flex-wrap: wrap; margin: 0; }
+.watchers .tools button { flex: 1; }
 .players .who { flex: 1 1 60px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .players small { margin-left: 8px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 3px; font-size: 12px; color: var(--dim); }
-.players li > span:not(.who) { font-size: 14px; white-space: nowrap; }
+.players li > span:not(.who, .kind) { font-size: 14px; white-space: nowrap; }
 .asks { color: var(--accent); }
+.unready { color: #ffb4a6; }
+button.quiet { background: none; color: var(--dim); }
+button.quiet:hover { background: #ffffff14; color: var(--ink); }
+button.danger, button.danger:hover { background: #a3392a; border-color: #d9604d; color: #fff; }
+button.isready { background: #2d5a38; border-color: var(--good); color: #dff5e4; }
+button.isready:hover { background: #356b43; }
+button.isready small { margin-left: 10px; font-weight: 400; opacity: 0.8; }
 button.small { padding: 5px 11px; font-size: 14px; white-space: nowrap; }
 select.small { width: auto; padding: 5px 8px; font-size: 14px; }
 .botbox .row { margin-top: 10px; }
+.setup .about { min-height: 1.5em; }
+.lobby .locked { margin: 18px 0 -4px; }
 .setup { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; }
 .lobby .tables { margin-top: 18px; }
 .tones { min-width: 0; margin: 16px 0 0; padding: 0; border: 0; }
@@ -260,7 +309,8 @@ select.small { width: auto; padding: 5px 8px; font-size: 14px; }
 .pair { display: flex; gap: 12px; align-items: center; }
 .pair button { white-space: nowrap; }
 .pair input[type='number'] { width: 88px; padding: 7px 10px; }
-.links { display: flex; gap: 18px; }
+.links { display: flex; gap: 18px; align-items: center; }
+.credit { margin-left: auto; color: var(--ink); }
 .alone { margin: 20px 0 14px; border-top: 1px solid var(--line); }
 .row.alone { padding-top: 20px; }
 .levels { margin: 16px 0 0; padding: 0; border: 0; min-width: 0; }
@@ -274,9 +324,20 @@ select.small { width: auto; padding: 5px 8px; font-size: 14px; }
 .levels input:checked + span { background: #e8b04b26; color: var(--accent); font-weight: 600; box-shadow: inset 0 -2px var(--accent); }
 .levels input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -2px; }
 .levels .about { margin: 6px 0 0; font-size: 14px; min-height: 3em; }
+/* Everybody sees what the host has chosen, in the same colours. */
+.levels:disabled label { cursor: not-allowed; }
+.levels:disabled label:hover span { background: #0f1214; }
+.levels:disabled input { cursor: not-allowed; }
+.levels:disabled label:has(:not(:checked)) { color: #7f8990; }
+.levels:disabled input:checked + span, .levels:disabled label:hover input:checked + span { background: #e8b04b26; }
+/* The teams in their own colours. */
+.levels input[name='first'][value='0']:checked + span { background: color-mix(in srgb, var(--teal) 20%, transparent); color: var(--teal); box-shadow: inset 0 -2px var(--teal); }
+.levels input[name='first'][value='1']:checked + span { background: color-mix(in srgb, var(--orange) 18%, transparent); color: var(--orange); box-shadow: inset 0 -2px var(--orange); }
+.levels input[name='party'][value='true']:checked + span { background: #b3202338; color: #ffc65c; box-shadow: inset 0 -2px #e23b34; }
 .levels + .row { margin-top: 10px; }
 @media (max-width: 460px) { .settings { grid-template-columns: 1fr; } }
-@media (max-width: 700px) { .sides, .setup, .watchers .players, .tables, .tables:has(.dollars) { grid-template-columns: 1fr; } }
+@media (max-width: 700px) { .sides, .setup, .tables, .tables:has(.dollars) { grid-template-columns: 1fr; } .watchers .players { gap: 5px; } .watchers .players li { padding: 6px 3px; font-size: 14px; } .watchers button.small { padding: 5px 4px; } .lobby .foot .row { gap: 6px; } .lobby .foot button:not(.grow) { padding: 7px 11px; font-size: 14px; } .lobby .foot .grow { flex-basis: 100%; } }
+@media (max-width: 700px) and (orientation: portrait) { .levels span { padding: 9px 2px; font-size: 14px; } }
 /* A phone held sideways can be narrower than that, but there both teams must fit beside each other. */
 @media (max-width: 700px) and (orientation: landscape) { #table .tables { grid-template-columns: 1fr 1fr; } #table .tables:has(.dollars) { grid-template-columns: 1.4fr 1fr; } }
 .keyset { grid-column: 1 / -1; margin-top: 18px; border-top: 1px solid var(--line); padding-top: 12px; }
@@ -335,6 +396,10 @@ select.small { width: auto; padding: 5px 8px; font-size: 14px; }
 .touch #radar { pointer-events: auto; }
 .touch #health { bottom: calc(64px + env(safe-area-inset-bottom)); left: calc(50% - 6px); translate: -100%; padding: 3px 12px; font-size: 13px; white-space: nowrap; }
 .touch #health b, .touch #gun b { font-size: 20px; }
+/* On a phone the picture says it. */
+.touch #helmet { height: 20px; margin-left: 2px; padding-left: 8px; }
+.touch #helmet > span { display: none; }
+.touch #health #helmet b { font-size: 15px; }
 /* The weapon list is a row of three large buttons in the middle at the bottom, between the thumbs. */
 .touch #corner { right: auto; left: 50%; translate: -50%; bottom: calc(8px + env(safe-area-inset-bottom)); align-items: center; gap: 6px; }
 .touch #gun { position: absolute; left: calc(50% + 6px); bottom: 56px; padding: 3px 10px; font-size: 13px; white-space: nowrap; }
@@ -358,7 +423,9 @@ select.small { width: auto; padding: 5px 8px; font-size: 14px; }
 .touch #hud:has(#watch:not([hidden])) #arms { display: none; }
 .touch #watch div { min-width: 150px; padding: 4px 10px; }
 .touch #watch b { font-size: 17px; }
-.touch #watch button { min-width: 72px; }
+.touch #watch span { font-size: 13px; }
+.touch #watch button { min-width: 64px; }
+.touch #watch #watch-above { padding: 0 10px; }
 .touch #cash { left: calc(50% - 6px); translate: -100%; bottom: calc(100px + env(safe-area-inset-bottom)); padding: 2px 12px; }
 .touch #cash b { font-size: 16px; }
 .touch #table { padding: 8px 12px; }
@@ -389,6 +456,15 @@ select.small { width: auto; padding: 5px 8px; font-size: 14px; }
 @media (max-height: 480px) {
   .panel { padding: 16px 20px; }
   .panel.guide { padding: 14px 18px 0; }
+  /* In the room the two teams matter most. */
+  .panel.lobby { max-height: calc(100dvh - 12px); padding-top: 10px; }
+  .panel.lobby > h2 { margin: 0 0 6px; font-size: 18px; }
+  .panel.lobby > p:not(.keys), .panel.lobby > label { display: none; }
+  .panel.lobby .pair input, .panel.lobby .pair button { padding: 7px 12px; }
+  .panel.lobby .sides { margin-top: 12px; }
+  .lobby .foot { margin: 12px -20px 0; padding: 7px 20px 8px; }
+  .lobby .foot .hint { margin-bottom: 4px; font-size: 14px; line-height: 1.3; }
+  .lobby .foot button { padding: 8px 14px; font-size: 15px; }
   #screen { padding: 10px; }
   .panel.wear { width: min(400px, 52vw); max-height: calc(100dvh - 20px); padding: 12px 16px; }
   .panel.wear > h2 { display: none; }
@@ -406,7 +482,8 @@ select.small { width: auto; padding: 5px 8px; font-size: 14px; }
 @media (max-height: 480px) and (min-width: 620px) {
   .panel.home > p:not(.bad, .keys) { margin: 0; font-size: 14px; line-height: 1.35; }
   .panel.home > .levels { margin-top: 8px; }
-  .panel.home > .levels .about { min-height: 0; line-height: 1.3; }
+  /* The words in the buttons say enough. The large buttons must be in view. */
+  .panel.home > .levels .about { display: none; }
   .panel.home > .row { margin-top: 8px; }
   .panel.home button { padding: 8px 10px; }
   .panel.home h1 { font-size: 26px; }

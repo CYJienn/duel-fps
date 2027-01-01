@@ -1,6 +1,6 @@
 // Every tuning value lives here. Units: metres, seconds, radians unless the name says otherwise.
 
-export const PROTOCOL_VERSION = 11;
+export const PROTOCOL_VERSION = 12;
 
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
@@ -66,6 +66,8 @@ export const ROOM = {
   seatHoldMs: 30_000,
   expiryMs: 60 * 60_000,
   maxNameLength: 16,
+  /** The room remembers this many people whom its owner has sent away. */
+  mostKicked: 20,
 } as const;
 
 export const MOVE = {
@@ -188,8 +190,8 @@ export const WEAPONS: readonly [WeaponSpec, WeaponSpec, WeaponSpec, WeaponSpec, 
     aim: { zoom: 1.3, cone: 0.7, speed: 0.8 }, scope: false, price: 0, reward: 300,
   },
   {
-    // One slice kills, wherever it lands and whatever the armour. rpm is the time between two slices.
-    name: 'Knife', damage: 150, armourRatio: 1, rangeKeep: 1, rpm: 120, auto: true,
+    // Two slices kill, wherever they land and whatever the armour. From behind one is enough: see COMBAT. rpm is the time between two.
+    name: 'Knife', damage: 55, armourRatio: 1, rangeKeep: 1, rpm: 120, auto: true,
     magazine: 0, spare: 0, reloadSeconds: 0, deploySeconds: 0.45, runSpeed: 6.35,
     cone: { crouch: 0, stand: 0, run: 0, jump: 0 },
     conePerShot: 0, coneRecovery: 0.3, coneLanding: 0, tagSpeed: 0.55,
@@ -245,27 +247,30 @@ export const THROW = {
   slide: 0.75,
   /** Slower than this on the floor it lies still. */
   restSpeed: 0.7,
-  /** From the throw to the bang, for each. */
-  fuseMs: [1700, 1500],
+  /**
+   * From the moment the pin is out to the bang, for each. It burns in the hand too: whoever holds it longer throws
+   * something that goes off sooner, and whoever holds it too long still has it in the hand when it does.
+   */
+  fuseMs: [3500, 2400],
   /** An enemy hears it fall this close, also round a corner. */
   hearM: 11,
 } as const;
 
 /** The blast of a grenade: weaker with distance, and nothing at the end of its reach. Walls stop it. */
-export const BLAST = { reachM: 8.5, fullM: 1 } as const;
+export const BLAST = { reachM: 12, fullM: 2 } as const;
 
 /** Being blinded by a flashbang. */
 export const BLIND = {
-  mostMs: 3800,
+  mostMs: 4200,
   /** Up to here it is as strong as can be, and it gets weaker as far as this. */
-  nearM: 7,
-  farM: 34,
+  nearM: 12,
+  farM: 46,
   /** What is left at the far end, and for somebody who looks away. */
-  farShare: 0.3,
-  awayShare: 0.14,
+  farShare: 0.4,
+  awayShare: 0.18,
   /** Looking at it means inside the first angle. Outside the second one somebody looks away. */
-  seenDeg: 48,
-  awayDeg: 115,
+  seenDeg: 58,
+  awayDeg: 125,
   /** The picture stays white for this share of the time and then comes back. */
   whole: 0.4,
 } as const;
@@ -274,6 +279,8 @@ export const MODES = ['classic', 'deathmatch'] as const;
 /** Classic: the bomb. Deathmatch: rounds without it, the last team alive wins. */
 export type Mode = (typeof MODES)[number];
 export const isMode = (v: unknown): v is Mode => MODES.includes(v as Mode);
+/** How many rounds win a match. */
+export type Length = 7 | 14;
 
 /** Dollars. Kept for the whole half, and never more than most. */
 export const MONEY = {
@@ -325,6 +332,8 @@ export const COMBAT = {
   bulletRangeM: 100,
   /** A slice also reaches this far beside the crosshair. */
   knifeWidthM: 0.2,
+  /** A slice from behind. Behind means: it goes the same way as the victim looks, or at most this far to either side. */
+  knifeBehind: { damage: 150, deg: 60 },
   /** Steps from the hip to the eye. */
   aimTicks: 11,
   /** Below this share of run speed a moving player shoots as if standing still. */
@@ -340,18 +349,17 @@ export const COMBAT = {
 } as const;
 
 export const MATCH = {
-  roundsToWin: 7,
-  /** The sides are changed after this many rounds. When both teams have won as many, the match gets longer. */
-  halfRounds: 6,
-  longRoundsToWin: 8,
+  /**
+   * How many rounds win a match. The owner of the room chooses, or lets it be drawn. The sides change after one round
+   * less than that. When both teams have won as many, one round more than usual wins.
+   */
+  lengths: [7, 14] as readonly Length[],
   /** Players stand still at the start of a round. Longer when the sides have just changed. */
   freezeMs: 8000,
   switchFreezeMs: 10_000,
   /** Time to plant the bomb, for 1 to 5 players a team. */
   roundMs: [75_000, 75_000, 90_000, 100_000, 100_000],
   resultMs: 5000,
-  /** Everybody starts again with a pistol, a knife and little money. */
-  pistolRounds: [1, 7] as readonly number[],
   /** Deathmatch: this long before the end everybody is shown on the small map, so that nobody can hide. */
   revealMs: 25_000,
   /** After this many rounds in a row without any input the match ends, so the server can stop. */
@@ -502,11 +510,13 @@ export const BOT_BODY = {
   /** Shots from further away than this are somebody else's fight. */
   shotRangeM: 28,
   /** Throwing: from this far to that far away, how long it remembers a place well enough, and how long it thinks between two ideas. */
-  throwM: [8, 25],
+  throwM: [10, 26],
   throwMemoryMs: 3500,
+  /** A good one holds it so long that it goes off this soon after it lands. */
+  throwSpareMs: 450,
   throwThinkMs: [500, 1100],
   /** It runs from a grenade that will go off this close. */
-  fleeM: 6.5,
+  fleeM: 8.5,
   /** Being blinded, it sees again after this share of the time. */
   blindShare: 0.8,
 } as const;
@@ -587,6 +597,50 @@ export const LIGHT = {
   shadowStrength: 0.75,
   /** With several people around, one shadow picture covers everybody this close to the camera. */
   groupM: 15,
+} as const;
+
+/** The Chinese New Year decoration. It is only seen: nothing of it stops a bullet or hides anybody. */
+export const FESTIVE = {
+  lanternM: 0.46,
+  tasselM: 0.2,
+  /** One lantern for so many metres of rope, and how far the rope hangs down for each metre of its length. */
+  everyM: 1.5,
+  sag: 0.045,
+  /** Nothing hangs lower than this: a jumping player does not touch it, and no head is in front of it. */
+  lowestM: 3,
+  /** The long papers beside a door, and how far their middles are from the middle of the door. */
+  line: { w: 0.42, h: 1.68, gap: 0.92 },
+  paperM: 0.7,
+  yearM: 1.7,
+  /** From the wall. */
+  offM: 0.025,
+  /** How much light the papers throw back, and how bright the lanterns and the fireworks are. */
+  paper: 0.9,
+  glow: 1,
+  fireworks: 1.1,
+} as const;
+
+/** The view from above for spectators, and beside the bomb for a team that is down. */
+export const ABOVE = {
+  /** From the ground to the camera, along the view. */
+  farM: { min: 9, max: 62 },
+  /** How steep it looks down at first, and between which angles it can be turned. */
+  pitchDeg: -62,
+  steepDeg: -88,
+  flatDeg: -38,
+  /** Metres per second for each metre of distance. */
+  speed: 0.85,
+  /** How much closer everything looks than through somebody's eyes. */
+  zoom: 1.45,
+  /** One step of the wheel or a tap on the button. */
+  step: 1.18,
+  /** Roofs and walls are cut off at this height. Somebody on the highest platform still stands below it. */
+  cutM: 2.95,
+  /** The ears are over the point in the middle. */
+  earM: 1.7,
+  /** From the bomb to the camera, for a team that is down, and how close to it enemies are shown. */
+  bombM: 3.4,
+  bombSeenM: 12,
 } as const;
 
 /** Playing with the fingers. Distances are in CSS pixels. */
@@ -685,11 +739,20 @@ export const FX = {
   bombBlinkMs: 270,
   /** Bodies are taken away this long after the fall, so that nobody hides behind them. */
   bodyMs: 1000,
+  /** So long we see where we have fallen ourselves, before the camera goes on. The same as AFTERLIFE_TICKS on the server. */
+  ownFallMs: 1600,
   killLines: 5,
   /** A grenade going off, how long the signs of it and of noises stay on the small map. */
   grenadeMs: 420,
+  /** How bright the fire of an explosion is, and how much light its smoke throws back: it is nearly black. */
+  fireHeat: 7,
+  blastSmoke: 0.34,
   grenadeLight: 260,
-  signMs: { step: 1300, shot: 1800, burst: 1900 },
+  signMs: { shot: 1800, burst: 1900 },
+  /** With less shake and flash the white of a flashbang takes so long to come up. */
+  softFlashMs: 450,
+  /** While the eyes get used to it again, the picture is up to this many times too bright. Without that, white over it looks grey. */
+  dazzle: 14,
   /** The small map: metres from side to side, and its share of the height of the screen. */
   radarM: 38,
   /** Names over team-mates get smaller with distance, down to this size. */

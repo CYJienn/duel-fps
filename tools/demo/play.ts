@@ -19,10 +19,14 @@ import { DEMO } from '../../src/client/ui/demo.ts';
 const SEED = 20;
 /** Seconds into the last fight at which the opponent steps out. */
 const OUT = 2.75;
-/** In zone B, close to the doorway to the middle hall. */
-const BOMB_AT: readonly [number, number] = [-3.9, -13.6];
-/** In the middle hall, from where the doorway shows the bomb. */
-const POST: readonly [number, number] = [-6.3, -10.8];
+/** Seconds into the scene at which the bomb is planted. */
+const PLANTED = 6.6;
+/** In zone B, close to the doorway to the side hall. */
+const BOMB_AT: readonly [number, number] = [-1.4, -21.0];
+/** In the side hall, from where the doorway shows the bomb. */
+const POST: readonly [number, number] = [-3.6, -15.2];
+/** The doorway from the middle hall to the side hall, and the one from there into the loading bay. */
+const DOORS = [[-5.7, -12.4], [-2.6, -17.9]] as const;
 const turn = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 const RAD = Math.PI / 180;
 
@@ -108,18 +112,18 @@ export function demo(): Take {
   sim.players[0]!.events = [];
   // The film begins on the way, or it would only show running.
   Object.assign(sim.players[0]!.state, { x: -16.5, z: 0 });
-  Object.assign(sim.players[5]!.state, { x: 16.5, z: 0 });
 
   const starts = DEMO.map((_, i) => DEMO.slice(0, i).reduce((sum, s) => sum + s.seconds, 0));
   const at = Object.fromEntries(DEMO.map((s, i) => [s.id, starts[i]!]));
   const way: (readonly [number, number])[] = [[-16.2, -8.6], [-13.4, -10.1], [-7.4, -9.9], [-5.6, -8.4]];
   const wall: Vec3 = [-2.6, 1.55, -3.3];
-  const corner: Vec3 = [-3, 1.45, -14.3];
-  /** Behind the container in the side hall, and then beside the doorway, both out of our sight. */
-  const waits: Vec3 = [14.3, 0, -14.2];
-  const hidden: Vec3 = [-1, 0, -13.9];
+  const corner: Vec3 = [-0.3, 1.45, -20.6];
+  /** Behind the wall in the loading bay, and then beside the doorway, both out of our sight. */
+  const waits: Vec3 = [7.6, 0, -19.4];
+  const hidden: Vec3 = [1.5, 0, -19.7];
   const walk = (from: Vec3, to: Vec3): (readonly [number, number])[] => navOf(HOME).findPath(from, to)!.map(([x, , z]) => [x, z] as const);
-  let theirWay = walk([16.5, 0, 0], waits);
+  Object.assign(sim.players[5]!.state, { x: waits[0], z: waits[2] });
+  let theirWay: (readonly [number, number])[] = [[waits[0], waits[2]]];
   let coming = false;
   let step = 0;
   let t = 0;
@@ -159,17 +163,17 @@ export function demo(): Take {
       if (during('reload', 5.1, 5.15)) me.buttons |= BTN.fire;
       if (during('reload', 5.85, 5.95)) me.buttons |= BTN.slot1;
     } else if (!after('aim')) {
-      // Into the zone, both hands at the bomb, and back behind the corner.
+      // Through both doorways into the zone, both hands at the bomb, and back to the side hall.
       me.speed = 6;
-      const door = [-5.7, -12.3] as const;
-      const inside = s.z < -11.9;
-      const done = after('plant', 4.75);
-      me.goal = done ? (inside ? [-5.9, -11.8] : POST) : inside ? BOMB_AT : door;
-      me.look = done ? [POST[0], 1.5, POST[1]] : inside ? [BOMB_AT[0] + 0.7, 0.2, BOMB_AT[1] - 0.7] : [door[0] + 0.4, 1.4, door[1] - 2];
-      if (during('plant', 1.4, 4.75)) me.buttons |= BTN.use;
+      const [first, second] = DOORS;
+      const done = after('plant', PLANTED);
+      const goal = done ? (s.z < -18.4 ? [-2.6, -17.7] as const : POST) : s.z > -12 ? first : s.z > -17.4 ? second : BOMB_AT;
+      me.goal = goal;
+      me.look = done ? [POST[0], 1.5, POST[1]] : goal === BOMB_AT ? [BOMB_AT[0] + 0.7, 0.2, BOMB_AT[1] - 0.7] : [goal[0] + 0.6, 1.4, goal[1] - 2];
+      if (during('plant', 2.6, PLANTED) && s.z < -20.5) me.buttons |= BTN.use;
     } else {
-      const seen = foe.hp > 0 && foe.x < -2.5 && after('aim', OUT);
-      me.goal = after('aim', 2.9) ? null : s.z < -11.9 ? [-5.9, -11.8] : POST;
+      const seen = foe.hp > 0 && foe.x < 0.4 && after('aim', OUT);
+      me.goal = after('aim', 2.9) ? null : s.z < -18.4 ? [-2.6, -17.7] : POST;
       me.look = !after('aim', 0.4) ? [POST[0], 1.5, POST[1]] : seen ? [foe.x, foe.y + (after('aim', 4.25) ? 1.68 : 1.25), foe.z] : foe.hp > 0 ? corner : [foe.x, 0.7, foe.z];
       me.speed = seen ? 11 : 6;
       me.pull = 1;
@@ -182,7 +186,7 @@ export function demo(): Take {
     them.buttons = 0;
     them.speed = 8;
     if (!after('aim', OUT)) {
-      if (!coming && after('plant', 4.6)) {
+      if (!coming && after('plant', PLANTED + 0.1)) {
         coming = true;
         theirWay = walk([foe.x, 0, foe.z], hidden);
         them.goal = theirWay[0]!;
@@ -193,7 +197,7 @@ export function demo(): Take {
       them.look = [x, 1.6, z];
       if (after('aim', OUT - 1)) them.look = [s.x, 1.7, s.z];
     } else {
-      them.goal = !after('aim', OUT + 0.95) ? [-3.5, -14.4] : [-3, -14.2];
+      them.goal = !after('aim', OUT + 0.95) ? [-0.5, -20.6] : [0, -20.4];
       them.look = [s.x, s.y + (after('aim', 3.55) ? 0.75 : 2.1), s.z];
     }
     if (during('aim', 3.2, 3.5) || during('aim', 4.28, 4.4)) them.buttons |= BTN.fire;

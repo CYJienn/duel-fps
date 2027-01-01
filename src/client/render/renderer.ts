@@ -1,11 +1,12 @@
+import { N8AOPostPass } from 'n8ao';
 import type { EffectComposer } from 'postprocessing';
 import * as THREE from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
-import { LIGHT, QUALITY, VIEW, type Quality, type Team } from '../../shared/config.ts';
+import { ABOVE, FX, LIGHT, QUALITY, VIEW, type Quality, type Team } from '../../shared/config.ts';
 import { BODIES, DEFAULT_LOOK, type BodyKind, type Look } from '../../shared/look.ts';
 import { MAPS, type MapId } from '../../shared/map.ts';
 import type { BodyView } from '../net/interpolation.ts';
-import { loadAssets, loadMap, type Assets } from './assets.ts';
+import { loadAssets, loadMap, loadPicture, type Assets } from './assets.ts';
 import { BombModel } from './bomb.ts';
 import { Effects, flashTexture } from './effects.ts';
 import { FloorGuns } from './items.ts';
@@ -49,6 +50,11 @@ export class Renderer {
   private common: Promise<Assets> | null = null;
   /** The map that is wanted. A newer wish replaces one that has not begun yet. */
   private wanted: MapId | null = null;
+  /** The decoration: whether it is wanted, and on which map it hangs. */
+  private party = false;
+  private hung: MapId | null = null;
+  /** How bright this map is shown when nothing dazzles us. */
+  private exposure = 1;
   private working: Promise<void> | null = null;
   /** A soldier that has never moved, for making more of them. */
   private another: ((kind: BodyKind) => OpponentModel) | null = null;
@@ -107,7 +113,7 @@ export class Renderer {
       // Another map is wanted by now.
       if (this.wanted !== id) continue;
       await this.world.build(this.gl, MAPS[id], files);
-      this.gl.toneMappingExposure = sunOf(MAPS[id]) ? LIGHT.sunExposure : 1;
+      this.exposure = this.gl.toneMappingExposure = sunOf(MAPS[id]) ? LIGHT.sunExposure : 1;
       this.effects.map = MAPS[id];
       this.effects.clearDecals();
       if (first) await this.prepare(assets);
@@ -119,16 +125,20 @@ export class Renderer {
         this.effects.show(on);
         this.viewmodel.show(on);
         this.bomb.root.visible = on;
+        this.world.opened(on);
         this.floor.warm(on);
         this.nades.warm(on);
       });
       this.map = id;
+      this.newYear(this.party);
     }
   }
 
   /** Soldiers, guns and hands, which every map uses. */
   private async prepare(assets: Assets): Promise<void> {
     const { soldier, woman } = assets;
+    // Nobody has to wait for the film of the explosions. Until it is here they are only light and stones.
+    void loadPicture('/assets/blast.webp').then((film) => this.effects.blasts.film(film)).catch((e: unknown) => console.warn(e));
     this.wardrobe.setHair(assets.hair, { male: measure(soldier.scene), female: measure(woman.scene) });
     this.viewmodel.setModels(soldier, assets, this.wardrobe);
     this.floor.setModels(assets);
@@ -215,6 +225,52 @@ export class Renderer {
   shadows(on: boolean): void {
     this.world.key.shadow.intensity = on && QUALITY[this.quality].shadowMap > 0 ? this.world.shade : 0;
   }
+
+  /** Whether this battle has the decoration for Chinese New Year. */
+  newYear(on: boolean): void {
+    this.party = on;
+    const map = on ? this.map : null;
+    if (map === this.hung) return;
+    this.hung = map;
+    this.world.festive.show(map, map !== null && sunOf(MAPS[map]) !== null).catch((e: unknown) => console.warn(e));
+  }
+
+  /** After a flashbang: white 0 to 1. The picture itself is far too bright then, as for real eyes. */
+  dazzle(white: number): void {
+    this.gl.toneMappingExposure = this.exposure * (1 + FX.dazzle * white * white);
+  }
+
+  /** Whether the last picture was one from above. */
+  private open = false;
+
+  /**
+   * From above: nothing over ABOVE.cutM is drawn. The near end of what the camera sees is laid along that height, so no
+   * material has to change. (E. Lengyel, "Oblique View Frustum Depth Projection and Clipping".)
+   */
+  cut(on: boolean): void {
+    const { camera } = this;
+    if (on !== this.open) {
+      this.open = on;
+      this.world.opened(on);
+      // It reckons distances with the usual frustum.
+      for (const pass of this.post?.passes ?? []) if (pass instanceof N8AOPostPass) pass.enabled = !on;
+      camera.updateProjectionMatrix();
+    }
+    if (!on) return;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld(true);
+    const plane = this.lid.set(this.down.set(0, -1, 0), ABOVE.cutM).applyMatrix4(camera.matrixWorldInverse);
+    const c = this.c.set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
+    const p = camera.projectionMatrix.elements;
+    const q = this.q.set((Math.sign(c.x) + p[8]!) / p[0]!, (Math.sign(c.y) + p[9]!) / p[5]!, -1, (1 + p[10]!) / p[14]!);
+    c.multiplyScalar(2 / c.dot(q));
+    [p[2], p[6], p[10], p[14]] = [c.x, c.y, c.z + 1, c.w];
+    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+  }
+  private readonly lid = new THREE.Plane();
+  private readonly down = new THREE.Vector3();
+  private readonly c = new THREE.Vector4();
+  private readonly q = new THREE.Vector4();
 
   draw(): void {
     if (!this.map || !this.post) return;

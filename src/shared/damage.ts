@@ -8,7 +8,9 @@ export interface Damage {
   armoured: boolean;
 }
 
-export function damageFor(slot: Slot, part: Part, distance: number, armour: number, helmet: boolean): Damage {
+/** behind: a slice with the knife from behind. */
+export function damageFor(slot: Slot, part: Part, distance: number, armour: number, helmet: boolean, behind = false): Damage {
+  if (behind) return { hp: COMBAT.knifeBehind.damage, armour: 0, armoured: false };
   const w = WEAPONS[slot];
   const full = w.damage * COMBAT.bodyPart[part] * w.rangeKeep ** (distance / COMBAT.rangeStepM);
   const covered = armour > 0 && part !== 'legs' && (part !== 'head' || helmet);

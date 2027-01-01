@@ -1,4 +1,4 @@
-import { DEFUSE_TICKS, PLANT_TICKS } from '../../shared/bomb.ts';
+import { leftToDefuse, PLANT_TICKS } from '../../shared/bomb.ts';
 import { TEAM_BOT, TEAM, teamOf, TICK_RATE, type Team } from '../../shared/config.ts';
 import type { Vec3 } from '../../shared/map.ts';
 import { navOf, type Nav } from '../../shared/nav.ts';
@@ -266,7 +266,7 @@ export class Squad {
     const free = site.posts.filter((p) => flat(p.at, at) > 3.5).map((p) => ({ p, sees: nav.clearView([p.at[0], p.at[1] + 1.6, p.at[2]], eyes) }));
     const taken = new Set<Post>();
     // Seconds before the end nobody can stop it any more, and it is better to be somewhere else.
-    const leave = bomb.endTick - sim.tick < Math.min(DEFUSE_TICKS, ticks(5000)) && !sim.alive((1 - this.team) as Team).some((s) => sim.players[s]!.state.use > 0);
+    const leave = bomb.endTick - sim.tick < Math.min(leftToDefuse(bomb), ticks(5000)) && !sim.alive((1 - this.team) as Team).some((s) => sim.players[s]!.state.use > 0);
     bots.forEach((s, i) => {
       const now = this.orders.get(s);
       if (leave) {
@@ -328,7 +328,7 @@ export class Squad {
     const nearest = [...bots].sort((a, b) => far.get(a)! - far.get(b)!)[0]!;
     const person = sim.alive(this.team).find((s) => !sim.players[s]!.bot && flat(place(sim.players[s]!.state), at) < 4);
     if (this.defuser === null || !bots.includes(this.defuser) || far.get(this.defuser)! > far.get(nearest)! + 6) this.defuser = nearest;
-    const slack = left - DEFUSE_TICKS - (far.get(this.defuser)! / PACE) * TICK_RATE;
+    const slack = left - leftToDefuse(bomb) - (far.get(this.defuser)! / PACE) * TICK_RATE;
     // Somebody at the bomb may do it, as long as there is time.
     const leaveIt = person !== undefined && slack > ticks(3000);
     const site = sitesOf(sim.map).find((s) => s.zone === bomb.zone);

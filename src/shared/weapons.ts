@@ -6,7 +6,7 @@ import { shotRandom } from './rng.ts';
 import { SPRAY } from './sprayPattern.ts';
 import type { Vec3 } from './map.ts';
 
-/** pin: the pin is out and the hand is back, for as long as the button is held. lob: the same, for a gentle throw. follow: the hand is empty. */
+/** pin: the pin comes out, the hand is back and the fuse burns, for as long as the button is held. lob: the same, for a gentle throw. follow: the hand is empty. */
 export const ACTION = { none: 0, reload: 1, deploy: 2, pin: 3, lob: 4, follow: 5 } as const;
 export const isWoundUp = (p: Pick<WeaponState, 'action'>): boolean => p.action === ACTION.pin || p.action === ACTION.lob;
 
@@ -53,6 +53,10 @@ export interface Throw extends Shot {
   slot: ThrownSlot;
   /** Metres per second. */
   vel: Vec3;
+  /** Steps until it goes off. */
+  left: number;
+  /** It was held too long and goes off in the hand. */
+  burnt: boolean;
 }
 export const isThrow = (shot: Shot): shot is Throw => isThrown(shot.slot);
 
@@ -72,6 +76,9 @@ const DERIVED: readonly Derived[] = WEAPONS.map((w) => ({
 const RAD = Math.PI / 180;
 const MAX_U16 = 0xffff;
 const PIN_TICKS = Math.round((THROW.pinMs / 1000) * TICK_RATE);
+export const fuseTicks = (slot: ThrownSlot): number => Math.round((THROW.fuseMs[pouchOf(slot)] / 1000) * TICK_RATE);
+/** Whether the pin is out and the fuse burns. From here on it can only be thrown. actionTicks are the steps that are left. */
+export const isBurning = (p: Pick<WeaponState, 'action' | 'actionTicks' | 'slot'>): boolean => isWoundUp(p) && isThrown(p.slot) && p.actionTicks <= fuseTicks(p.slot);
 const FOLLOW_TICKS = Math.round((THROW.followMs / 1000) * TICK_RATE);
 
 export const freshWeapons = (primary: Primary | null = RIFLE, pouch: readonly [number, number] = [0, 0]): WeaponState => ({
@@ -154,10 +161,12 @@ export function throwFrom(p: Pick<MoveState, 'vx' | 'vz'>, yaw: number, aimed: n
 }
 
 function letGo(p: WeaponState & MoveState, slot: ThrownSlot, yaw16: number, pitch16: number): Throw {
+  const burnt = p.actionTicks <= 0;
   const out: Throw = {
-    slot, number: p.shotNumber, origin: [p.x, p.y + eyeHeight(p.crouch), p.z],
+    slot, number: p.shotNumber, origin: [p.x, p.y + eyeHeight(p.crouch), p.z], left: Math.max(1, p.actionTicks), burnt,
     ...throwFrom(p, unpackYaw(yaw16), unpackPitch(pitch16), p.action === ACTION.lob),
   };
+  if (burnt) out.vel = [0, 0, 0];
   p.shotNumber = (p.shotNumber + 1) & MAX_U16;
   p.pouch[pouchOf(slot)]--;
   p.action = ACTION.follow;
@@ -190,7 +199,7 @@ export function stepWeapon(
 
   const want: Slot = buttons & BTN.slot1 ? (p.primary ?? p.slot) : buttons & BTN.slot2 ? PISTOL : buttons & BTN.slot3 ? KNIFE
     : buttons & BTN.slot4 ? GRENADE : buttons & BTN.slot5 ? FLASHBANG : p.slot;
-  if (want !== p.slot && canTake(p, want)) takeOut(p, want);
+  if (want !== p.slot && !isBurning(p) && canTake(p, want)) takeOut(p, want);
 
   const ready = p.action === ACTION.none && p.cooldown <= 0;
   const { slot } = p;
@@ -207,10 +216,10 @@ export function stepWeapon(
     }
   } else if (isThrown(slot)) {
     const held = (buttons & (BTN.fire | BTN.aim)) !== 0;
-    if (isWoundUp(p) && p.actionTicks === 0 && !held) return letGo(p, slot, yaw16, pitch16);
+    if (isBurning(p) && (!held || p.actionTicks === 0)) return letGo(p, slot, yaw16, pitch16);
     if (ready && held && p.pouch[pouchOf(slot)] > 0) {
       p.action = buttons & BTN.fire ? ACTION.pin : ACTION.lob;
-      p.actionTicks = PIN_TICKS;
+      p.actionTicks = PIN_TICKS + fuseTicks(slot);
     }
   } else if (ready && buttons & (BTN.fire | BTN.aim)) {
     // Nothing to aim with, so both mouse buttons slice.

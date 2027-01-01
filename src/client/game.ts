@@ -1,5 +1,5 @@
 import { DEFAULT_LOOK, type Look } from '../shared/look.ts';
-import { FLOOR, NET, PROTOCOL_VERSION, ROOM, SEATS, TEAM, teamOf, TICK_MS, type BotLevel, type Team } from '../shared/config.ts';
+import { FLOOR, FX, NET, PROTOCOL_VERSION, ROOM, SEATS, TEAM, teamOf, TICK_MS, type BotLevel, type Team } from '../shared/config.ts';
 import { taskFor, type Bomb, type Stage, type Task } from '../shared/bomb.ts';
 import { HOME, MAPS, MAPS_HASH, type GameMap, type Layout, type MapId, type Vec3 } from '../shared/map.ts';
 import { attackersIn, buttonsIn } from '../shared/match.ts';
@@ -13,6 +13,7 @@ import type { PlayerState } from '../shared/player.ts';
 import type { Good } from '../shared/shop.ts';
 import { startOf } from '../shared/grenade.ts';
 import { isThrow, type Shot } from '../shared/weapons.ts';
+import { Above, besideBomb } from './above.ts';
 import type { Keyboard } from './input/keyboard.ts';
 import type { Mouse } from './input/mouse.ts';
 import { ServerClock } from './net/clock.ts';
@@ -20,6 +21,7 @@ import { Flights } from './net/flights.ts';
 import { Bodies, type BodyView } from './net/interpolation.ts';
 import { Prediction } from './net/prediction.ts';
 import { openWebSocket, type Transport } from './net/transport.ts';
+import { browserWord } from './ui/settings.ts';
 
 export type Link = 'connecting' | 'joined' | 'reconnecting' | RefusalCode | 'replaced' | 'left' | 'lost';
 
@@ -29,6 +31,8 @@ export interface Eye {
   y: number;
   z: number;
   turned: { yaw: number; pitch: number } | null;
+  /** From above: the point on the ground in the middle of the picture. Sounds are heard from there. */
+  ground?: { x: number; y: number; z: number };
 }
 
 /** Everything that should be seen or heard. Called at the moment it should appear. */
@@ -55,6 +59,7 @@ export const hasSeat = (id: string): boolean => sessionStorage.getItem(tokenKey(
 /** One player's connection to one room, plus the prediction and smoothing that hide its delay. */
 export class Game {
   link: Link = 'connecting';
+  private wish: { setup: Setup; until: number } | null = null;
   room: RoomMessage | null = null;
   seat = 0;
   colo = '';
@@ -68,8 +73,14 @@ export class Game {
   readonly bodies = new Bodies();
   /** Everybody we may see at this moment, by seat. Our own body is not in here. */
   views: ReadonlyMap<number, BodyView> = new Map();
-  /** Somebody else through whose eyes we look, while dead or watching. */
-  eyes: { seat: number; state: PlayerState } | null = null;
+  /** Whom the server lets us watch, while dead or as a spectator. */
+  private watched: { seat: number; state: PlayerState } | null = null;
+  /** A spectator looks from above instead of through somebody's eyes. */
+  above: Above | null = null;
+  /** The view of the planted bomb for a team that is down. */
+  private besideBomb: { key: string; eye: Eye } | null = null;
+  /** When we have fallen, in performance.now(). */
+  private downAt = Infinity;
   /** Null when our team does not know where the bomb is. */
   bomb: Bomb | null = null;
   marks: Mark[] = [];
@@ -159,6 +170,19 @@ export class Game {
     return this.room?.owner === this.seat;
   }
 
+  /** Somebody else through whose eyes we look. */
+  get eyes(): { seat: number; state: PlayerState } | null {
+    return this.above ? null : this.watched;
+  }
+
+  /** The bomb is planted and nobody of the team that did it is left to watch: then they see the bomb. */
+  get atBomb(): boolean {
+    const { team, bomb } = this;
+    if (team === null || this.watched || team !== this.attackers || !bomb || !['planted', 'defused', 'exploded'].includes(bomb.state)) return false;
+    const me = this.prediction.state;
+    return me !== null && me.hp <= 0 && performance.now() - this.downAt > FX.ownFallMs && !this.room!.seats.some((_, s) => teamOf(s) === team && this.isAlive(s));
+  }
+
   /** The seat whose eyes the camera uses. */
   get camera(): number {
     return this.eyes?.seat ?? this.seat;
@@ -166,7 +190,7 @@ export class Game {
 
   /** The body and the gun at the camera: our own, or of the player we watch. */
   get body(): PlayerState | null {
-    return this.eyes?.state ?? this.prediction.state;
+    return this.eyes?.state ?? (this.atBomb ? null : this.prediction.state);
   }
 
   /** Played with the bomb. */
@@ -194,7 +218,8 @@ export class Game {
   }
 
   get attackers(): Team | null {
-    return this.room?.round ? attackersIn(this.room.round.number) : null;
+    const round = this.room?.round;
+    return round ? attackersIn(round.number, round) : null;
   }
 
   isAlive(seat: number): boolean {
@@ -243,8 +268,16 @@ export class Game {
     this.say({ t: 'start' });
   }
 
+  /** What the owner has just chosen is shown at once. Without this a second quick click would take the first one back, because the answer to that one is still on its way. */
   setup(setup: Setup): void {
+    this.wish = { setup, until: performance.now() + 3000 };
     this.say({ t: 'setup', setup });
+    this.onChange();
+  }
+
+  /** The choices for the next match: ours as long as the server has not answered. */
+  get choice(): Setup {
+    return this.isOwner && this.wish && performance.now() < this.wish.until ? this.wish.setup : this.room!.setup;
   }
 
   sit(seat: number): void {
@@ -254,6 +287,20 @@ export class Game {
   /** Only for the owner of the room. seat null: every empty place. level null: takes bots away. */
   bot(seat: number | null, level: BotLevel | null): void {
     this.say({ t: 'bot', seat, level });
+  }
+
+  /** Between two matches. */
+  ready(on: boolean): void {
+    this.say({ t: 'ready', on });
+  }
+
+  /** Only for the owner: sends somebody away, or makes them the owner. */
+  kick(seat: number): void {
+    this.say({ t: 'kick', seat });
+  }
+
+  giveHost(seat: number): void {
+    this.say({ t: 'host', seat });
   }
 
   buy(good: Good): void {
@@ -283,6 +330,19 @@ export class Game {
     }
   }
 
+  /** Only for spectators: from above, or through somebody's eyes again. */
+  toggleAbove(): void {
+    if (this.team !== null) return;
+    this.above = this.above ? null : new Above(this.map, [...this.views.values()].filter((v) => v.alive));
+    this.onChange();
+  }
+
+  /** To the next or the last player, also from the view from above. */
+  follow(step: 1 | -1): void {
+    if (this.above) this.toggleAbove();
+    else this.watchNext(step);
+  }
+
   leave(): void {
     this.say({ t: 'leave' });
     sessionStorage.removeItem(tokenKey(this.id));
@@ -301,7 +361,7 @@ export class Game {
     this.transport = openWebSocket(`${scheme}://${location.host}/api/rooms/${this.id}/ws`, {
       onOpen: () => {
         const reconnectToken = sessionStorage.getItem(tokenKey(this.id)) ?? undefined;
-        this.say({ t: 'join', protocol: PROTOCOL_VERSION, mapHash: MAPS_HASH, name: this.name, look: this.look(), reconnectToken });
+        this.say({ t: 'join', protocol: PROTOCOL_VERSION, mapHash: MAPS_HASH, name: this.name, look: this.look(), reconnectToken, browser: browserWord() });
       },
       onMessage: (data) => (typeof data === 'string' ? this.onText(JSON.parse(data) as ServerMessage) : this.onSnapshot(data)),
       onClose: (code) => this.onClose(code),
@@ -312,7 +372,7 @@ export class Game {
     this.transport = null;
     this.resetMotion();
     if (code === CLOSE.refused) return;
-    const final: Partial<Record<number, Link>> = { [CLOSE.replaced]: 'replaced', [CLOSE.left]: 'left', [CLOSE.expired]: 'expired' };
+    const final: Partial<Record<number, Link>> = { [CLOSE.replaced]: 'replaced', [CLOSE.left]: 'left', [CLOSE.expired]: 'expired', [CLOSE.kicked]: 'kicked' };
     const now = performance.now();
     if (final[code]) {
       this.setLink(final[code]);
@@ -339,7 +399,7 @@ export class Game {
     this.seat = this.prediction.seat = seat;
     this.resetMotion();
     this.seq = 0;
-    this.eyes = null;
+    this.watched = this.above = null;
     this.table = { ...this.table, money: [], shop: false };
   }
 
@@ -373,6 +433,7 @@ export class Game {
         this.prediction.seed = m.seed;
         this.prediction.seat = this.seat;
         this.room = m;
+        if (JSON.stringify(m.setup) === JSON.stringify(this.wish?.setup)) this.wish = null;
         this.prediction.map = this.map;
         this.prediction.stage = this.stage;
         this.roomAt = performance.now();
@@ -434,7 +495,9 @@ export class Game {
       this.prediction.onSnapshot(s.you, s.ackSeq);
       if (this.facedLife !== s.you.life) this.onSpawn(s.you.life);
     }
-    this.eyes = s.eyes;
+    this.watched = s.eyes;
+    if (!s.you || s.you.hp > 0) this.downAt = Infinity;
+    else if (this.downAt === Infinity) this.downAt = now;
     for (const e of s.events) this.onEvent(e, s.tick);
     this.bodies.push(s.tick, s.bodies);
     if (changed) this.onChange();
@@ -510,6 +573,16 @@ export class Game {
       if (e.t === 'thrown') this.flights.add(this.map, e, false);
       this.feedback.event(e);
     }
+    if (this.above) {
+      this.above.step(this.lastButtons, Math.min(frameMs, 100) / 1000, this.map);
+      return this.above.eye();
+    }
+    if (this.atBomb) {
+      const { x, y, z } = this.bomb!;
+      const key = `${x} ${y} ${z}`;
+      if (this.besideBomb?.key !== key) this.besideBomb = { key, eye: besideBomb(this.map, [x, y, z]) };
+      return this.besideBomb.eye;
+    }
     const watched = this.eyes && views.get(this.eyes.seat);
     if (watched) {
       const { x, y, z, crouch, yaw, pitch } = watched;
@@ -525,7 +598,8 @@ export class Game {
     const buttons = this.keyboard.take();
     const pressed = buttons & ~this.lastButtons;
     this.lastButtons = buttons;
-    if (this.eyes || this.team === null) {
+    if (this.team === null && pressed & BTN.jump) this.toggleAbove();
+    if (!this.above && (this.eyes || this.team === null)) {
       if (pressed & NEXT) this.watchNext(1);
       else if (pressed & BEFORE) this.watchNext(-1);
     }
@@ -545,7 +619,7 @@ export class Game {
     };
     const shot = this.prediction.apply(command);
     if (shot) {
-      if (isThrow(shot)) this.flights.own(this.seat, startOf(this.map, shot.slot, shot.origin, shot.dir, shot.vel));
+      if (isThrow(shot)) this.flights.own(this.seat, startOf(this.map, shot));
       else this.ownShots.set(shot.number, shot);
       this.feedback.fired(shot);
     }

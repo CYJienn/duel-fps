@@ -198,7 +198,7 @@ test('how to play: on the start page, and once before the first battle', async (
   await a.goto(`${originOf(proxy)}/?test`);
   await a.getByRole('button', { name: 'How to play' }).click();
   const video = a.locator('video');
-  await expect(a.getByText(/first to win 7 wins the match/i).first()).toBeVisible();
+  await expect(a.getByText(/first to win 7 rounds wins the match/i).first()).toBeVisible();
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 15_000 }).toBeGreaterThan(0.5);
   expect(await video.evaluate((v: HTMLVideoElement) => [Math.round(v.duration * 10) / 10, v.videoWidth, v.loop])).toEqual([DEMO_SECONDS, 1280, true]);
   await expect(a.locator('.caption')).toContainText('Move with W A S D');
@@ -222,7 +222,8 @@ test('how to play: on the start page, and once before the first battle', async (
   await expect(b.getByText('After this you see both teams.')).toBeVisible({ timeout: 40_000 });
   await expect(a.locator('.players')).not.toHaveCount(0);
   await b.locator('video').evaluate((v: HTMLVideoElement) => (v.playbackRate = 8));
-  await expect(b.getByText('Ann starts the battle.')).toBeVisible({ timeout: 20_000 });
+  await b.locator('#ready').click({ timeout: 20_000 });
+  await expect(b.locator('#ready')).toHaveClass(/isready/);
 
   // Ann sees it after her click on Start. Nothing starts before she is through.
   await a.locator('#start').click({ timeout: 40_000 });

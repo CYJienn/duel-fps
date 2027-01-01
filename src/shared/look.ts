@@ -6,7 +6,7 @@ export type BodyKind = (typeof BODIES)[number];
 export const SKINS = ['#f2d6c4', '#e9c5a8', '#dcb08c', '#cc9a74', '#b8845d', '#9e6d4a', '#83573a', '#69442e', '#503425', '#3a271d'] as const;
 
 /** The styles in public/assets/hair.glb. Shaved and buzz cut are only painted on the head. */
-export const HAIRS = ['shaved', 'buzz', 'crop', 'side', 'swept', 'curly', 'mohawk', 'bun', 'ponytail', 'bob', 'long'] as const;
+export const HAIRS = ['shaved', 'buzz', 'crop', 'side', 'swept', 'curly', 'mohawk', 'bun', 'ponytail', 'bob', 'long', 'pixie', 'dreads'] as const;
 /** Shapes that the head can take. The first of each is the face as it is in the file. */
 export const EYES = ['normal', 'big', 'narrow', 'upturned', 'downturned'] as const;
 export const NOSES = ['normal', 'small', 'wide', 'long', 'pointed'] as const;
@@ -76,7 +76,7 @@ export function botLook(seat: number, match: number): Look {
   return {
     ...DEFAULT_LOOK, body, skin: (seat * 3 + match * 7) % SKINS.length,
     // Long hair for women, short for men, most of the time.
-    hair: body === 'female' ? 2 + (pick(5, 9) + 4) % 9 : 1 + pick(3, 6),
+    hair: body === 'female' ? 2 + (pick(5, 11) + 4) % 11 : [1, 2, 3, 4, 5, 6, 12][pick(3, 7)]!,
     hairColour: pick(5, NATURAL), eyes: pick(3, EYES.length), eyeColour: pick(1, 6), nose: pick(2, NOSES.length), mouth: pick(4, MOUTHS.length),
     shirt: pick(3, SHIRTS.length), shoes: pick(7, SHOES.length), gun: pick(3, 3), bands: pick(3, BANDS.length),
   };

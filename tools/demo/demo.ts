@@ -4,6 +4,7 @@ import type { AudioEngine } from '../../src/client/audio/engine.ts';
 import { Combat } from '../../src/client/combat.ts';
 import { Game } from '../../src/client/game.ts';
 import type { Mouse } from '../../src/client/input/mouse.ts';
+import { Flights } from '../../src/client/net/flights.ts';
 import { Prediction } from '../../src/client/net/prediction.ts';
 import { Renderer } from '../../src/client/render/renderer.ts';
 import { TICK_MS, type Quality } from '../../src/shared/config.ts';
@@ -20,7 +21,7 @@ Math.random = () => (dice = (dice * 16807) % 2147483647) / 2147483647;
 
 // The same crosshair, clock and health as in the game.
 const page = new DOMParser().parseFromString(await (await fetch('/index.html')).text(), 'text/html');
-document.body.append(page.getElementById('hud')!, page.getElementById('scope')!);
+document.body.append(...['hud', 'scope', 'glare'].map((id) => page.getElementById(id)!));
 document.getElementById('hud')!.hidden = false;
 const { Hud } = await import('../../src/client/ui/hud.ts');
 
@@ -32,7 +33,7 @@ const prediction = new Prediction();
 const film = demo();
 
 /** The parts of a real game that the picture is made of. */
-const game = Object.assign(Object.create(Game.prototype) as Game, { prediction, seat: 0, eyes: null, link: 'joined' as const });
+const game = Object.assign(Object.create(Game.prototype) as Game, { prediction, seat: 0, watched: null, above: null, downAt: Infinity, flights: new Flights(), link: 'joined' as const });
 const person = (name: string) => ({ name, look: DEFAULT_LOOK, connected: true });
 prediction.map = HOME;
 
@@ -43,7 +44,7 @@ function view(): void {
   const seats = Array.from({ length: 14 }, (_, i) => (i === 0 ? person('You') : i === 5 ? person('Opponent') : null));
   Object.assign(game, {
     phase: match.phase, floor: { items: [], fallen: [] }, table: { tally: [], money: [2350], shop: false }, phaseEndTick: match.phaseEndTick, tick, viewTick: tick, marks, bomb, aliveBits: alive,
-    room: { map: 'depot', seed, phase: match.phase, setup: { size: 1, mode: 'classic' }, round: { number: match.round, layout: match.layout, liveTicks: match.liveTicks, result: match.result }, score: match.score, seats },
+    room: { map: 'depot', seed, phase: match.phase, setup: { size: 1, mode: 'classic', newYear: false }, round: { length: match.length, first: match.first, number: match.round, layout: match.layout, liveTicks: match.liveTicks, result: match.result }, score: match.score, seats },
     views: new Map(bodies.length ? [[5, { ...foe, seat: 5, yaw: unpackYaw(yaw), pitch: unpackPitch(pitch), alive: foe.hp > 0, busy: false, tick }]] : []),
   });
 }

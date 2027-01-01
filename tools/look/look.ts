@@ -12,7 +12,7 @@ import { clamp } from '../../src/shared/math.ts';
 import { freshPlayer } from '../../src/shared/player.ts';
 import { Renderer } from '../../src/client/render/renderer.ts';
 import { hitboxes, type Pose } from '../../src/shared/hitboxes.ts';
-import { GRENADE, isPrimary, KNIFE, MOVE, VIEW, WEAPONS, type Quality, type Slot, type ThrownSlot } from '../../src/shared/config.ts';
+import { FESTIVE, GRENADE, isPrimary, KNIFE, MOVE, VIEW, WEAPONS, type Quality, type Slot, type ThrownSlot } from '../../src/shared/config.ts';
 import { flightOf } from '../../src/shared/grenade.ts';
 import { ACTION } from '../../src/shared/weapons.ts';
 
@@ -34,6 +34,8 @@ export interface Shot {
   /** Share of the reload that has passed. */
   reload?: number;
   noGun?: boolean;
+  /** Without shadows, as on the pages for face and hair. */
+  flat?: boolean;
   /** Our own sleeves and guns. */
   look?: Partial<Look>;
   /** No bullets left in the magazine. */
@@ -57,6 +59,10 @@ export interface Shot {
   /** Grenades on the floor or in the air, and one that has gone off so many milliseconds ago. */
   nades?: { slot: ThrownSlot; at: [number, number, number]; still?: boolean }[];
   bang?: { at: [number, number, number]; flash?: boolean; ms: number };
+  /** The decoration for Chinese New Year, and for how many seconds its fireworks have been going. */
+  newYear?: number;
+  /** Blinded by a flashbang, 0 to 1. */
+  white?: number;
   /** Bullets that hit the map: where from and where to. */
   hits?: [[number, number, number], [number, number, number]][];
   /** A planted bomb. blast: milliseconds since it has gone off. */
@@ -190,6 +196,11 @@ function heads({ foe: f, from }: HeadCheck): { centre: number[]; size: number[];
 const EYE = new THREE.Vector3();
 function look(s: Shot): void {
   overlay.clear();
+  r.effects.clearDecals();
+  r.newYear(s.newYear !== undefined);
+  r.dazzle(s.white ?? 0);
+  document.body.style.setProperty('--white', String(s.white ?? 0));
+  for (let i = 0; i < (s.newYear ?? 0) * 60; i++) r.world.festive.update(1 / 60, true);
   r.camera.position.set(...s.at);
   r.camera.rotation.set(s.pitch ?? 0, s.yaw, 0);
   const zoom = 1 + ((WEAPONS[s.slot ?? 0].aim?.zoom ?? 1) - 1) * (s.aim ?? 0);
@@ -232,7 +243,7 @@ function look(s: Shot): void {
       r.viewmodel.update(p, s.yaw, s.pitch ?? 0, r.camera, s.gone, false);
     }
   }
-  r.nades.show((s.nades ?? []).map(({ slot, at, still }, i) => ({ id: i, seat: i, f: flightOf(slot, at, [0, 0, 0], 60, still ?? false), before: at, way: i * 0.7 })), 1);
+  r.nades.show((s.nades ?? []).map(({ slot, at, still }, i) => ({ id: i, seat: i, f: flightOf(slot, at, [0, 0, 0], 60, still ?? false), fuse: 60, before: at, way: i * 0.7 })), 1);
   if (s.from) {
     const c = r.viewmodel.camera;
     const to = new THREE.Vector3(...s.from[1]).applyMatrix4(r.camera.matrixWorld);
@@ -241,6 +252,7 @@ function look(s: Shot): void {
     c.updateMatrixWorld(true);
   }
   if (s.noGun) r.viewmodel.scene.visible = false;
+  r.shadows(!s.flat);
   const f = s.foe;
   if (f) dress = { team: f.team ?? 1, look: { ...DEFAULT_LOOK, ...f.look } };
   r.viewmodel.dress({ ...DEFAULT_LOOK, ...s.look });
@@ -272,7 +284,7 @@ function look(s: Shot): void {
   }
   if (s.fire && s.foe) r.effects.muzzleFlash(soldier().muzzle);
   const [x, y, z] = s.bomb ?? [0, 0, 0];
-  r.bomb.update(s.bomb && s.blast === undefined ? { state: 'planted', seat: null, x, y, z, zone: null, endTick: 0 } : null, null, 1 / 60);
+  r.bomb.update(s.bomb && s.blast === undefined ? { state: 'planted', seat: null, x, y, z, zone: null, endTick: 0, half: false } : null, null, 1 / 60);
   if (s.bomb && s.blast !== undefined) {
     r.effects.explosion(s.bomb);
     for (let ms = 0; ms < s.blast; ms += 1000 / 60) r.effects.update(1 / 60);
@@ -373,14 +385,9 @@ function pictures(): number {
   }
   return bytes / 1e6;
 }
-/**
- * Looks from many places in all directions and compares the picture with the walls that stop players and bullets.
- * Finds holes, walls that are drawn elsewhere, and things that look solid but are not. off is in metres.
- */
-function gaps(looks: number, off: number): { compared: number; list: string[] } {
-  const places = navOf(MAP).reachable();
+/** What is really drawn of the map, for looks along a line: no players, no light boxes, no paint, no decoration. */
+function drawnMap(): (from: THREE.Vector3, dir: THREE.Vector3, far: number, out?: THREE.Vector3) => number {
   const meshes: THREE.Mesh[] = [];
-  // Only the finished map: no players, no light boxes, no paint.
   r.world.scene.updateMatrixWorld(true);
   r.world.scene.traverse((o) => {
     const m = o as THREE.Mesh;
@@ -410,9 +417,10 @@ function gaps(looks: number, off: number): { compared: number; list: string[] } 
   }
   const [A, B, C, hit] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   const ray = new THREE.Ray();
-  const seen = (from: THREE.Vector3, dir: THREE.Vector3, far: number): number => {
+  return (from, dir, far, out) => {
     ray.set(from, dir);
     let best = far;
+    let which = -1;
     const tried = new Set<string>();
     for (let t = 0; t <= Math.min(best + CELL, far); t += 0.05) {
       const key = `${Math.floor((from.x + dir.x * t) / CELL)},${Math.floor((from.z + dir.z * t) / CELL)}`;
@@ -420,11 +428,22 @@ function gaps(looks: number, off: number): { compared: number; list: string[] } 
       tried.add(key);
       for (const c of columns.get(key) ?? []) {
         // From the front only, as the graphics chip draws them.
-        if (ray.intersectTriangle(A.fromArray(corners, c), B.fromArray(corners, c + 3), C.fromArray(corners, c + 6), true, hit)) best = Math.min(best, hit.distanceTo(from));
+        if (!ray.intersectTriangle(A.fromArray(corners, c), B.fromArray(corners, c + 3), C.fromArray(corners, c + 6), true, hit)) continue;
+        const d = hit.distanceTo(from);
+        if (d < best) [best, which] = [d, c];
       }
     }
+    if (out && which >= 0) new THREE.Triangle(A.fromArray(corners, which), B.fromArray(corners, which + 3), C.fromArray(corners, which + 6)).getNormal(out);
     return best;
   };
+}
+/**
+ * Looks from many places in all directions and compares the picture with the walls that stop players and bullets.
+ * Finds holes, walls that are drawn elsewhere, and things that look solid but are not. off is in metres.
+ */
+function gaps(looks: number, off: number): { compared: number; list: string[] } {
+  const places = navOf(MAP).reachable();
+  const seen = drawnMap();
   let seed = 11;
   const random = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const wrong = new Map<string, { n: number; solid: number; drawn: number; first: string }>();
@@ -450,6 +469,134 @@ function gaps(looks: number, off: number): { compared: number; list: string[] } 
   }
   return { compared, list: [...wrong].sort((a, b) => b[1].n - a[1].n).map(([k, w]) => `${w.n} x ${k}: ${w.drawn > w.solid ? 'drawn' : 'solid'} ${(Math.abs(w.drawn - w.solid) / w.n).toFixed(2)} m behind, first seen from ${w.first}`) };
 }
+/** How bright white paper is at a place on a wall, from the light that is baked into the walls. */
+function lightOn(at: THREE.Vector3, out: THREE.Vector3): number[] {
+  const back: [THREE.Mesh, THREE.Material | THREE.Material[], boolean][] = [];
+  r.world.scene.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    back.push([m, m.material, m.visible]);
+    const lit = m.material as THREE.MeshStandardMaterial;
+    if (lit.lightMap) m.material = new THREE.MeshBasicMaterial({ lightMap: lit.lightMap, lightMapIntensity: lit.lightMapIntensity });
+    else m.visible = false;
+  });
+  const cam = new THREE.OrthographicCamera(-0.3, 0.3, 0.3, -0.3, 0.01, 0.6);
+  cam.position.copy(at).addScaledVector(out, 0.4);
+  cam.lookAt(at);
+  const target = new THREE.WebGLRenderTarget(8, 8, { type: THREE.FloatType });
+  r.gl.setRenderTarget(target);
+  r.gl.clear();
+  r.gl.render(r.world.scene, cam);
+  const px = new Float32Array(8 * 8 * 4);
+  r.gl.readRenderTargetPixels(target, 0, 0, 8, 8, px);
+  r.gl.setRenderTarget(null);
+  target.dispose();
+  for (const [m, was, seen] of back) [m.material, m.visible] = [was, seen];
+  return [0, 1, 2].map((c) => +(px.reduce((sum, v, i) => (i % 4 === c ? sum + v : sum), 0) / 64).toFixed(3));
+}
+/**
+ * Finds places for the Chinese New Year decoration: ropes from wall to wall, and flat pieces of wall for the papers.
+ * Nothing hangs where a player can touch it, or between two players who can see each other.
+ */
+function festive(want: { ropes: number; doors: number; papers: number; years: number; high: number[] }): object {
+  const seen = drawnMap();
+  const nodes = navOf(MAP).reachable().map((p) => new THREE.Vector3(...(p as [number, number, number])));
+  const down = new THREE.Vector3(0, -1, 0);
+  const DROP = 0.16 + FESTIVE.lanternM * 0.78 + FESTIVE.tasselM;
+  // The eyes and the head of somebody who stands or jumps. Only high places can have a lantern between them.
+  const people = nodes.filter((n) => n.y > 0.4).filter((_, i) => i % 3 === 0);
+  const all = nodes.filter((_, i) => i % 5 === 0);
+  const between = (p: THREE.Vector3): boolean => {
+    const line = new THREE.Line3();
+    const near = new THREE.Vector3();
+    const middle = p.clone().setY(p.y - DROP * 0.6);
+    for (const a of people) for (const b of all) for (const [ya, yb] of [[1.65, 1.8], [2.5, 1.8], [1.65, 2.7]] as const) {
+      line.start.copy(a).setY(a.y + ya);
+      line.end.copy(b).setY(b.y + yb);
+      line.closestPointToPoint(middle, true, near);
+      if (near.distanceTo(middle) < 0.5) return true;
+    }
+    return false;
+  };
+  const ropes: { a: THREE.Vector3; b: THREE.Vector3; middle: THREE.Vector3; long: number }[] = [];
+  const [na, nb] = [new THREE.Vector3(), new THREE.Vector3()];
+  for (const n of nodes) for (const [dx, dz] of [[1, 0], [0, 1]] as const) for (const high of want.high) {
+    const from = n.clone().setY(high);
+    const dir = new THREE.Vector3(dx, 0, dz);
+    const back = dir.clone().negate();
+    const [d, e] = [seen(from, dir, 20, na), seen(from, back, 20, nb)];
+    const long = d + e;
+    if (d >= 20 || e >= 20 || long < 4.5 || long > 17 || na.dot(dir) > -0.95 || nb.dot(back) > -0.95) continue;
+    // Also a wall a little higher and lower, not only an edge.
+    if ([-0.25, 0.2].some((y) => Math.abs(seen(from.clone().setY(high + y), dir, 20) - d) > 0.3 || Math.abs(seen(from.clone().setY(high + y), back, 20) - e) > 0.3)) continue;
+    const [a, b] = [from.clone().addScaledVector(back, e), from.clone().addScaledVector(dir, d)];
+    const count = Math.max(1, Math.round(long / FESTIVE.everyM) - 1);
+    let free = true;
+    for (let i = 1; i <= count && free; i++) {
+      const t = i / (count + 1);
+      const p = a.clone().lerp(b, t).setY(high - 4 * t * (1 - t) * long * FESTIVE.sag);
+      const low = p.y - DROP;
+      free = low - (p.y - (trace(MAP.solids, p.toArray(), [0, -1, 0])?.dist ?? p.y)) >= FESTIVE.lowestM && seen(p, down, 8) >= low - FESTIVE.lowestM + DROP
+        && [0, 1, 2, 3, 4, 5].every((k) => seen(p.clone().setY(p.y - 0.35), new THREE.Vector3(Math.cos((k * Math.PI) / 3), 0, Math.sin((k * Math.PI) / 3)), 1) > 0.5)
+        && !between(p);
+    }
+    if (free) ropes.push({ a, b, middle: a.clone().lerp(b, 0.5), long });
+  }
+  // Flat pieces of wall. w and h of the paper; up: its middle above the ground.
+  const walls = (w: number, h: number, up: number): { at: THREE.Vector3; out: THREE.Vector3 }[] => {
+    const found = new Map<string, { at: THREE.Vector3; out: THREE.Vector3 }>();
+    const out = new THREE.Vector3();
+    for (const n of nodes) for (let k = 0; k < 8; k++) {
+      const dir = new THREE.Vector3(Math.cos((k * Math.PI) / 4), 0, Math.sin((k * Math.PI) / 4));
+      const from = n.clone().setY(n.y + up);
+      const d = seen(from, dir, 4, out);
+      if (d >= 4 || Math.abs(out.y) > 0.03) continue;
+      out.setY(0).normalize();
+      const at = from.addScaledVector(dir, d);
+      const key = `${Math.round(at.x * 2)},${Math.round(at.z * 2)},${Math.round(out.x)},${Math.round(out.z)}`;
+      if (found.has(key)) continue;
+      const side = new THREE.Vector3(out.z, 0, -out.x);
+      const wall = out.clone().negate();
+      const normal = new THREE.Vector3();
+      let flat = true;
+      for (let i = -4; i <= 4 && flat; i++) for (let j = -3; j <= 3 && flat; j++) {
+        const p = at.clone().addScaledVector(out, 0.5).addScaledVector(side, (i / 8) * w).setY(at.y + (j / 6) * h);
+        flat = Math.abs(seen(p, wall, 1, normal) - 0.5) < 0.012 && normal.dot(out) > 0.995;
+      }
+      if (flat) found.set(key, { at, out: out.clone() });
+    }
+    return [...found.values()];
+  };
+  const spot = (p: THREE.Vector3): THREE.Vector3 => p.clone().setY(0);
+  const zones = MAP.zones.map(({ at: [x0, z0, x1, z1] }) => new THREE.Vector3((x0 + x1) / 2, 0, (z0 + z1) / 2));
+  /** The nearest to each bomb site first, then always the one that is farthest from all others. */
+  function choose<T>(list: T[], n: number, where: (t: T) => THREE.Vector3, apart: number, taken: THREE.Vector3[] = []): T[] {
+    const chosen: T[] = [];
+    const far = (t: T): number => Math.min(99, ...taken.map((o) => o.distanceTo(where(t)) * 2), ...chosen.map((o) => where(o).distanceTo(where(t))));
+    for (const z of zones) {
+      const best = list.filter((t) => far(t) >= apart).sort((a, b) => where(a).distanceTo(z) - where(b).distanceTo(z))[0];
+      if (best && where(best).distanceTo(z) < 12 && chosen.length < n) chosen.push(best);
+    }
+    while (chosen.length < n) {
+      const best = list.map((t) => [far(t), t] as const).sort((a, b) => b[0] - a[0])[0];
+      if (!best || best[0] < apart) break;
+      chosen.push(best[1]);
+    }
+    return chosen;
+  }
+  const n2 = (v: number): number => +v.toFixed(2);
+  const taken: THREE.Vector3[] = [];
+  const papers = (w: number, h: number, up: number, n: number, apart: number): number[][] => {
+    const list = choose(walls(w, h, up), n, ({ at }) => spot(at), apart, taken);
+    taken.push(...list.map(({ at }) => spot(at)));
+    return list.map(({ at, out }) => [n2(at.x), n2(at.y), n2(at.z), +Math.atan2(out.x, out.z).toFixed(3), ...lightOn(at, out)]);
+  };
+  const years = papers(FESTIVE.yearM + 0.1, FESTIVE.yearM + 0.1, 2.3, want.years, 10);
+  const doors = papers(2.4, 2.2, 1.6, want.doors, 7);
+  const single = papers(1.1, 1.1, 1.75, want.papers, 4.5);
+  const hung = choose(ropes, want.ropes, ({ middle }) => spot(middle), 4.5);
+  return { found: ropes.length, plan: { ropes: hung.map(({ a, b }) => [...a.toArray(), ...b.toArray()].map(n2)), doors, papers: single, years } };
+}
 /** For finding out where a difference comes from: leaves out dirt and small dark corners, or uses other light pictures. */
 async function plain(o: { ao?: number; map?: string; props?: string; reflections?: number }): Promise<void> {
   const load = (u?: string): Promise<THREE.Texture | null> => (u ? new EXRLoader().setDataType(THREE.HalfFloatType).loadAsync(u) : Promise.resolve(null));
@@ -472,4 +619,4 @@ async function plain(o: { ao?: number; map?: string; props?: string; reflections
     }
   });
 }
-Object.assign(window, { gaps, heads, SHOWN, plain, pictures, compare, bounce, measure, look, r, THREE, loading: r.want(mapId, () => {}) });
+Object.assign(window, { festive, gaps, heads, SHOWN, plain, pictures, compare, bounce, measure, look, r, THREE, loading: r.want(mapId, () => {}) });

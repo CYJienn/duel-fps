@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MONEY, SNIPER, WEAPONS } from '../../src/shared/config.ts';
 import { BTN } from '../../src/shared/movement.ts';
 import type { FloorMessage, TableMessage } from '../../src/shared/protocol.ts';
-import { Client, createRoom, inSim, skip, startMatch, until } from './helpers.ts';
+import { begin, Client, createRoom, inSim, skip, startMatch, until } from './helpers.ts';
 
 const table = (c: Client): TableMessage | undefined => c.messages.filter((m) => m.t === 'table').at(-1) as TableMessage | undefined;
 const floor = (c: Client): FloorMessage | undefined => c.messages.filter((m) => m.t === 'floor').at(-1) as FloorMessage | undefined;
@@ -12,7 +12,7 @@ async function teams(query = 'size=2'): Promise<{ id: string; a: Client; b: Clie
   const id = await createRoom(query);
   const [a, b, c, d, e] = [await Client.join(id, 'Ann'), await Client.join(id, 'Ben'), await Client.join(id, 'Cat'), await Client.join(id, 'Dan'), await Client.join(id, 'Eve')];
   await until(() => a.room()?.seats.filter(Boolean).length === 5);
-  a.send({ t: 'start' });
+  await begin(a, b, c, d, e);
   await until(() => [a, b, c, d, e].every((x) => table(x) !== undefined));
   return { id, a, b, c, d, e };
 }
@@ -96,8 +96,8 @@ describe('deathmatch over the network', () => {
     for (const x of [a, b, e]) expect(x.snapshots.at(-1)!.bomb).toBeNull();
   });
 
-  it('marks where people have fallen, for both teams', async () => {
-    const { id, a, b, c } = await teams('size=2&mode=deathmatch');
+  it('marks where people have fallen, but no enemy whom our team has not taken down', async () => {
+    const { id, a, b, c, e } = await teams('size=2&mode=deathmatch');
     await skip(id);
     await until(() => a.room()?.phase === 'live');
     await inSim(id, (sim) => {
@@ -106,9 +106,14 @@ describe('deathmatch over the network', () => {
     });
     await scheduler.wait(400);
     a.input(BTN.fire, 49152, 0, a.snapshots.at(-1)!.tick * 256);
-    await until(() => floor(a)!.fallen.length === 1 && floor(b)!.fallen.length === 1 && floor(c)!.fallen.length === 1);
+    await until(() => [a, b, c, e].every((x) => floor(x)!.fallen.length === 1));
     expect(floor(c)!.fallen[0]).toMatchObject({ seat: 5, x: 8.7 });
     expect(table(c)!.tally[0]).toEqual([1, 0, 0]);
     expect(table(a)!.money[0]).toBe(MONEY.start + WEAPONS[2].reward);
+    // Cat falls by a grenade of her own. Her team and the spectators see where, the others do not.
+    await inSim(id, (sim) => (sim as unknown as { fell: (...a: unknown[]) => void }).fell(1, null, 5, false));
+    await until(() => [a, c, e].every((x) => floor(x)!.fallen.length === 2));
+    await scheduler.wait(200);
+    expect(floor(b)!.fallen.map((f) => f.seat)).toEqual([5]);
   });
 });

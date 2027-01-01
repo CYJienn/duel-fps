@@ -1,7 +1,7 @@
 import { runDurableObjectAlarm } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import { BTN } from '../../src/shared/movement.ts';
-import { Client, createRoom, expire, looping, skip, startMatch, status, stubOf, until } from './helpers.ts';
+import { begin, Client, createRoom, expire, looping, skip, startMatch, status, stubOf, until } from './helpers.ts';
 
 describe('reconnect', () => {
   it('a refresh pauses the match, then returns the same seat, view and position', async () => {
@@ -57,7 +57,7 @@ describe('reconnect', () => {
     c.send({ t: 'start' });
     await scheduler.wait(100);
     expect(b.room()!.phase).toBe('ended');
-    b.send({ t: 'start' });
+    await begin(b, c);
     await until(() => c.snapshots.length > 0);
     expect(await looping(id)).toBe(true);
   });

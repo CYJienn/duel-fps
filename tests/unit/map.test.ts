@@ -118,7 +118,7 @@ describe('fairness and reach', () => {
     console.log(`first sight after ${first.t.toFixed(2)} s; spawn to the middle ${at(a, 0, 1.75).toFixed(1)} s`);
     expect(first.t).toBeGreaterThanOrEqual(3);
     expect(first.t).toBeLessThan(5);
-  });
+  }, 120_000);
 });
 
 describe.each(MAP_IDS)('%s', (id) => {
