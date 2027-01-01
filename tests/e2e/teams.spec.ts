@@ -131,7 +131,9 @@ test('friends choose places, swap, watch, and bots fill the rest', async ({ brow
   await dead.screenshot({ path: 'test-results/dead.png' });
   if ((await look(dead)).phase === 'live') {
     await expect(dead.locator('#watch')).toBeVisible();
-    expect(await inGame(dead, 'game.eyes.seat !== game.seat && Math.floor(game.eyes.seat / 5) === Math.floor(game.seat / 5)')).toBe(true);
+    // Through the eyes of a friend. A bot can also have shot the whole team by now: then there are no eyes left, and the bomb is shown.
+    expect(await inGame(dead, `game.eyes ? game.eyes.seat !== game.seat && Math.floor(game.eyes.seat / 5) === Math.floor(game.seat / 5)
+      : [...game.views.values()].every((v) => !v.alive || Math.floor(v.seat / 5) !== Math.floor(game.seat / 5))`)).toBe(true);
   }
   // The body has gone, and a cross on the small map of both teams shows where it was.
   const fell = dead === c ? 0 : 5;
