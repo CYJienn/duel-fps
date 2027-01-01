@@ -53,7 +53,8 @@ describe.each(MAP_IDS)('the decoration for Chinese New Year on %s', (id) => {
     for (const [x, y, z, yaw] of [...plan.doors, ...plan.papers, ...plan.years] as [number, number, number, number][]) {
       const out: Vec3 = [Math.sin(yaw), 0, Math.cos(yaw)];
       const wall = trace(map.solids, [x + out[0], y, z + out[2]], [-out[0], 0, -out[2]], 2);
-      expect(wall!.dist, `${x}, ${z}`).toBeGreaterThan(0.85);
+      // Doors lie up to 17 centimetres deep in the wall that stops the players.
+      expect(wall!.dist, `${x}, ${z}`).toBeGreaterThan(0.81);
       expect(wall!.dist, `${x}, ${z}`).toBeLessThan(1.15);
     }
   });

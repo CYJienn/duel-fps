@@ -248,6 +248,12 @@ Damage is multiplied by 4 for the head, 1.25 for the stomach and 0.75 for the le
 
 Mouse sensitivity, keys, volume, headphones or speakers, graphics (Low, Medium, High), crosshair colour, and less shake and flash. They are on the first page, in practice, in the lobby and on the **Esc** screen, and are kept in your browser.
 
+| Graphics | What you see |
+|---|---|
+| Low (phones and simple chips start here) | The full maps with their light, stains and rust. Fewer dots, no moving shadows, no reflections in the floor, no sunbeams |
+| Medium | All of it: shadows, reflections in floors and puddles, sunbeams with dust, shade in corners |
+| High | The same, sharper |
+
 ---
 
 ## Set it up on your computer
@@ -413,7 +419,7 @@ flowchart LR
 - **Recoil and inaccuracy are separate.** Recoil is a fixed pattern you can learn. Inaccuracy is a random cone that grows when you move, jump or keep firing.
 - **A bot is a player without a browser.** It runs on the server ([src/server/bot/](src/server/bot/)), gets only what a player could see and hear, and its key presses go through the same code as yours. Its four levels differ in reaction time, aim, recoil control and habits.
 - **The server sleeps** when a match ends or the room is empty, which keeps it within the free plan.
-- **The light is baked** in Blender, so the map looks realistic without heavy work for the graphics chip.
+- **The light is baked** in Blender, so the map looks realistic without heavy work for the graphics chip. Stains, rust, cracks and puddles are laid over it by the place in the world, so no two walls look the same ([src/client/render/surface.ts](src/client/render/surface.ts)), and the floor shows a second picture of the world ([mirror.ts](src/client/render/mirror.ts)).
 
 All values for movement, weapons, rounds, bots, sound and light are in [src/shared/config.ts](src/shared/config.ts).
 
@@ -425,7 +431,7 @@ All values for movement, weapons, rounds, bots, sound and light are in [src/shar
 src/client/       graphics, input, sound and menus
 src/server/       Worker, the MatchRoom Durable Object and the bots
 src/shared/       movement, collision, weapons, rules and messages, used by both sides
-public/assets/    the finished files the game loads. A player downloads 17 MB once, and 11 to 18 MB for each map
+public/assets/    the finished files the game loads. A player downloads 18 MB once, and 15 to 22 MB for each map
 assets-src/       original downloads. Their licences allow sharing them, see CREDITS.md
 tests/            unit, room and two-browser tests
 tools/            art and sound pipeline, scripted players, delay simulator, picture tool
@@ -479,12 +485,15 @@ Run these in Git Bash, from the project folder. `<work>` is the full path of an 
 | What | Command |
 |---|---|
 | A new map from its plan | `node tools/maps/plan.ts <harbour or oldtown>`, then `node tools/maps/check.ts <the same>` |
-| Map and its light | `sh tools/bake/bake.sh <depot, harbour or oldtown> <work>` |
+| Map and its light | `sh tools/bake/bake.sh <depot, harbour or oldtown> <work> 64` |
+| Stones, slabs and roof tiles of Old Town | `pip install numpy scipy pillow`, then `python tools/bake/patterns.py`, then the map |
+| Stains, scuffs and cracks for all surfaces | `python tools/bake/wear.py <work>` |
+| Picture behind the menus | `LOOK_MAP=depot node tools/look/run.mjs tools/look/menu.json <work> 1600 900 high`, then save `m2.png` as `public/assets/menu.webp` |
 | Guns | `node tools/import-guns.mjs <work>`, then `node tools/optimise-assets.mjs model <work>/rifle.glb rifle` and the same for `pistol` |
 | Knife and red dot sight | `blender -b --factory-startup -P tools/bake/build_gear.py -- <work>`, then `node tools/optimise-assets.mjs model <work>/gear.glb gear` |
 | Sniper and machine gun | `blender -b --factory-startup -P tools/bake/build_arms.py -- <work>`, then `node tools/optimise-assets.mjs model <work>/arms.glb arms` |
-| Soldier and arms | `blender -b --factory-startup -P tools/bake/build_soldier.py -- <copy of assets-src/opponent> <work>/soldier.glb`, then `node tools/optimise-assets.mjs model <work>/soldier.glb soldier` |
-| The woman | `blender -b --factory-startup -P tools/bake/build_woman.py -- <a folder with copies of assets-src/opponent and assets-src/opponent-female> <work>/woman.glb`, then `node tools/optimise-assets.mjs model <work>/woman.glb woman` |
+| Soldier, arms and gloves | `pip install numpy scipy pillow scikit-image`, then `blender -b --factory-startup -P tools/bake/build_soldier.py -- <copy of assets-src/opponent> <work>/soldier.glb`, then `node tools/optimise-assets.mjs model <work>/soldier.glb soldier` |
+| The woman | `blender -b --factory-startup -P tools/bake/build_woman.py -- <the folder in which the soldier was built, with a copy of assets-src/opponent-female> <work>/woman.glb`, then `node tools/optimise-assets.mjs model <work>/woman.glb woman` |
 | Hair | `blender -b --factory-startup -P tools/bake/build_hair.py -- <copy of assets-src/opponent> <assets-src/hair> <work>/hair.glb`, then `node tools/optimise-assets.mjs model <work>/hair.glb hair` |
 | Fire and smoke of explosions | `pip install numba numpy pillow`, then `python tools/bake/explosion.py <work> 120` |
 | Papers for Chinese New Year | `python tools/bake/festive.py <a font with Chinese characters>` |
@@ -519,7 +528,7 @@ Run these in Git Bash, from the project folder. `<work>` is the full path of an 
 
 - How it feels with a real mouse, also when aiming and in practice, and how the sounds feel to a person.
 - Changed keys on a real keyboard and mouse with side buttons. The tests press them by program.
-- The frame rate in a normal game window. Measured without a window on an RTX 4050, a frame takes 3 to 8 ms. On Intel UHD graphics it takes about 13 ms on Low, and too long for 60 FPS on Medium and High.
+- The frame rate in a normal game window. Measured without a window on an RTX 4050, a frame took 3 to 8 ms, and on Intel UHD graphics about 13 ms on Low. That was before the real look of 1 January 2027: it has not been measured on a graphics chip since.
 - A battle with ten real people, and playing on a real phone. The tests use a phone screen and fingers simulated by the browser.
 - How hard the four bot levels feel to a person. They were set by measuring, not by people playing against them.
 - Two players on different internet connections.

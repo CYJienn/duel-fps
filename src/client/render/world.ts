@@ -6,6 +6,9 @@ import type { MapAssets } from './assets.ts';
 import { Festive } from './festive.ts';
 import { breathe, captureProbes, captureReflections, easeKeyLight, lampLight, lightFrom, LIGHTMAP_SCALE, newKeyLight, sunOf } from './lighting.ts';
 import { Marking } from './marking.ts';
+import { Mirror } from './mirror.ts';
+import { Shafts } from './shafts.ts';
+import { age } from './surface.ts';
 
 interface Slant {
   side: THREE.Vector3;
@@ -44,6 +47,11 @@ export class World {
   /** Lids over everything that is cut off for the view from above, so that nobody looks into hollow walls. */
   private lids: THREE.InstancedMesh | null = null;
 
+  /** The reflection in the floor. */
+  readonly mirror = new Mirror();
+  /** Sunbeams in the dust. */
+  readonly shafts = new Shafts();
+
   /** Lanterns and papers for Chinese New Year. */
   readonly festive = new Festive();
 
@@ -56,7 +64,7 @@ export class World {
     key.shadow.bias = -0.0008;
     key.shadow.radius = 3;
     this.cover(1.9);
-    this.scene.add(key, key.target, this.marking.group, this.festive.root);
+    this.scene.add(key, key.target, this.marking.group, this.festive.root, this.shafts.root);
   }
 
   /** Takes the last map out and frees the graphics memory it used. */
@@ -75,12 +83,14 @@ export class World {
     scene.environment = null;
     probes?.removeFromParent();
     probes?.dispose();
+    this.shafts.clear();
     this.model = this.probes = null;
     if (scene.background instanceof THREE.Texture) scene.background.dispose();
     scene.background = NIGHT;
     this.blocks?.removeFromParent();
     this.blocks?.dispose();
     this.blocks?.geometry.dispose();
+    for (const o of this.blocks?.children ?? []) if (o instanceof THREE.Mesh) o.geometry.dispose();
     this.blocks = null;
     this.lids?.removeFromParent();
     this.lids?.dispose();
@@ -130,6 +140,12 @@ export class World {
     blocks.castShadow = true;
     blocks.frustumCulled = false;
     scene.add((this.blocks = blocks));
+    // Between two pieces of the ground a dot of the sky could shine through.
+    const [west, north, east, south] = map.bounds;
+    const below = new THREE.Mesh(new THREE.PlaneGeometry(east - west + 4, south - north + 4).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x14161a }));
+    below.position.set((west + east) / 2, -0.04, (north + south) / 2);
+    below.visible = false;
+    blocks.add(below);
   }
 
   /** How dark a player's shadow is: outdoors the sun is gone completely, and the light of the sky stays. */
@@ -144,6 +160,8 @@ export class World {
     this.outdoors(map, sky);
     this.closeTops(map);
     this.model = model.scene;
+    // The ground itself is in the way: it is drawn from both sides.
+    this.mirror.skip = [this.marking.group];
     this.marking.paint(map);
     const lamps: THREE.Object3D[] = [];
     model.scene.traverse((o) => {
@@ -163,11 +181,13 @@ export class World {
       m.lightMapIntensity = LIGHTMAP_SCALE;
       m.aoMapIntensity = 0.8;
       if (this.sun) m.defines = { ...m.defines, SUN_SHADE: LIGHT.sunShade.toFixed(3) };
+      age(gl, map.id, m);
       for (const t of [m.map, m.normalMap, m.roughnessMap]) if (t) t.anisotropy = 8;
       o.receiveShadow = true;
       o.matrixAutoUpdate = false;
       o.updateMatrix();
       if (m.emissive.getHex() !== 0) lamps.push(o);
+      else if (group === 'map' ? /^(floor|flags|letters.*)$/.test(m.name) : !/^(rollershutter|steel$|yellow$|galvanised$|box-|door$)/.test(m.name)) this.mirror.skip.push(o);
     });
     this.scene.add(model.scene);
     this.scene.updateMatrixWorld(true);
@@ -183,6 +203,10 @@ export class World {
     this.scene.environment = captureReflections(gl, this.scene, map.reflections);
     await breathe();
     this.probes = await captureProbes(gl, this.scene, map, lamps);
+    // After the samples of the light, or it would count twice.
+    this.shafts.show(map);
+    // In the picture of the reflections it would stand for the whole world.
+    for (const o of this.blocks?.children ?? []) o.visible = true;
   }
 
   /** The shadow picture covers this many metres to each side. */

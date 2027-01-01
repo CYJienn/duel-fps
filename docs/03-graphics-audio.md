@@ -58,9 +58,23 @@ If Blender is not available in the session, say so and ask the user. Do not sile
 - `tools/look/festive.mjs` finds the places on the drawn walls: ropes with lanterns from wall to wall, papers on flat pieces of wall, with the light that falls there. It leaves out everything that a player could touch, or that hangs between two players who can see each other. `tests/unit/festive.test.ts` checks that again.
 - It costs four draw calls and is only downloaded in rooms that want it (0.2 MB). Fireworks are only in the sky while nobody fights.
 
-### The two outdoor maps (built 30 December 2026)
+### Real surfaces (1 January 2027)
 
-- `sh tools/bake/bake.sh harbour <work folder> 384` (or `oldtown`) runs everything: Blender builds the map from the plan (`tools/bake/outdoor.py`), bakes sun and sky with 384 samples into two pictures of 2048², paints the sky picture, and the files are made small.
+What made the maps look like a game was not the number of triangles. Everything was clean, evenly lit, and nothing reflected.
+
+- **Traces of use** (`src/client/render/surface.ts`). One picture (`wear.webp`, 0.25 MB, drawn by `tools/bake/wear.py`) holds stains, scuffs and cracks. The shader lays it over every baked surface by its place in the world, at several sizes, so no two walls and no two containers look the same: dirt at the foot of walls, water that ran down, rust that starts at chips, render that fell off and shows bricks, paint that flakes off letters and lines, puddles and damp ground outdoors, polish and dust on the hall floor. How much of each: `SURFACE.maps` in the config. On Low it looks into the picture once less.
+- **Reflections in the floor** (`mirror.ts`). The world is drawn a second time as the floor sees it, at 0.4 of the size on Medium and 0.6 on High, and read more or less blurred, pulled long on rough ground. All floors are flat and at height 0, so one picture is enough. Small parts are left out of it. Not on Low and not on phones: there the one reflection for the whole map stays, kept blurred because it has the wrong things in the wrong places.
+- **Sunbeams** (`shafts.ts`) under four skylights of Depot and their twins. In Blender the roof has real holes there, and a lamp whose light all goes one way is the sun (`SUN` and `SUNNY` in `build_map.py`). The same beams are in `lamps/depot.json`, so a player who steps into one gets bright. The dust in the air is faint (`SURFACE.shaft`): it must not hide anybody. Not on Low.
+- **Grading** after AgX (`post.ts`, `GRADE`): AgX alone looks as if there was mist. A little contrast and colour, darker corners, and film grain, which also hides steps in smooth surfaces.
+- **Light on the outline of players** (`LIGHT.outline`): a grey uniform gets lost in front of detailed walls. Everybody gets the same, on every quality, and only from two metres on.
+- **Stones, tiles and brick** in Old Town are our own (`patterns.py`): worked out as heights in metres, with broken edges, moss in the joints and shade in every corner.
+- **The gloves** (`tools/bake/glove.py`) are one distance field round the finger bones of the soldier: seams with stitches, rubber on the knuckles, a leather palm, a cuff with a strap. The mesh comes from it (5,600 triangles in front of the camera, 1,500 on a soldier), and so do colour, relief and shade.
+- **Shade on the soldiers** (`soldiers.shade`): Blender works out how little light reaches the places between pouches and under straps. The head is done without the helmet.
+- **Traps.** Thousands of small parts took all the room of the light picture: each piece needs a margin. So walls and floors have a picture of their own on every map, and small parts get a margin of one pixel. `outdoor.py ... pack` and `build_map.py ... pack` tell the sharpness without baking. A dark plane under the ground, against gaps, ended up in the reflection as if it were the world: it is shown only after that is taken. In Blender, anything that asks for the whole scene again and again (pipes, letters, rounded edges) is made in a scene of its own, or thousands of parts take hours.
+
+### The two outdoor maps (built 30 December 2026, new look 1 January 2027)
+
+- `sh tools/bake/bake.sh harbour <work folder> 64` (or `oldtown`) runs everything: Blender builds the map from the plan (`tools/bake/outdoor.py`), bakes sun and sky into one picture of 3072² for floors and walls and one of 2048² for everything small. With the denoiser 32 to 64 samples are enough (23 to 45 minutes on two processor cores). It paints the sky picture, and the files are made small.
 - **Nothing in the light picture is thinner than 3.2 pixels.** A thinner strip, such as a ledge, got no light at all and turned black.
 - **One light for players and guns: the sun**, or nothing when a wall is in the way. Its shadow only takes the sun away. `LIGHT.sunShade` keeps it from making the shade of a house darker than it is.
 - **`LIGHT.sunExposure`** makes the picture outdoors brighter, like an eye that gets used to the shade. Without it the shade was about half as bright as in Depot and enemies were hard to see there.
@@ -100,7 +114,7 @@ composer.addPass(viewmodelPass);
 
 composer.addPass(new EffectPass(camera,
   new BloomEffect({ mipmapBlur: true, luminanceThreshold: 1 }),
-  new ToneMappingEffect({ mode: ToneMappingMode.AGX })));
+  new ToneMappingEffect({ mode: ToneMappingMode.AGX }), new Grade()));
 // Its own pass: EffectPass reorders effects, so SMAA would run before tone mapping
 composer.addPass(new EffectPass(camera, new SMAAEffect({ preset: SMAAPreset.MEDIUM })));
 ```

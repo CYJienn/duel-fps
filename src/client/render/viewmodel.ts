@@ -66,6 +66,7 @@ export class ViewModel {
   private readonly sleeves: THREE.Mesh[] = [];
   private readonly flash: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private readonly flashLight = new THREE.PointLight(0xffc27a, 0, 3);
+  private readonly fill = new THREE.AmbientLight(0xffffff, LIGHT.gunFill.indoors);
   private readonly key = new THREE.DirectionalLight(0xffffff, 1);
   private readonly light = newKeyLight();
   private readonly lightAim = newKeyLight();
@@ -104,12 +105,13 @@ export class ViewModel {
     this.holder.add(this.flash, this.flashLight);
     this.eye.add(this.holder);
     // A little light everywhere, so the hands can still be seen in the darkest corner.
-    this.scene.add(this.eye, this.key, this.key.target, new THREE.AmbientLight(0xffffff, LIGHT.gunFill));
+    this.scene.add(this.eye, this.key, this.key.target, this.fill);
     this.scene.visible = false;
   }
 
-  /** The light and the reflections of the map around us. */
-  setPlace(reflections: THREE.Texture | null, probes: LightProbeGridWebGL): void {
+  /** The light and the reflections of the map around us. fill: how much light there is even in the darkest corner. */
+  setPlace(reflections: THREE.Texture | null, probes: LightProbeGridWebGL, fill: number): void {
+    this.fill.intensity = fill;
     this.scene.environment = reflections;
     this.probes?.removeFromParent();
     this.probes = probes;

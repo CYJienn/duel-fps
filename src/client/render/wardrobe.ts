@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
-import { TEAM, type Team } from '../../shared/config.ts';
+import { LIGHT, TEAM, type Team } from '../../shared/config.ts';
 import { BANDS, EYE_COLOURS, GUN_COLOURS, HAIR_COLOURS, HAIRS, SHIRTS, SHOES, SKINS, type BodyKind, type Look, type Paint } from '../../shared/look.ts';
 
 /** The colour of each team, on armbands, helmets, names and the small map. */
@@ -90,12 +90,21 @@ const SHINE = 'reflectedLight.directSpecular += irradiance * specularBRDF * mate
 const soften = (fragment: string): string => fragment.replace('#include <lights_physical_pars_fragment>', THREE.ShaderChunk.lights_physical_pars_fragment
   .replace(SHINE, `${SHINE}\n\tirradiance = saturate( ( dot( geometryNormal, directLight.direction ) + 0.4 ) / 1.4 ) * directLight.color;`));
 
+/**
+ * Walls are full of detail, and a grey uniform would get lost in front of them. So the outline of every body catches a little more
+ * light than it really would, and more of it the further away somebody is. Everybody gets the same, on every quality.
+ */
+const EDGE = `
+	float outline = pow( 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ), 2.5 );
+	outgoingLight += vec3( 0.92, 0.97, 1.0 ) * outline * ${LIGHT.outline.toFixed(3)} * smoothstep( 2.0, 12.0, length( vViewPosition ) );`;
+
 /** Adds uniforms and some lines right after the picture of the surface has been read. */
 function edit(m: Standard, name: string, uniforms: Record<string, THREE.IUniform>, declare: string, code: string, vertex?: readonly [string, string], soft = false): void {
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${declare}`)
-      .replace('#include <map_fragment>', `#include <map_fragment>\n{ float light = dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );\n${code}\n}`);
+      .replace('#include <map_fragment>', `#include <map_fragment>\n{ float light = dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );\n${code}\n}`)
+      .replace('#include <opaque_fragment>', `${EDGE}\n#include <opaque_fragment>`);
     if (soft) shader.fragmentShader = soften(shader.fragmentShader);
     if (vertex) shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${vertex[0]}`).replace('#include <uv_vertex>', `#include <uv_vertex>\n${vertex[1]}`);
   };
@@ -189,8 +198,12 @@ function paintCloth(m: Standard, team: Team | null, look: Look): void {
         float isShirt = step( abs( vWear.x - 1.0 ), 0.5 );
         diffuseColor.rgb = mix( diffuseColor.rgb, shirt.rgb * ( 0.35 + 0.65 * fold ), 0.92 * shirt.a * isShirt );
         diffuseColor.rgb = mix( diffuseColor.rgb, shoes.rgb * ( 0.3 + 0.7 * fold ), 0.94 * shoes.a * step( abs( vWear.x - 2.0 ), 0.5 ) );
-        // A knitted band over the sleeve, with a darker edge.
-        float ring = ( vWear.y - 0.82 ) / 0.07;
+        // The threads of the cloth, as long as one of them is wider than a dot on screen.
+        vec2 threads = vMapUv * 820.0;
+        float fine = 1.0 - smoothstep( 0.22, 0.55, max( fwidth( threads.x ), fwidth( threads.y ) ) );
+        diffuseColor.rgb *= 1.0 + 0.26 * fine * ( sin( threads.x * 6.2832 ) * sin( threads.y * 6.2832 ) + 0.35 * sin( ( threads.x + threads.y ) * 3.1416 ) );
+        // A knitted band over the sleeve, with a darker edge. The cuff of the glove begins behind it.
+        float ring = ( vWear.y - 0.715 ) / 0.055;
         float knit = 0.78 + 0.22 * sin( vWear.y * 260.0 );
         vec3 band_ = wrist.rgb * knit * ( 0.75 + 0.25 * fold ) * ( 1.0 - 0.55 * smoothstep( 0.8, 1.0, abs( ring ) ) );
         float isBand = wrist.a * isShirt * step( abs( ring ), 1.0 );

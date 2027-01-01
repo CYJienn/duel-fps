@@ -204,7 +204,8 @@ html, body { margin: 0; height: 100%; background: #101316; color: var(--ink); ov
 #debug { position: absolute; left: 12px; top: 8px; margin: 0; padding: 8px 10px; background: #000a; font: 12px/1.45 ui-monospace, Consolas, monospace; }
 #screen { position: fixed; inset: 0; z-index: 3; display: grid; place-items: center; padding: 20px; overflow: auto; }
 #screen:empty { display: none; }
-#screen.solid { background: radial-gradient(circle at 50% 30%, #20272c, #0e1113 70%); }
+/* A picture of Depot from the game itself (tools/look/menu.json), dark enough to read in front of it. */
+#screen.solid { background: radial-gradient(ellipse at 50% 45%, #0c0f11b3 0 30%, #0c0f1140 75%, #0c0f1199), linear-gradient(#0c0f1140, #0c0f1140), url('/assets/menu.webp') 62% 50% / cover #0e1113; }
 #screen.dim { background: #0009; }
 /* The soldier stands to the right of this page, or above it on a narrow screen. */
 #screen.aside { place-items: center start; padding-left: max(20px, 7vw); touch-action: none; }

@@ -216,6 +216,8 @@ tools/demo/               7  plays a scripted match and films it for the demo vi
 tools/assets/download.mjs 4  downloads the free files again and checks them
 tools/bake/build_map.py   4  builds the look of Depot and bakes its light
 tools/bake/outdoor.py     9  the same for Harbour and Old Town, with sun and sky. kit.py and patterns.py belong to it
+tools/bake/wear.py       13  stains, scuffs and cracks for every surface
+tools/bake/glove.py      13  the gloves, shaped round the finger bones. build_soldier.py starts it
 tools/bake/build_soldier.py  4  soldier, animation clips, first-person arms and gloves
 tools/bake/build_woman.py 12  the woman, on the skeleton of the soldier. soldiers.py belongs to it
 tools/bake/build_gear.py  8  the knife and the red dot sight
@@ -983,6 +985,33 @@ You sent two lists. What was done:
 **Tests in the cloud, on the final code:** 294 unit tests, 58 server tests, and all 43 browser tests in one run (`DUEL_NO_PICTURE=1`). New are tests for the room (ready, guests, new host, removing somebody), the view from above, armour without a helmet, the bomb of a team that is down, the fuse in the hand, and that no lantern hangs between two players. Real pictures of all three maps, the decoration, the explosions, the flash and the view from above, on laptop and phone, were looked at one by one. The demo video was filmed again: 31 s, 3.8 MB.
 
 **Not tested:** the frame rate on a real graphics chip, a real phone, several real people in one match. **Limits:** whoever was removed from a room can come back with another browser. A first start on Depot downloads 37 MB, 4 MB more than before.
+
+### Hyper-realistic look (1 January 2027, afternoon)
+
+You asked for every detail of the design to look real, made with Blender and at no cost. Everything new is our own work; nothing was downloaded.
+
+| Part | Before | Now |
+|---|---|---|
+| Surfaces | Clean, the same everywhere | Stains, dust, cracks, water marks, rust from chips, paint that is walked off. Every wall and every container has its own |
+| Floor | Dull | It reflects the world. Puddles and damp ground outdoors, polished concrete in Depot |
+| Old Town | Flat walls with painted-on windows, drawn stones | Window openings with glass, frames and curtains, slatted shutters, sills, flower boxes, iron railings, boarded doors, corner stones, render that fell off and shows bricks, single roof tiles, gutters, chimneys, aerials, ivy, cables, a church clock, iron covers in the street. Stones with broken edges and moss |
+| Harbour | Plain boxes | Recessed gates with guide rails and lamps, doors with a window, old panes (some broken), coolers, grilles, ladders, cable tubes. Containers with cast corners, numbers, weight, and the names of lines that do not exist. Portholes and depth marks on the ship, crane rails and drains in the ground |
+| Depot | Evenly bright | Sun falls through four roof windows and their twins, with the shadows of the bars on the floor and dust in the air. Air ducts, roof girders, sprinkler pipes, a crane with its hook, numbered gates with signal lamps, green exit signs, fire extinguishers, joints between the concrete plates, stencils and nails on the crates |
+| Hands | Knitted mittens | Tactical gloves: seams, rubber on the knuckles, leather palm, strap. Soldiers wear them too |
+| Soldiers | Evenly lit | Shade between pouches, under straps and in folds, woven cloth up close |
+| Picture | A little misty | Graded like a photograph, with fine grain |
+
+**Fair play.** Nothing of this stops a bullet or a step: the solid map is the same file as before. New parts are thinner than the space a player leaves to a wall, or hang above every head. Detailed walls hide a grey uniform better, so every player gets a faint edge of light, the same on every quality. The dust in the sunbeams is too thin to hide in. In Depot both teams have the same sunbeams.
+
+**On a phone and on Low:** the new maps, gloves and traces of use are there, without reflections in the floor and sunbeams.
+
+**Size.** A first start on Depot downloads 39 MB instead of 37 MB, on Old Town 37 MB, on Harbour 33 MB. On Medium a picture has up to 740,000 triangles on Depot, which is a little over the target of 700,000; the reflection is about 250,000 of them.
+
+**Found on the way and repaired:** the mirror saw only the underside of the floor, because it is drawn from both sides. A plane under the ground turned all metal black, because it was in the picture of the reflections. In one place a paper for the New Year would have hung behind a container.
+
+**Tests in the cloud:** 295 unit tests, 58 server tests and 43 browser tests. In the full run one browser test failed: a bot had shot the whole team, so the dead player had no friend's eyes to look through, which the test did not expect. It was the test, not the game; corrected, it passed three times. Pictures of all three maps on High, Medium and Low, of both soldiers, all guns and the New Year decoration were looked at one by one. `--gaps` found no holes: what differs is doors that lie up to 17 cm deep in a wall, and things on the walls.
+
+**Not tested:** the frame rate. There is no graphics chip in the cloud, and the reflection is a second, smaller picture of the world in every frame. If it is too slow: **F4** or the settings, Low. **Limits:** a bullet mark on a deep door lies where the wall would be, up to 17 cm in front of it. The guns themselves are the same models as before.
 
 ---
 

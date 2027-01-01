@@ -108,3 +108,115 @@ def material(body, folder, prefix, kind, name, flags=FLAGS, head=None):
     m.use_backface_culling = True
     m.name = f'{name}-{kind}'
     return m
+
+
+def shade(body, folder, size=1024, samples=48, reach=0.16):
+    """
+    Works out how little light reaches the places between pouches, under straps and in folds, and puts it into the red part of the
+    roughness picture, and a little into the colour. The head is done without the helmet, because somebody may not wear one.
+    """
+    scene = bpy.context.scene
+    scene.world.light_settings.distance = reach
+    scene.cycles.samples = samples
+    parts = list(body.data.materials)
+    helmet = next((i for i, m in enumerate(parts) if m.name.endswith('helmet')), -1)
+    found = {}
+    import bmesh
+    for bare in (True, False):
+        ob = body.copy()
+        ob.data = body.data.copy()
+        ob.parent = None
+        ob.matrix_world = body.matrix_world
+        ob.modifiers.clear()
+        scene.collection.objects.link(ob)
+        if bare:
+            bm = bmesh.new()
+            bm.from_mesh(ob.data)
+            bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.material_index == helmet], context='FACES')
+            bm.to_mesh(ob.data)
+            bm.free()
+        nodes = []
+        for i, m in enumerate(parts):
+            t = m.node_tree.nodes.new('ShaderNodeTexImage')
+            t.image = bpy.data.images.new(f'shade-{i}-{bare}', size, size, float_buffer=True)
+            t.image.colorspace_settings.name = 'Non-Color'
+            m.node_tree.nodes.active = t
+            nodes.append((m, t))
+        hidden = body.hide_render
+        body.hide_render = True
+        bpy.ops.object.select_all(action='DESELECT')
+        ob.select_set(True)
+        bpy.context.view_layer.objects.active = ob
+        bpy.ops.object.bake(type='AO', margin=12, use_clear=True)
+        body.hide_render = hidden
+        for i, (m, t) in enumerate(nodes):
+            if (i == helmet) != bare:
+                a = np.empty(size * size * 4, np.float32)
+                t.image.pixels.foreach_get(a)
+                found[m.name] = blur(a.reshape(size, size, 4)[:, :, :1], 1)
+            m.node_tree.nodes.remove(t)
+        bpy.data.objects.remove(ob)
+    for m in parts:
+        bsdf = next(n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
+        paint = bsdf.inputs['Base Color'].links[0].from_node
+        orm = bsdf.inputs['Roughness'].links[0].from_node.inputs[0].links[0].from_node
+        for node, what in ((paint, 'colour'), (orm, 'rough')):
+            w, h = node.image.size
+            a = np.empty(w * h * 4, np.float32)
+            node.image.pixels.foreach_get(a)
+            a = a.reshape(h, w, 4)
+            k = max(1, w // size)
+            # Where nothing was measured there is no surface.
+            s = np.clip(np.kron(found[m.name][:, :, 0], np.ones((k, k), np.float32))[:h, :w], 0, 1)
+            s = np.where(s > 0.002, s, 1)[:, :, None]
+            rgb = a[:, :, :3] * (0.62 + 0.38 * s) if what == 'colour' else np.concatenate([np.clip(0.06 + s * 1.05, 0, 1), a[:, :, 1:3]], 2)
+            node.image = write(os.path.join(folder, f'{m.name}-{what}-shade'), rgb, what == 'colour')
+    print('[bake] shade of', body.name, {k: round(float(v.mean()), 2) for k, v in found.items()}, flush=True)
+
+
+def gloves(body, folder, stuff, shift=0.0):
+    """
+    Puts the gloves of glove.py on a whole soldier instead of the hands from the file. build_soldier.py has saved them with fewer
+    corners. shift: how far the hands of this body are nearer to its middle.
+    """
+    import bmesh
+    import mathutils
+    data = np.load(os.path.join(folder, 'glove-far.npz'), allow_pickle=True)
+    names = {g.index: g.name for g in body.vertex_groups}
+    hand = lambda n: ' Hand' in n or 'Finger' in n
+    bm = bmesh.new()
+    bm.from_mesh(body.data)
+    layer = bm.verts.layers.deform.active
+    mine = {v for v in bm.verts if sum(w for g, w in v[layer].items() if hand(names[g])) > 0.5}
+    # What is left of the old hand lies inside the cuff.
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if all(v in mine for v in f.verts)], context='FACES')
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
+    bm.to_mesh(body.data)
+    bm.free()
+    back = body.matrix_world.inverted()
+    new = []
+    for side in 'RL':
+        me = bpy.data.meshes.new('glove-' + side)
+        s = -1 if side == 'R' else 1
+        v, tri, uv = data['v'].copy(), data['tri'], data['uv']
+        v[:, 0] = np.abs(v[:, 0]) * s - s * shift
+        if side == 'L':
+            tri, uv = tri[:, ::-1], uv[:, ::-1]
+        me.from_pydata([back @ mathutils.Vector(p) for p in v.tolist()], [], tri.tolist())
+        me.uv_layers.new(name=body.data.uv_layers[0].name).data.foreach_set('uv', uv.reshape(-1).astype(np.float32))
+        me.materials.append(stuff)
+        me.shade_smooth()
+        o = bpy.data.objects.new('glove-' + side, me)
+        o.matrix_world = body.matrix_world
+        bpy.context.scene.collection.objects.link(o)
+        for i, w in enumerate(data['w']):
+            for k, x in w.items():
+                name = f'Bip01 {side} {k}'
+                (o.vertex_groups.get(name) or o.vertex_groups.new(name=name)).add([i], x, 'REPLACE')
+        new.append(o)
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in (*new, body):
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = body
+    bpy.ops.object.join()
+    print('[bake] gloves on', body.name, len(data['tri']), 'triangles each', flush=True)

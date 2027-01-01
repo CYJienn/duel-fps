@@ -72,6 +72,8 @@ def crate(s):
         ob = lib.box('board', a, b, M['wood'], bevel=0.005, density=0.8, metres=1.5)
         board_uv(ob, a, b)
         parts.append(ob)
+    if 'letters-dark' in M:
+        crate_details(lo, hi)
 
 
 def board_uv(ob, a, b):
@@ -110,6 +112,100 @@ def container(s, mats):
                 add('rail', (lo[0] + w, a, z), (hi[0] - w, b, z + w), other, density=0.5)
             for x in (lo[0], hi[0] - w):
                 add('rail', (x, a, lo[2] + w), (x + w, b, hi[2] - w), other, density=0.5)
+        container_details((lo[0], y0, lo[2]), (hi[0], y1 - 0.01, hi[2]), other, skip, 'letters')
+
+
+class Face:
+    """One side of a box. u runs along it from a to b, y up, and out away from it."""
+
+    def __init__(self, name, line, a, b):
+        self.name, self.line, self.a, self.b = name, line, a, b
+        self.along_x = name in ('north', 'south')
+        self.out = 1 if name in ('south', 'east') else -1
+        # On which end text begins, for somebody who stands in front of it.
+        self.right = 1 if name in ('south', 'west') else -1
+
+    def point(self, u, y, out):
+        w = self.line + self.out * out
+        return (u, y, w) if self.along_x else (w, y, u)
+
+    def flat(self, u0, u1, y0, y1, out, mat, density=0.2):
+        """Only the front: for marks that are thinner than paint."""
+        p, q = self.point(min(u0, u1), y0, 0), self.point(max(u0, u1), y1, out)
+        add('plate', [min(p[i], q[i]) for i in range(3)], [max(p[i], q[i]) for i in range(3)], mat,
+            skip=[s for s in ('north', 'south', 'west', 'east', 'top', 'bottom') if s != self.name], density=density)
+
+    def plate(self, u0, u1, y0, y1, out, mat, start=0.0, density=0.35, **kw):
+        p, q = self.point(min(u0, u1), y0, start), self.point(max(u0, u1), y1, out)
+        back = {'north': 'south', 'south': 'north', 'west': 'east', 'east': 'west'}[self.name]
+        add('plate', [min(p[i], q[i]) for i in range(3)], [max(p[i], q[i]) for i in range(3)], mat, skip=[back], density=density, **kw)
+
+
+CODES = random.Random(41)
+# None of these lines exists.
+NAMES = ('OSTHAVN', 'VANTARO', 'KESTREL LINE', 'SALTWIND', None)
+
+
+def container_details(lo, hi, mat, hidden, letters):
+    """Cast corners, doors with their bars, the number and the name of the line."""
+    x0, y0, z0, x1, y1, z1 = *lo, *hi
+    along_x = x1 - x0 >= z1 - z0
+    code = f"{CODES.choice(('MRDU', 'OSHU', 'VNTU', 'KSTU'))} {CODES.randrange(100000, 999999)} {CODES.randrange(10)}"
+    name = CODES.choice(NAMES)
+    faces = [Face('north', z0, x0, x1), Face('south', z1, x0, x1), Face('west', x0, z0, z1), Face('east', x1, z0, z1)]
+    for f in faces:
+        if f.name in hidden:
+            continue
+        for u, t in ((f.a, 1), (f.b, -1)):
+            for y in (y0, y1 - 0.13):
+                f.plate(u, u + t * 0.17, y, y + 0.12, 0.006, mat, density=0.3)
+                f.flat(u + t * 0.05, u + t * 0.125, y + 0.035, y + 0.085, 0.0075, 'black')
+        end = f.b if f.right == 1 else f.a
+        long = f.b - f.a
+        if f.along_x == along_x:
+            sign(code, f.point(end - f.right * 0.85, y1 - 0.36, -0.0285), 0.11, f.name, letters)
+            sign('MAX. GROSS 30 480 KG', f.point(end - f.right * 0.80, y1 - 0.53, -0.0285), 0.05, f.name, letters)
+            if name:
+                sign(name, f.point((f.a + f.b) / 2, y0 + (y1 - y0) * 0.45, -0.0285), min(0.5, long / len(name) * 0.72), f.name, letters)
+            continue
+        # The doors.
+        w = 0.12
+        f.plate((f.a + f.b) / 2 - 0.02, (f.a + f.b) / 2 + 0.02, y0 + w, y1 - w, -0.012, 'black', start=-0.03)
+        for q in (0.16, 0.38, 0.62, 0.84):
+            u = f.a + w + (long - 2 * w) * q
+            tube(f.point(u, y0 + 0.08, -0.006), f.point(u, y1 - 0.10, -0.006), 0.015, 'galvanised', 7)
+            for y in (y0 + 0.20, y0 + 0.75, y1 - 0.75, y1 - 0.22):
+                f.plate(u - 0.032, u + 0.032, y - 0.028, y + 0.028, 0.006, 'galvanised', start=-0.026, density=0.25)
+            f.plate(u - 0.02, u + 0.20, y0 + 1.02, y0 + 1.055, 0.012, 'galvanised', start=-0.008)
+        for u in (f.a + w, f.b - w):
+            for i in range(4):
+                y = y0 + w + 0.15 + (y1 - y0 - 2 * w - 0.3) * i / 3
+                f.plate(u - 0.045, u + 0.045, y - 0.045, y + 0.045, 0.004, mat, start=-0.02, density=0.25)
+        u = (f.a + f.b) / 2 + f.right * long * 0.24
+        sign(code[:4], f.point(u, y1 - 0.40, -0.0285), 0.10, f.name, letters)
+        sign(code[5:], f.point(u, y1 - 0.56, -0.0285), 0.10, f.name, letters)
+        f.plate(u - 0.13, u + 0.13, y0 + 1.25, y0 + 1.44, -0.018, 'galvanised', start=-0.027)
+
+
+STENCILS = ('FRAGILE', 'THIS SIDE UP', 'KEEP DRY', 'HANDLE WITH CARE')
+
+
+def crate_details(lo, hi):
+    """Nails in the boards, and what was sprayed on through a stencil."""
+    w = 0.11
+    for f in (Face('north', lo[2], lo[0], hi[0]), Face('south', hi[2], lo[0], hi[0]), Face('west', lo[0], lo[2], hi[2]), Face('east', hi[0], lo[2], hi[2])):
+        for u in (f.a + 0.055, f.b - 0.055):
+            for y in (lo[1] + 0.035, lo[1] + 0.075, hi[1] - 0.075, hi[1] - 0.035):
+                for du in (-0.022, 0.022):
+                    f.flat(u + du - 0.0035, u + du + 0.0035, y - 0.0035, y + 0.0035, 0.0012, 'steel', density=0.1)
+        if f.b - f.a < 0.8:
+            continue
+        roll, mid = CODES.random(), (f.a + f.b) / 2
+        if roll < 0.55:
+            text = CODES.choice(STENCILS)
+            sign(text, f.point(mid, (lo[1] + hi[1]) / 2 + CODES.uniform(-0.12, 0.2), -0.0265), min(0.11, (f.b - f.a - 2 * w) / len(text) * 1.15), f.name, 'letters-dark')
+        if roll > 0.35:
+            sign(f'{CODES.randrange(100, 999)}-{CODES.randrange(10, 99)}', f.point(f.a + (f.b - f.a) * (0.3 if f.right == 1 else 0.7), lo[1] + 0.26, -0.0265), 0.075, f.name, 'letters-dark')
 
 
 # ---- Real props
@@ -167,28 +263,39 @@ def place(ob, at, turn=0.0, scale=(1, 1, 1), density=0.5, tilt=0.0):
 def tube(a, b, r, mat, sides=10):
     """A straight pipe between two game points."""
     A, B = mathutils.Vector((a[0], -a[2], a[1])), mathutils.Vector((b[0], -b[2], b[1]))
-    bpy.ops.mesh.primitive_cylinder_add(vertices=sides, radius=r, depth=(B - A).length, location=(A + B) / 2, rotation=(B - A).to_track_quat('Z', 'Y').to_euler(), end_fill_type='NOTHING')
-    ob = bpy.context.object
-    ob.data.transform(ob.matrix_world)
-    ob.matrix_world = mathutils.Matrix()
-    ob.data.materials.append(M[mat])
-    ob.data.shade_smooth()
+    turn = (B - A).to_track_quat('Z', 'Y')
+    ring = [turn @ mathutils.Vector((r * math.cos(2 * math.pi * i / sides), r * math.sin(2 * math.pi * i / sides), 0)) for i in range(sides)]
+    me = bpy.data.meshes.new('tube')
+    me.from_pydata([A + v for v in ring] + [B + v for v in ring], [], [(i, (i + 1) % sides, sides + (i + 1) % sides, sides + i) for i in range(sides)])
+    uv, long = me.uv_layers.new(name='UVMap').data, (B - A).length
+    for i in range(sides):
+        for k, (u, v) in enumerate(((i, 0), (i + 1, 0), (i + 1, long), (i, long))):
+            uv[i * 4 + k].uv = (u / sides, v)
+    me.materials.append(M[mat])
+    me.shade_smooth()
+    ob = bpy.data.objects.new('tube', me)
+    bpy.context.scene.collection.objects.link(ob)
     ob['density'] = 0.5
     parts.append(ob)
 
 
 def sign(text, at, height, facing, mat='ink'):
     """Letters painted on a wall. facing is the direction the wall looks towards."""
+    # They become a mesh in a scene of their own. In the large one Blender would go through everything for each word.
+    desk = bpy.data.scenes.get('desk') or bpy.data.scenes.new('desk')
     c = bpy.data.curves.new('sign', 'FONT')
     c.body, c.size, c.align_x, c.align_y = text, height * 1.4, 'CENTER', 'CENTER'
+    # Round letters need few corners at this size.
+    c.resolution_u = 4 if height > 0.3 else 2
     ob = bpy.data.objects.new('sign', c)
-    bpy.context.scene.collection.objects.link(ob)
+    desk.collection.objects.link(ob)
+    layer = desk.view_layers[0]
+    layer.update()
+    me = bpy.data.meshes.new_from_object(ob.evaluated_get(layer.depsgraph))
     turn = {'south': 0, 'east': 90, 'north': 180, 'west': 270}[facing]
-    ob.matrix_world = mathutils.Matrix.Translation((at[0], -at[2], at[1])) @ mathutils.Matrix.Rotation(math.radians(turn), 4, 'Z') @ mathutils.Matrix.Rotation(math.radians(90), 4, 'X')
-    bpy.context.view_layer.update()
-    me = bpy.data.meshes.new_from_object(ob.evaluated_get(bpy.context.evaluated_depsgraph_get()))
-    me.transform(ob.matrix_world)
+    me.transform(mathutils.Matrix.Translation((at[0], -at[2], at[1])) @ mathutils.Matrix.Rotation(math.radians(turn), 4, 'Z') @ mathutils.Matrix.Rotation(math.radians(90), 4, 'X'))
     bpy.data.objects.remove(ob)
+    bpy.data.curves.remove(c)
     new = bpy.data.objects.new('sign', me)
     bpy.context.scene.collection.objects.link(new)
     me.materials.clear()

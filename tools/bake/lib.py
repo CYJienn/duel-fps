@@ -168,8 +168,14 @@ def box(name, lo, hi, material, skip=(), bevel=0.0, density=1.0, metres=2.0, top
 
 
 def apply_modifiers(ob):
-    deps = bpy.context.evaluated_depsgraph_get()
+    # On a desk of its own. In the large scene Blender would go through thousands of objects for each of them.
+    desk = bpy.data.scenes.get('desk') or bpy.data.scenes.new('desk')
+    desk.collection.objects.link(ob)
+    layer = desk.view_layers[0]
+    layer.update()
+    deps = layer.depsgraph
     me = bpy.data.meshes.new_from_object(ob.evaluated_get(deps), preserve_all_data_layers=True, depsgraph=deps)
+    desk.collection.objects.unlink(ob)
     ob.modifiers.clear()
     ob.data = me
 
@@ -222,8 +228,8 @@ def islands(me, uv):
         label = now
 
 
-def pack_lightmap(objects, size, texels_per_metre=40, padding=4):
-    """Joins everything and gives it a second set of texture coordinates without overlaps."""
+def pack_lightmap(objects, size, texels_per_metre=40, padding=4, least=3.2):
+    """Joins everything and gives it a second set of texture coordinates without overlaps. least: no piece is thinner than so many pixels."""
     start = time.time()
     bpy.ops.object.select_all(action='DESELECT')
     for ob in objects:
@@ -261,7 +267,7 @@ def pack_lightmap(objects, size, texels_per_metre=40, padding=4):
     used, real = uv_area(ob)
     uv *= (np.repeat(density, counts) * texels_per_metre / size / math.sqrt(used / real))[:, None]
     # A strip thinner than a pixel would get no light at all and turn black. So nothing is thinner than this.
-    least = 3.2 / size
+    least /= size
     label = islands(me, uv)
     count = len(np.unique(label))
     island = label[np.repeat(np.arange(m), counts)]
