@@ -599,6 +599,38 @@ export const LIGHT = {
   groupM: 15,
 } as const;
 
+/** The traces of use on walls and floors, and how the floor reflects. Only seen: no bullet and no step knows about it. */
+export const SURFACE = {
+  /** How much smaller the picture for the reflection is, for each quality. 0 is none. Phones never draw it. */
+  mirror: { low: 0, medium: 0.4, high: 0.6 },
+  mirrorNearM: 0.003,
+  /** How fast a rough floor blurs it: steps of half the size, and how far it is pulled long, as a share of the picture. */
+  mirrorBlur: 7.5,
+  mirrorStretch: 0.085,
+  mirrorStrength: 1.35,
+  ripple: 0.05,
+  /**
+   * For each map: the darkest and lightest stains, water that ran down a wall, the floor where it is smooth and where it is dull,
+   * how full the hollows are (0 is dry), and from which height of a stain render falls off and rust begins. Above 1.5 is never.
+   */
+  maps: {
+    depot: { dark: 0.66, light: 1.10, run: 0.80, polished: 0.16, dull: 0.72, puddle: -1, peel: 9, rust: 0.86 },
+    harbour: { dark: 0.68, light: 1.10, run: 0.76, polished: 0.34, dull: 0.9, puddle: 0.36, peel: 9, rust: 0.76 },
+    oldtown: { dark: 0.72, light: 1.10, run: 0.76, polished: 0.32, dull: 0.88, puddle: 0.30, peel: 0.74, rust: 0.8 },
+  },
+} as const;
+
+/** The last touch on the picture, after the light has been turned into colours. */
+export const GRADE = {
+  /** More than 1 pulls dark and bright apart round the middle. */
+  contrast: 1.16,
+  middle: 0.44,
+  saturation: 1.10,
+  /** How much darker the corners are, and how strong the grain of the film is. */
+  corners: 0.20,
+  grain: 0.016,
+} as const;
+
 /** The Chinese New Year decoration. It is only seen: nothing of it stops a bullet or hides anybody. */
 export const FESTIVE = {
   lanternM: 0.46,

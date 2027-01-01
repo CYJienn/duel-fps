@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { LightProbeGridWebGL } from 'three/addons/lighting/LightProbeGridWebGL.js';
 import { trace } from '../../shared/collision.ts';
-import { LIGHT } from '../../shared/config.ts';
+import { LIGHT, SURFACE } from '../../shared/config.ts';
 import { HOME, type GameMap, type MapId, type Vec3 } from '../../shared/map.ts';
 import depot from './lamps/depot.json' with { type: 'json' };
 import harbour from './lamps/harbour.json' with { type: 'json' };
@@ -76,6 +76,10 @@ export function patchShaders(): void {
 	iblRadiance *= min( dot( lightMapIrradiance, brightness ) / max( dot( getIBLIrradiance( geometryNormal ), brightness ), 0.05 ), 4.0 ) * playerShadow;
 #elif NUM_LIGHT_PROBE_GRIDS > 0
 	iblRadiance *= min( dot( irradiance, vec3( 0.2126, 0.7152, 0.0722 ) ) * ${(1 / LIGHT.reflectionBounce).toFixed(4)}, 1.6 );
+#endif
+#ifdef SURFACE
+	// The floor shows what really stands on it, as bright as it is.
+	if ( mirrorHere > 0.0 ) iblRadiance = mix( iblRadiance, mirrored( inverseTransformDirection( geometryNormal, viewMatrix ), material.roughness ) * ${SURFACE.mirrorStrength.toFixed(2)}, mirrorHere );
 #endif
 	radiance += iblRadiance;`);
 }

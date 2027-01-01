@@ -2,7 +2,7 @@ import { N8AOPostPass } from 'n8ao';
 import type { EffectComposer } from 'postprocessing';
 import * as THREE from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
-import { ABOVE, FX, LIGHT, QUALITY, VIEW, type Quality, type Team } from '../../shared/config.ts';
+import { ABOVE, FX, LIGHT, QUALITY, SURFACE, VIEW, type Quality, type Team } from '../../shared/config.ts';
 import { BODIES, DEFAULT_LOOK, type BodyKind, type Look } from '../../shared/look.ts';
 import { MAPS, type MapId } from '../../shared/map.ts';
 import type { BodyView } from '../net/interpolation.ts';
@@ -14,7 +14,9 @@ import { FlyingNades } from './nade.ts';
 import { measure } from './tailor.ts';
 import { breathe, patchShaders, shareProbes, sunOf } from './lighting.ts';
 import { OpponentModel } from './opponent.ts';
+import { mirrorUniforms } from './mirror.ts';
 import { createPost } from './post.ts';
+import { surfaceUniforms } from './surface.ts';
 import { ViewModel } from './viewmodel.ts';
 import { warmUp } from './warmup.ts';
 import { Wardrobe } from './wardrobe.ts';
@@ -215,6 +217,8 @@ export class Renderer {
       key.shadow.map?.dispose();
       key.shadow.map = null;
     }
+    this.world.mirror.share = this.phone ? 0 : SURFACE.mirror[quality];
+    surfaceUniforms.wearFine.value = quality === 'low' ? 0 : 1;
     this.post?.dispose();
     this.post = null;
     this.fit();
@@ -275,7 +279,10 @@ export class Renderer {
   draw(): void {
     if (!this.map || !this.post) return;
     this.gl.info.reset();
-    this.post!.render();
+    // From above the lids lie on the walls, and a reflection would only show them from below.
+    if (!this.open) this.world.mirror.draw(this.gl, this.world.scene, this.camera);
+    else mirrorUniforms.mirrorOn.value = 0;
+    this.post.render();
   }
 
   /** What the last frame cost. */

@@ -6,6 +6,8 @@ import type { MapAssets } from './assets.ts';
 import { Festive } from './festive.ts';
 import { breathe, captureProbes, captureReflections, easeKeyLight, lampLight, lightFrom, LIGHTMAP_SCALE, newKeyLight, sunOf } from './lighting.ts';
 import { Marking } from './marking.ts';
+import { Mirror } from './mirror.ts';
+import { age } from './surface.ts';
 
 interface Slant {
   side: THREE.Vector3;
@@ -43,6 +45,9 @@ export class World {
   private blocks: THREE.InstancedMesh | null = null;
   /** Lids over everything that is cut off for the view from above, so that nobody looks into hollow walls. */
   private lids: THREE.InstancedMesh | null = null;
+
+  /** The reflection in the floor. */
+  readonly mirror = new Mirror();
 
   /** Lanterns and papers for Chinese New Year. */
   readonly festive = new Festive();
@@ -163,6 +168,7 @@ export class World {
       m.lightMapIntensity = LIGHTMAP_SCALE;
       m.aoMapIntensity = 0.8;
       if (this.sun) m.defines = { ...m.defines, SUN_SHADE: LIGHT.sunShade.toFixed(3) };
+      age(gl, map.id, m);
       for (const t of [m.map, m.normalMap, m.roughnessMap]) if (t) t.anisotropy = 8;
       o.receiveShadow = true;
       o.matrixAutoUpdate = false;

@@ -15,9 +15,10 @@ import sys
 sys.path.insert(0, os.path.dirname(__file__))
 import bpy
 import mathutils
+import numpy as np
 
 import lib
-from kit import M, SCALE, SOLIDS, add, container, crate, guard, hidden_faces, load, parts, place, props, sign, tube
+from kit import Face, M, SCALE, SOLIDS, add, container, crate, guard, hidden_faces, load, parts, place, props, sign, tube
 
 args = sys.argv[sys.argv.index('--') + 1:]
 OUT, MODE, SAMPLES = args[0], args[1] if len(args) > 1 else 'preview', int(args[2]) if len(args) > 2 else 768
@@ -66,6 +67,11 @@ M.update({
     'ink': lib.plain('ink', (0.055, 0.058, 0.062), 0.8),
     'ink-west': lib.plain('ink-west', (0.012, 0.115, 0.10), 0.7),
     'ink-east': lib.plain('ink-east', (0.42, 0.10, 0.022), 0.7),
+    'letters': lib.plain('letters', (0.66, 0.66, 0.62), 0.7),
+    'letters-dark': lib.plain('letters-dark', (0.045, 0.043, 0.040), 0.8),
+    'galvanised': lib.plain('galvanised', (0.36, 0.38, 0.39), 0.42, 0.7),
+    'red': lib.plain('red', (0.42, 0.030, 0.022), 0.35),
+    'green': lib.plain('green', (0.015, 0.20, 0.085), 0.5),
     'cabinet': lib.plain('cabinet', (0.24, 0.27, 0.27), 0.45),
     'joint': lib.plain('joint', (0.035, 0.035, 0.037), 0.9),
     'lamp': lib.plain('lamp', (0.8, 0.8, 0.8), 0.5, emit=((1.0, 0.86, 0.68), 9)),
@@ -73,6 +79,22 @@ M.update({
 })
 SCALE.update({'floor': 2.5, 'concrete': 2.71, 'plaster': 2.0, 'dark': 4.0, 'teal': 2.0, 'orange': 2.0, 'roof': 1.12, 'box-teal': 1.12, 'box-orange': 2.2,
          'wood': 1.5})
+
+
+# Skylights through which the sun falls: x, z, width and depth. Their twins are added below.
+SUNNY = [(0, 23, 4.6, 3.2), (-10.4, 22.6, 3.0, 2.4), (17.2, 22.6, 3.0, 2.4), (0, 15.2, 3.2, 2.4)]
+SUNNY += [(-x, -z, w, d) for x, z, w, d in SUNNY]
+
+
+def roof(name, x0, x1, z0, z1, y):
+    """A ceiling with a hole wherever the sun falls through."""
+    holes = [(x - w / 2, x + w / 2, z - d / 2, z + d / 2) for x, z, w, d in SUNNY if x0 < x < x1 and z0 < z < z1]
+    zs = sorted({z0, z1, *(v for h in holes for v in h[2:])})
+    for a, b in zip(zs, zs[1:]):
+        xs = sorted({x0, x1, *(v for h in holes if h[2] <= a and b <= h[3] for v in h[:2])})
+        for p, q in zip(xs, xs[1:]):
+            if not any(h[0] <= p and q <= h[1] and h[2] <= a and b <= h[3] for h in holes):
+                add(name, (p, y, a), (q, y + 0.5, b), 'roof', skip=['top', 'north', 'south', 'east', 'west'], density=0.4)
 
 
 def side(s):
@@ -121,9 +143,9 @@ for s in SOLIDS:
     if name == 'floor':
         add('floor', (-X, -0.5, -B), (X, 0, B), 'floor', skip=['bottom', 'north', 'south', 'east', 'west'])
     elif name == 'ceiling':
-        add('ceiling', (-X, H, -Z), (X, 4.7, Z), 'roof', skip=['top', 'north', 'south', 'east', 'west'], density=0.4)
+        roof('ceiling', -X, X, -Z, Z, H)
     elif name == 'bay-ceiling':
-        add('bay-ceiling', (-X, T, lo[2] if lo[2] > 0 else -B), (X, T + 0.5, B if lo[2] > 0 else hi[2]), 'roof', skip=['top', 'north', 'south', 'east', 'west'], density=0.4)
+        roof('bay-ceiling', -X, X, lo[2] if lo[2] > 0 else -B, B if lo[2] > 0 else hi[2], T)
     elif name in ('outer-end', 'outer-side'):
         wall(s, side(s) if name == 'outer-end' else 'dark', 'concrete', guards=False)
     elif name.startswith(('hall-wall', 'end-wall', 'bay-wall')):
@@ -238,6 +260,149 @@ for k in (1, -1):
     # Along the back of the side halls.
     add('tray', (-17.9, 3.5, k * 12.5 if k > 0 else -12.66), (17.9, 3.56, 12.66 if k > 0 else -12.5), 'steel', density=0.3)
 
+def flip(k, *p):
+    return tuple(k * v if i != 1 else v for i, v in enumerate(p))
+
+
+def span(name, k, a, b, mat, **kw):
+    """A box on one half of the map, turned round for k = -1."""
+    a, b = flip(k, *a), flip(k, *b)
+    add(name, [min(a[i], b[i]) for i in range(3)], [max(a[i], b[i]) for i in range(3)], mat, **kw)
+
+
+# Round ducts for fresh air under the roof of the bays, flat ones in the side halls. All of them over every head.
+for k in (1, -1):
+    y, z, r = 4.98, k * (Z + 1.35), 0.27
+    tube((-28.6, y, z), (28.6, y, z), r, 'galvanised', 20)
+    for x in range(-28, 29, 2):
+        # Where two lengths meet, and the strap from which they hang.
+        tube((x - 0.02, y, z), (x + 0.02, y, z), r + 0.018, 'galvanised', 20)
+        if x % 4 == 0:
+            for dz in (-r - 0.01, r + 0.01):
+                add('strap', (x + 0.4, y, z + dz - 0.006), (x + 0.43, T, z + dz + 0.006), 'steel', density=0.2)
+    for x in (-23, -11, 1, 12, 24):
+        # Outlets that look into the room.
+        add('outlet', (x - 0.34, y - 0.15, min(z + k * r * 0.9, z + k * (r + 0.13))), (x + 0.34, y + 0.15, max(z + k * r * 0.9, z + k * (r + 0.13))), 'galvanised', density=0.4)
+        face = Face('south' if k > 0 else 'north', z + k * (r + 0.13), x - 0.34, x + 0.34)
+        face.flat(x - 0.30, x + 0.30, y - 0.115, y + 0.115, 0.002, 'black')
+        for i in range(5):
+            face.plate(x - 0.30, x + 0.30, y - 0.10 + i * 0.046, y - 0.085 + i * 0.046, 0.016, 'galvanised', start=0.002, density=0.2)
+    add('duct', (-15.6, 3.66, min(k * 16.85, k * 17.35)), (15.6, 3.96, max(k * 16.85, k * 17.35)), 'galvanised', bevel=0.006, density=0.5)
+    for x in range(-15, 16, 2):
+        add('flange', (x - 0.02, 3.64, min(k * 16.83, k * 17.37)), (x + 0.02, 3.98, max(k * 16.83, k * 17.37)), 'galvanised', density=0.3)
+    for x in (-12.2, -5.6, 1.4, 9.6):
+        face = Face('north' if k > 0 else 'south', k * 16.85, x - 0.4, x + 0.4)
+        face.flat(x - 0.4, x + 0.4, 3.70, 3.92, 0.004, 'black')
+        for i in range(5):
+            face.plate(x - 0.4, x + 0.4, 3.71 + i * 0.044, 3.725 + i * 0.044, 0.02, 'steel', start=0.004, density=0.2)
+    # Water against fire: a red pipe under the roof, with a nozzle every few metres.
+    for zz, top, x1 in ((7.4, H, 17.6), (14.0, H, 17.6), (Z + 3.4, T, 29.6), (Z + 7.4, T, 29.6)):
+        tube((-x1, top - 0.20, k * zz), (x1, top - 0.20, k * zz), 0.024, 'red', 8)
+        for x in np.arange(-x1 + 1.6, x1, 3.2):
+            tube((x, top - 0.20, k * zz), (x, top - 0.29, k * zz), 0.012, 'galvanised', 6)
+            tube((x, top - 0.292, k * zz), (x, top - 0.298, k * zz), 0.028, 'galvanised', 8)
+    # Cables on the trays.
+    for zz, x1 in ((2.70, 10.4), (12.58, 17.9)):
+        for i, mat in enumerate(('black', 'black', 'orange', 'black')):
+            tube((-x1, 3.575 + 0.008 * (i % 2), k * zz - 0.055 + 0.035 * i), (x1, 3.575 + 0.008 * ((i + 1) % 2), k * zz - 0.055 + 0.035 * i), 0.014, mat, 5)
+    # A crane that runs along the bay, with its hook pulled up.
+    for x in (-5.0, 19.6):
+        x *= k
+        add('crane', (x - 0.13, T - 0.86, min(k * (Z + 0.45), k * (B - 0.05))), (x + 0.13, T - 0.52, max(k * (Z + 0.45), k * (B - 0.05))), 'yellow', density=0.5)
+        add('crane-foot', (x - 0.20, T - 0.90, min(k * (Z + 0.45), k * (B - 0.05))), (x + 0.20, T - 0.86, max(k * (Z + 0.45), k * (B - 0.05))), 'yellow', density=0.4)
+        for zz in (Z + 2.2, B - 1.9):
+            add('hanger', (x - 0.05, T - 0.52, k * zz - 0.05), (x + 0.05, T - 0.02, k * zz + 0.05), 'steel', density=0.3)
+        zz = k * (Z + 6.9)
+        add('trolley', (x - 0.24, T - 1.28, zz - 0.30), (x + 0.24, T - 0.94, zz + 0.30), 'steel', bevel=0.012, density=0.5)
+        for d in (-0.05, 0.05):
+            tube((x, T - 1.28, zz + d), (x, T - 1.86, zz + d), 0.009, 'black', 5)
+        add('block', (x - 0.06, T - 2.02, zz - 0.10), (x + 0.06, T - 1.84, zz + 0.10), 'yellow', bevel=0.01, density=0.4)
+        ring = [(0.075 * math.cos(a), 0.075 * math.sin(a)) for a in np.linspace(math.radians(120), math.radians(-150), 9)]
+        for (p, q), (m, n) in zip(ring, ring[1:]):
+            tube((x, T - 2.11 + q, zz + p), (x, T - 2.11 + n, zz + m), 0.016, 'steel', 6)
+
+# Light girders across, between the beams.
+for z in range(-17, 18, 2):
+    add('girder', (-X, H - 0.07, z - 0.025), (X, H, z + 0.025), 'steel', skip=['top', 'east', 'west'], density=0.25)
+for k in (1, -1):
+    for i in range(6):
+        z = k * (Z + 1.2 + i * 1.55)
+        add('girder', (-X, T - 0.10, z - 0.03), (X, T, z + 0.03), 'steel', skip=['top', 'east', 'west'], density=0.25)
+
+
+def extinguisher(k, x, z, facing):
+    """Red bottle on the wall, with its sign above."""
+    face = {'north': ('north', 'south'), 'south': ('south', 'north'), 'east': ('east', 'west'), 'west': ('west', 'east')}[facing][0 if k > 0 else 1]
+    x, z = k * x, k * z
+    f = Face(face, z if face in ('north', 'south') else x, 0, 0)
+    u = x if f.along_x else z
+    tube(f.point(u, 0.72, 0.095), f.point(u, 1.14, 0.095), 0.072, 'red', 14)
+    ring = [(0.072, 1.14), (0.058, 1.19), (0.026, 1.215)]
+    for (r0, y0), (r1, y1) in zip(ring, ring[1:]):
+        tube(f.point(u, y0 - 0.01, 0.095), f.point(u, y1, 0.095), r1, 'red', 12)
+    f.plate(u - 0.022, u + 0.022, 1.21, 1.26, 0.125, 'black', start=0.06)
+    f.plate(u - 0.012, u + 0.09, 1.262, 1.275, 0.105, 'steel', start=0.085)
+    tube(f.point(u - 0.02, 1.235, 0.11), f.point(u - 0.10, 1.05, 0.10), 0.010, 'black', 6)
+    tube(f.point(u - 0.10, 1.05, 0.10), f.point(u - 0.085, 0.80, 0.09), 0.012, 'black', 6)
+    f.plate(u - 0.05, u + 0.05, 0.88, 1.02, 0.169, 'letters', start=0.160)
+    f.plate(u - 0.085, u + 0.085, 0.95, 0.97, 0.06, 'steel')
+    f.plate(u - 0.11, u + 0.11, 1.62, 1.84, 0.006, 'red')
+    f.plate(u - 0.03, u + 0.03, 1.65, 1.76, 0.0075, 'letters', start=0.006)
+    f.plate(u - 0.014, u + 0.03, 1.765, 1.80, 0.0075, 'letters', start=0.006)
+
+
+for k in (1, -1):
+    for x, z, facing in ((-15.9, 17.995, 'north'), (5.4, 18.405, 'south'), (-20.0, 18.405, 'south'), (-29.995, 7.0, 'east'), (-12.795, 7.3, 'east'), (3.95, 12.405, 'south')):
+        extinguisher(k, x, z, facing)
+
+
+def way_out(k, x, y, z, facing):
+    """The green sign over a doorway."""
+    face = facing if k > 0 else {'north': 'south', 'south': 'north', 'east': 'west', 'west': 'east'}[facing]
+    x, z = k * x, k * z
+    f = Face(face, z if face in ('north', 'south') else x, 0, 0)
+    u = x if f.along_x else z
+    f.plate(u - 0.30, u + 0.30, y - 0.11, y + 0.11, 0.03, 'green', density=0.5)
+    sign('EXIT', f.point(u - f.right * 0.07, y, 0.032), 0.12, f.name, 'letters')
+    f.plate(u + f.right * 0.16, u + f.right * 0.25, y - 0.012, y + 0.012, 0.032, 'letters', start=0.03)
+
+
+for k in (1, -1):
+    for x, y, z, facing in ((-23.2, 3.15, 18.0, 'north'), (2.4, 3.15, 18.0, 'north'), (-14.85, 3.15, 12.0, 'north'), (6.0, 3.15, 12.4, 'south'), (-18.0, 3.15, 6.8, 'east'), (-18.4, 3.15, -6.95, 'west')):
+        way_out(k, x, y, z, facing)
+    # The gates for lorries have numbers, rubber blocks at their feet and a lamp beside them.
+    f = Face('north' if k > 0 else 'south', k * (B - 0.005), 0, 0)
+    for i, x in enumerate((-26.6, -21.6, -16.6, -3.4, 0, 3.4, 16.6, 20.4)):
+        high = 1.05 if x > 10 else 0
+        if x != 0:
+            sign(f"{'A' if k > 0 else 'B'}{i + 1}", f.point(k * x, 3.72 + (0.55 if high else 0), 0.0), 0.42, f.name, 'ink')
+        for s_ in (-1, 1):
+            u = k * (x + s_ * 1.62)
+            if not high:
+                f.plate(u - 0.11, u + 0.11, 0.0, 0.42, 0.10, 'black', density=0.4)
+            f.plate(u - 0.045, u + 0.045, high + 1.62, high + 1.86, 0.07, 'cabinet', density=0.35)
+            f.plate(u - 0.028, u + 0.028, high + 1.755, high + 1.81, 0.082, 'red', start=0.07, density=0.25)
+            f.plate(u - 0.028, u + 0.028, high + 1.665, high + 1.72, 0.082, 'green', start=0.07, density=0.25)
+        # Steel in the floor where the lorries' doors scrape it.
+        if not high:
+            span('sill', 1, (k * x - 1.3, 0, min(k * (B - 0.42), k * (B - 0.02))), (k * x + 1.3, 0.003, max(k * (B - 0.42), k * (B - 0.02))), 'galvanised', skip=['bottom'], density=0.5)
+
+# The joints between the concrete plates of the high walls, and the holes of the forms in which they were cast.
+for k in (1, -1):
+    for wall_z, out, y0 in ((Z, -1, 1.29), (Z + 0.4, 1, 1.29), (B, -1, 1.29)):
+        f = Face(('south' if out > 0 else 'north') if k > 0 else ('north' if out > 0 else 'south'), k * wall_z, 0, 0)
+        top = H if out < 0 and wall_z == Z else T
+        for x in np.arange(-27.5, 28, 2.75):
+            if any('gate' in s['id'] and s['min'][0] - 0.1 < k * x < s['max'][0] + 0.1 and abs((s['min'][2] + s['max'][2]) / 2 - (Z + 0.2)) < 0.3 for s in map(lambda s: s if k > 0 else turned(s), SOLIDS)) and wall_z != B:
+                continue
+            f.flat(k * x - 0.006, k * x + 0.006, y0, top, 0.0015, 'ink', density=0.25)
+            for u in (0.55, 2.2):
+                for y in (1.9, 3.1):
+                    a = k * (x + u)
+                    if in_gate(a, f.line) and wall_z != B:
+                        continue
+                    f.flat(a - 0.017, a + 0.017, y - 0.017, y + 0.017, 0.0015, 'ink', density=0.1)
+
 # Roof beams, each standing on a column at both side walls. The columns are thinner than the gap a player leaves to the wall.
 RAMPS = [s for s in SOLIDS if s['mat'] in ('platform', 'cover')]
 
@@ -348,6 +513,8 @@ for k in (1, -1):
 # ---- Light. Every lamp has a twin on the other side, so neither player gets the darker half.
 WARM, COOL, DAY = (1.0, 0.86, 0.68), (0.92, 0.97, 1.0), (0.80, 0.90, 1.0)
 lights = []
+# What the sun brings to a square metre that faces it, in the same measure as in the game.
+SUN = 26.0
 
 
 def lamp(x, z, power, along='x', length=1.5, top=H):
@@ -360,8 +527,23 @@ def lamp(x, z, power, along='x', length=1.5, top=H):
         lights.append({'at': [a, y - 0.03, b], 'size': [2 * dx - 0.06, 2 * dz - 0.06], 'watts': power, 'colour': WARM})
 
 
-def skylight(x, z, w, d, power, top=H):
-    for a, b in ((x, z), (-x, -z)):
+def skylight(x, z, w, d, power, top=H, sun=None):
+    """sun: the direction in which the sun falls through, as (x, z) for one metre down, and how strong."""
+    for k, a, b in ((1, x, z), (-1, -x, -z)):
+        for p, q, m, n in ((-w / 2 - 0.08, -w / 2, -d / 2 - 0.08, d / 2 + 0.08), (w / 2, w / 2 + 0.08, -d / 2 - 0.08, d / 2 + 0.08), (-w / 2, w / 2, -d / 2 - 0.08, -d / 2), (-w / 2, w / 2, d / 2, d / 2 + 0.08)):
+            add('curb', (a + p, top - 0.16, b + m), (a + q, top, b + n), 'steel', skip=['top'], density=0.3)
+        if sun:
+            # The sun: a lamp far above, all of whose light goes one way. The roof has a hole here, and the pane lets it through.
+            way = mathutils.Vector((k * sun[0], -1, k * sun[1])).normalized()
+            data = bpy.data.lights.new('beam', 'AREA')
+            data.shape, data.size, data.size_y, data.color, data.spread = 'RECTANGLE', w + 1.6, d + 1.6, (1.0, 0.90, 0.74), math.radians(1.5)
+            data.energy = sun[2] * data.size * data.size_y
+            beam = bpy.data.objects.new('beam', data)
+            down = mathutils.Vector((way.x, -way.z, way.y))
+            beam.matrix_world = mathutils.Matrix.Translation(mathutils.Vector((a, -b, top)) - down * 5) @ down.to_track_quat('-Z', 'Y').to_matrix().to_4x4()
+            scene.collection.objects.link(beam)
+            beam.visible_camera = False
+            lights.append({'at': [a, top, b], 'size': [w, d], 'watts': sun[2], 'colour': [1.0, 0.90, 0.74], 'beam': [round(v, 4) for v in way]})
         add('sky', (a - w / 2, top - 0.012, b - d / 2), (a + w / 2, top, b + d / 2), 'sky', skip=['top'], density=0.2)
         for i in range(1, 4):
             xx = a - w / 2 + w * i / 4
@@ -387,7 +569,7 @@ lamp(1.9, -9.6, 90, 'z')
 # The side halls, with daylight over the zone.
 for x, power in ((-14.6, 130), (-9.0, 150), (9.0, 150), (14.7, 130)):
     lamp(x, 14.2 if x < 0 else 16.0, power)
-skylight(0, 15.2, 3.2, 2.4, 560)
+skylight(0, 15.2, 3.2, 2.4, 460, sun=(0.50, -0.42, SUN))
 lamp(-7.0, 15.2, 110, 'z')
 lamp(6.2, 15.2, 110, 'z')
 # Both ends.
@@ -402,9 +584,9 @@ lamp(-25.4, -11.2, 150)
 lamp(-22.8, 15.6, 150)
 lamp(-22.8, -15.6, 150)
 # The bays: daylight along the whole roof, most of it over the zone.
-skylight(0, 23, 4.6, 3.2, 1300, T)
-for x, power in ((-24, 640), (-10.4, 600), (10.4, 600), (17.2, 440), (24, 640)):
-    skylight(x, 22.6, 3.0, 2.4, power, T)
+skylight(0, 23, 4.6, 3.2, 950, T, sun=(0.55, 0.42, SUN))
+for x, power, sun in ((-24, 560, None), (-10.4, 470, (0.55, 0.42, SUN)), (10.4, 500, None), (17.2, 360, (0.55, 0.42, SUN)), (24, 560, None)):
+    skylight(x, 22.6, 3.0, 2.4, power, T, sun)
 for x, z in ((-17, 20.0), (-17, 25.6), (18.6, 26.0), (-28.4, 19.6), (28.4, 20.4)):
     lamp(x, z, 210, top=T)
 
@@ -415,6 +597,24 @@ for ob in bpy.data.objects:
         ob.hide_viewport = True
 lib.log(len(parts), 'parts and', len(props), 'props,', sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in parts + props), 'triangles')
 
+def see_through(on):
+    """While the light is worked out the sun must pass the panes of the skylights. The file for the game only knows plain ones."""
+    n, l = M['sky'].node_tree.nodes, M['sky'].node_tree.links
+    out = next(x for x in n if x.type == 'OUTPUT_MATERIAL')
+    for x in [x for x in n if x.name.startswith('sun-')]:
+        n.remove(x)
+    if not on:
+        l.new(n['Principled BSDF'].outputs[0], out.inputs['Surface'])
+        return
+    path, clear, mix = n.new('ShaderNodeLightPath'), n.new('ShaderNodeBsdfTransparent'), n.new('ShaderNodeMixShader')
+    path.name, clear.name, mix.name = 'sun-path', 'sun-clear', 'sun-mix'
+    l.new(path.outputs['Is Shadow Ray'], mix.inputs[0])
+    l.new(n['Principled BSDF'].outputs[0], mix.inputs[1])
+    l.new(clear.outputs[0], mix.inputs[2])
+    l.new(mix.outputs[0], out.inputs['Surface'])
+
+
+see_through(True)
 VIEWS = {
     'bay': ((-29.2, 1.63, 19.4), (-8, 1.5, 25)), 'dock': ((29, 1.63, 21.4), (8, 1.5, 25.6)), 'into': ((-10, 1.63, 19.6), (3, 1.6, 25)),
     'spawn': ((-16.5, 1.63, 0), (0, 1.5, 0)), 'mid': ((-11.5, 1.63, 0.6), (8, 1.4, -0.3)), 'lane': ((-8.9, 1.63, 11.0), (6, 1.3, 7.5)),
@@ -424,6 +624,9 @@ VIEWS = {
 if MODE == 'preview':
     wanted = args[3].split(',') if len(args) > 3 else VIEWS
     for name in wanted:
+        if ':' in name:
+            name, *six = name.split(':')
+            VIEWS[name] = tuple(map(float, six[:3])), tuple(map(float, six[3:]))
         lib.camera(*VIEWS[name], 73.7, 960, 540)
         lib.render(os.path.join(OUT, f'preview-{name}.png'), SAMPLES)
 else:
@@ -447,6 +650,7 @@ else:
         img = bpy.data.images.load(clean)
         img.colorspace_settings.name = 'Linear Rec.709'
         lib.save_exr(lib.grime(ob, img, size), os.path.join(OUT, f'{name}-light.exr'), 'DWAB', half=True)
+    see_through(False)
     lib.export_glb([bpy.data.objects['map'], bpy.data.objects['props']], os.path.join(OUT, 'map.glb'))
     for name in ('mid', 'lane'):
         lib.camera(*VIEWS[name], 73.7, 960, 540)
