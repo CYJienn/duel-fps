@@ -3,10 +3,14 @@ import { BTN } from '../../shared/movement.ts';
 import { buttonsByCode, loadKeys, saveKeys, type Keys } from './keys.ts';
 
 const wheelCode = (e: WheelEvent): string => (e.deltaY < 0 ? 'WheelUp' : 'WheelDown');
+/** How many clicks of a wheel this is. A touchpad sends many small parts of one. */
+const clicks = (e: Event): number => (e instanceof WheelEvent ? Math.min(1, Math.abs(e.deltaY) * (e.deltaMode === 0 ? 1 : 34) / 100) : 1);
 
 /** The arrows always work as well, unless the player has given them another job. */
 const ARROWS = [['ArrowUp', BTN.forward], ['ArrowDown', BTN.back], ['ArrowLeft', BTN.left], ['ArrowRight', BTN.right]] as const;
-const withArrows = (keys: Keys): Map<string, number> => new Map([...ARROWS, ...buttonsByCode(keys)]);
+/** So do + and - for the scope: a touchpad has no wheel to turn. */
+const SIGNS: Readonly<Record<string, number>> = { Equal: 1, NumpadAdd: 1, Minus: -1, NumpadSubtract: -1 };
+const withSpare = (keys: Keys): Map<string, number> => new Map([...ARROWS, ...Object.keys(SIGNS).map((code) => [code, 0] as const), ...buttonsByCode(keys)]);
 
 /** A sprint ends with any of these. */
 const STOPS = BTN.back | BTN.walk | BTN.crouch | BTN.fire | BTN.aim | BTN.use;
@@ -14,7 +18,7 @@ const STOPS = BTN.back | BTN.walk | BTN.crouch | BTN.fire | BTN.aim | BTN.use;
 /** Keys and mouse buttons of the player. Which key does what comes from the settings. */
 export class Keyboard {
   keys: Keys = loadKeys();
-  private byCode = withArrows(this.keys);
+  private byCode = withSpare(this.keys);
   private held = new Set<string>();
   /** Pressed since the last step. A click shorter than 1/60 s must still fire. */
   private tapped = 0;
@@ -34,6 +38,8 @@ export class Keyboard {
   /** Called when the large map is wanted, and when the table of players should appear or go away. */
   onMap: () => void = () => undefined;
   onTable: (show: boolean) => void = () => undefined;
+  /** The scope: 1 is one step closer, -1 one step wider. A key that is held goes on. */
+  onScope: (steps: number) => void = () => undefined;
 
   constructor() {
     addEventListener('keydown', (e) => {
@@ -69,6 +75,8 @@ export class Keyboard {
     if (!this.active || button === undefined || (this.shopping && /^(Mouse|Wheel)/.test(code))) return false;
     e.preventDefault();
     this.held.add(code);
+    const way = this.scopeWay(code);
+    if (way) this.onScope(way * clicks(e));
     if (!repeat) {
       this.tapped |= button;
       if (code === this.keys.map) this.onMap();
@@ -80,6 +88,12 @@ export class Keyboard {
       }
     }
     return true;
+  }
+
+  private scopeWay(code: string): number {
+    if (code === this.keys.closer) return 1;
+    if (code === this.keys.wider) return -1;
+    return Object.values(this.keys).includes(code) ? 0 : (SIGNS[code] ?? 0);
   }
 
   private up(code: string): void {
@@ -95,7 +109,7 @@ export class Keyboard {
   /** Used from now on, and kept for the next visit. */
   use(keys: Keys): void {
     this.keys = { ...keys };
-    this.byCode = withArrows(keys);
+    this.byCode = withSpare(keys);
     this.clear();
     saveKeys(keys);
   }

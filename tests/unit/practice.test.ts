@@ -38,7 +38,7 @@ describe('keys', () => {
   });
 
   it('come back from the browser, and nonsense there does no harm', () => {
-    const mine = { ...defaultKeys(), jump: 'WheelDown', forward: 'KeyT' };
+    const mine = { ...defaultKeys(), jump: 'WheelDown', forward: 'KeyT', wider: 'Space' };
     expect(readKeys(JSON.stringify(mine))).toEqual(mine);
     expect(readKeys(JSON.stringify({ jump: 'KeyV' }))).toEqual({ ...defaultKeys(), jump: 'KeyV' });
     for (const bad of [null, '', '{', '[]', '7', '{"jump":5}', '{"jump":"ControlLeft"}', '{"jump":"KeyW"}']) expect(readKeys(bad), String(bad)).toEqual(defaultKeys());

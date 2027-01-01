@@ -168,20 +168,27 @@ test('a phone: every button is in reach, two thumbs move, turn and shoot', async
   await page.screenshot({ path: 'test-results/phone-play.png' });
 
   // Buttons: inside the screen, large enough for a thumb, and none on top of another.
-  // All of them at once, also those that are there only when they can do something.
-  const boxes = await page.locator('#touch button').evaluateAll((list) => list.map((e) => {
-    (e as HTMLButtonElement).hidden = false;
-    const r = e.getBoundingClientRect();
-    return { name: e.getAttribute('aria-label')!, x: r.x, y: r.y, w: r.width, h: r.height };
-  }));
-  expect(boxes.length).toBe(12);
+  // All of them at once, also those that are there only when they can do something. In the scope, two are there instead of two others.
   const { width, height } = page.viewportSize()!;
-  for (const [i, p] of boxes.entries()) {
-    expect(p.x >= 0 && p.y >= 0 && p.x + p.w <= width && p.y + p.h <= height, `${p.name} is on the screen`).toBe(true);
-    expect(Math.min(p.w, p.h), `${p.name} is large enough`).toBeGreaterThanOrEqual(44);
-    for (const q of boxes.slice(i + 1)) {
-      const apart = Math.hypot(p.x + p.w / 2 - q.x - q.w / 2, p.y + p.h / 2 - q.y - q.h / 2) - (Math.min(p.w, p.h) + Math.min(q.w, q.h)) / 2;
-      expect(apart, `${p.name} and ${q.name}`).toBeGreaterThanOrEqual(0);
+  for (const scoped of [true, false]) {
+    const boxes = await page.locator('#touch button').evaluateAll((list, on) => list.map((e) => {
+      const { classList } = document.getElementById('touch')!;
+      const was = classList.contains('scoped');
+      classList.toggle('scoped', on);
+      (e as HTMLButtonElement).hidden = false;
+      const r = e.getBoundingClientRect();
+      classList.toggle('scoped', was);
+      return { name: e.getAttribute('aria-label')!, x: r.x, y: r.y, w: r.width, h: r.height };
+    }).filter((b) => b.w > 0), scoped);
+    expect(boxes.length).toBe(12);
+    expect(boxes.some((b) => b.name === 'Scope: closer')).toBe(scoped);
+    for (const [i, p] of boxes.entries()) {
+      expect(p.x >= 0 && p.y >= 0 && p.x + p.w <= width && p.y + p.h <= height, `${p.name} is on the screen`).toBe(true);
+      expect(Math.min(p.w, p.h), `${p.name} is large enough`).toBeGreaterThanOrEqual(44);
+      for (const q of boxes.slice(i + 1)) {
+        const apart = Math.hypot(p.x + p.w / 2 - q.x - q.w / 2, p.y + p.h / 2 - q.y - q.h / 2) - (Math.min(p.w, p.h) + Math.min(q.w, q.h)) / 2;
+        expect(apart, `${p.name} and ${q.name}`).toBeGreaterThanOrEqual(0);
+      }
     }
   }
 

@@ -379,6 +379,7 @@ function refresh(): void {
 }
 
 keyboard.onMap = () => combat.radar.toggle();
+keyboard.onScope = (steps) => combat.turnScope(steps);
 keyboard.onTable = (on) => (tableHeld = on);
 keyboard.onShop = () => (shopping ? closeShop() : openShop());
 keyboard.onPick = (n) => {
@@ -480,7 +481,7 @@ function frame(now: number): void {
       nade: me !== null && isThrown(me.slot), table: tableHeld,
       use: !game ? null : game.task !== 'none' ? 'bomb' : game.swap ? 'gun' : null,
       drop: game !== null && game.classic && game.bomb?.state === 'carried' && game.bomb.seat === game.seat && game.room!.setup.size > 1,
-      toss: game !== null && alive && me.primary !== null, shop: shopOpen(), alive,
+      toss: game !== null && alive && me.primary !== null, shop: shopOpen(), alive, scoped: combat.inScope,
     });
     // Long gaps are a hidden window, not a slow computer.
     if (captured() && ms < 250) {

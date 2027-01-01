@@ -121,6 +121,7 @@ These are the normal keys. You can change those marked with * in **Settings**, i
 | Left click * | Fire (hold for the rifle and the machine gun), slice with the knife, or hold and let go to throw a grenade. Its fuse burns while you hold it |
 | R * | Reload |
 | Right click * | Hold to aim. The gun goes down again when you let go. With the knife it slices, and with a grenade it throws gently |
+| Wheel up / wheel down * | While you look through the scope of the sniper: closer and wider, from 2 to 8 times. **+** and **-** do the same. It stays as you set it |
 | 1 / 2 / 3 / 4 / 5 * | Big gun / pistol / knife / grenade / flashbang. In the shop: buy the thing with this number |
 | B * | Open and close the shop |
 | Shift * | Hold to walk silently: slower than running, a little faster than crouching |
@@ -137,7 +138,7 @@ These are the normal keys. You can change those marked with * in **Settings**, i
 | F3 | Ping, frame rate, network details and bullet cone |
 | F4 | Next graphics level |
 
-**On a phone:** the left thumb moves (push a little to walk silently, **push forward twice to sprint**), the right thumb turns. Fire, aim, jump, crouch and reload are buttons at the right. Hold the bomb button to plant or defuse. The buttons for the shop, for dropping your gun and for swapping guns appear when you can use them. Tap a weapon or a grenade at the bottom to take it, and the small map to make it large. To throw, hold the fire button and let go; the aim button throws gently. The button with a person at the top left opens the results, and the next tap closes them. While you watch, two buttons beside the name change the player. Spectators have one more for the view from above: there the left thumb moves, the right thumb turns, and two fingers or + and - go nearer or further away.
+**On a phone:** the left thumb moves (push a little to walk silently, **push forward twice to sprint**), the right thumb turns. Fire, aim, jump, crouch and reload are buttons at the right. Hold the bomb button to plant or defuse. The buttons for the shop, for dropping your gun and for swapping guns appear when you can use them. Tap a weapon or a grenade at the bottom to take it, and the small map to make it large. To throw, hold the fire button and let go; the aim button throws gently. While you look through the scope of the sniper, **+** and **−** bring it closer and wider; hold them to go on. The button with a person at the top left opens the results, and the next tap closes them. While you watch, two buttons beside the name change the player. Spectators have one more for the view from above: there the left thumb moves, the right thumb turns, and two fingers or + and - go nearer or further away.
 
 ### Rules
 

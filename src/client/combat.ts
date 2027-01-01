@@ -12,6 +12,7 @@ import { strikeFirst } from '../shared/strike.ts';
 import { aimShare, fuseTicks, isBurning, isThrow, isWoundUp, recoilOffset, type Shot } from '../shared/weapons.ts';
 import type { AudioEngine } from './audio/engine.ts';
 import type { Eye, Game } from './game.ts';
+import { ScopeZoom } from './input/scope.ts';
 import type { Mouse } from './input/mouse.ts';
 import type { BodyView } from './net/interpolation.ts';
 import { accuracy, type Practice, type PracticeFeedback } from './practice/practice.ts';
@@ -44,6 +45,10 @@ export class Combat implements PracticeFeedback {
   /** How far the gun is at the eye, and how much closer everything looks. */
   private aimed = 0;
   private zoom = 1;
+  /** Our own scope. Whoever we watch has set theirs as they like: there the usual one is shown. */
+  readonly scope = new ScopeZoom();
+  /** We look through our own scope now, so it can be turned. */
+  inScope = false;
   private lastPhase = '';
   private lastRound = 0;
   private lastBomb = '';
@@ -82,6 +87,11 @@ export class Combat implements PracticeFeedback {
   /** Everybody a shot of ours can meet. */
   private get foes(): readonly BodyView[] {
     return this.practice ? this.practice.views.filter((v) => v.alive) : (this.game?.foes() ?? []);
+  }
+
+  /** Closer or wider, while we look through the scope. */
+  turnScope(steps: number): void {
+    if (this.inScope) this.scope.turn(steps);
   }
 
   // ---- What happened
@@ -405,7 +415,9 @@ export class Combat implements PracticeFeedback {
     const share = aim && alive ? aimShare(p) : 0;
     const follow = 1 - Math.exp(-frameMs / FX.aimEaseMs);
     this.aimed += (share * share * (3 - 2 * share) - this.aimed) * follow;
-    this.zoom += (lerp(1, aim?.zoom ?? 1, share * share * (3 - 2 * share)) - this.zoom) * follow;
+    const own = p !== null && WEAPONS[p.slot].scope && !eye.turned;
+    this.zoom += (lerp(1, own ? this.scope.ease(frameMs) : aim?.zoom ?? 1, share * share * (3 - 2 * share)) - this.zoom) * follow;
+    this.inScope = own && alive && share > 0.3;
     mouse.zoom = eye.turned ? 1 : this.zoom;
     const above = eye.ground !== undefined;
     const fov = (Math.atan(Math.tan((VIEW.fovVertical * RAD) / 2) / (above ? ABOVE.zoom : this.zoom)) * 2) / RAD;
@@ -445,7 +457,8 @@ export class Combat implements PracticeFeedback {
     this.audio.solids = this.map.solids;
     this.audio.update([here.x, here.y, here.z], yaw, above ? 0 : pitch, views);
     // The dot in the sight of the rifle takes the place of the crosshair.
-    this.hud.update(p, yaw, frameMs, showAim, p !== null && (p.slot === RIFLE || p.slot === SNIPER) && this.aimed > 0.5, camera.fov, scoped);
+    this.hud.update(p, yaw, frameMs, showAim, p !== null && (p.slot === RIFLE || p.slot === SNIPER) && this.aimed > 0.5, camera.fov,
+      scoped ? { zoom: own ? this.zoom : null, hint: own && !this.scope.known } : null);
     renderer.world.shafts.tick(seconds);
     renderer.world.festive.update(seconds, game !== null && game.phase !== 'live');
     renderer.dazzle(this.hud.white);

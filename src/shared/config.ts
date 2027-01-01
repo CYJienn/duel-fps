@@ -731,6 +731,18 @@ export const PRACTICE = {
   track: { min: 3, max: 7 },
   turnMs: { min: 450, max: 1700 },
 } as const;
+/** The scope of the sniper. Everything is shown so many times closer. */
+export const SCOPE = {
+  start: WEAPONS[SNIPER].aim!.zoom,
+  least: 2,
+  most: 8,
+  /** One click of the wheel, one press of a key or one tap on a phone. */
+  step: 1.25,
+  easeMs: 60,
+  /** A button that is held on a phone goes on after this time, one step each. */
+  holdMs: { first: 350, next: 110 },
+} as const;
+
 /** Looks only. Nothing here can change where a bullet goes. */
 export const FX = {
   /** Share of the recoil shown by the camera, so later bullets land above the crosshair. */
