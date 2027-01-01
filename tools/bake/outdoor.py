@@ -595,7 +595,7 @@ def gates(s, st, y1, ends):
             deep = 0.17
             s.holes.append((u - w / 2, u + w / 2, 0, 3.1))
             s.inside(u - w / 2, u + w / 2, 0, 3.1, deep, 'concrete', 0.6, foot=False, out=0.012)
-            quad_to([s.point(u - w / 2, 0.002, 0), s.point(u + w / 2, 0.002, 0), s.point(u + w / 2, 0.002, -deep), s.point(u - w / 2, 0.002, -deep)], (0, 1, 0), 'steel', 0.6)
+            quad_to([s.point(u - w / 2, 0.002, 0.02), s.point(u + w / 2, 0.002, 0.02), s.point(u + w / 2, 0.002, -deep), s.point(u - w / 2, 0.002, -deep)], (0, 1, 0), 'steel', 0.6)
             s.panel(u - w / 2, u + w / 2, 0, 3.1, st['shutter'], 0.9, -deep, turned=True)
             for k in (-1, 1):
                 x = u + k * (w / 2 - 0.045)

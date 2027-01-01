@@ -172,3 +172,51 @@ def shade(body, folder, size=1024, samples=48, reach=0.16):
             rgb = a[:, :, :3] * (0.62 + 0.38 * s) if what == 'colour' else np.concatenate([np.clip(0.06 + s * 1.05, 0, 1), a[:, :, 1:3]], 2)
             node.image = write(os.path.join(folder, f'{m.name}-{what}-shade'), rgb, what == 'colour')
     print('[bake] shade of', body.name, {k: round(float(v.mean()), 2) for k, v in found.items()}, flush=True)
+
+
+def gloves(body, folder, stuff, shift=0.0):
+    """
+    Puts the gloves of glove.py on a whole soldier instead of the hands from the file. build_soldier.py has saved them with fewer
+    corners. shift: how far the hands of this body are nearer to its middle.
+    """
+    import bmesh
+    import mathutils
+    data = np.load(os.path.join(folder, 'glove-far.npz'), allow_pickle=True)
+    names = {g.index: g.name for g in body.vertex_groups}
+    hand = lambda n: ' Hand' in n or 'Finger' in n
+    bm = bmesh.new()
+    bm.from_mesh(body.data)
+    layer = bm.verts.layers.deform.active
+    mine = {v for v in bm.verts if sum(w for g, w in v[layer].items() if hand(names[g])) > 0.5}
+    # What is left of the old hand lies inside the cuff.
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if all(v in mine for v in f.verts)], context='FACES')
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
+    bm.to_mesh(body.data)
+    bm.free()
+    back = body.matrix_world.inverted()
+    new = []
+    for side in 'RL':
+        me = bpy.data.meshes.new('glove-' + side)
+        s = -1 if side == 'R' else 1
+        v, tri, uv = data['v'].copy(), data['tri'], data['uv']
+        v[:, 0] = np.abs(v[:, 0]) * s - s * shift
+        if side == 'L':
+            tri, uv = tri[:, ::-1], uv[:, ::-1]
+        me.from_pydata([back @ mathutils.Vector(p) for p in v.tolist()], [], tri.tolist())
+        me.uv_layers.new(name=body.data.uv_layers[0].name).data.foreach_set('uv', uv.reshape(-1).astype(np.float32))
+        me.materials.append(stuff)
+        me.shade_smooth()
+        o = bpy.data.objects.new('glove-' + side, me)
+        o.matrix_world = body.matrix_world
+        bpy.context.scene.collection.objects.link(o)
+        for i, w in enumerate(data['w']):
+            for k, x in w.items():
+                name = f'Bip01 {side} {k}'
+                (o.vertex_groups.get(name) or o.vertex_groups.new(name=name)).add([i], x, 'REPLACE')
+        new.append(o)
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in (*new, body):
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = body
+    bpy.ops.object.join()
+    print('[bake] gloves on', body.name, len(data['tri']), 'triangles each', flush=True)

@@ -120,7 +120,7 @@ export class Renderer {
       this.effects.clearDecals();
       if (first) await this.prepare(assets);
       else this.setQuality(this.quality);
-      this.viewmodel.setPlace(this.world.scene.environment, shareProbes(this.world.probes!, MAPS[id]));
+      this.viewmodel.setPlace(this.world.scene.environment, shareProbes(this.world.probes!, MAPS[id]), sunOf(MAPS[id]) ? LIGHT.gunFill.outdoors : LIGHT.gunFill.indoors);
       await breathe();
       await warmUp(this.gl, this.post!, [[this.world.scene, this.camera], [this.viewmodel.scene, this.viewmodel.camera]], (on) => {
         for (const b of this.bodies) b.show(on);
@@ -139,6 +139,14 @@ export class Renderer {
   /** Soldiers, guns and hands, which every map uses. */
   private async prepare(assets: Assets): Promise<void> {
     const { soldier, woman } = assets;
+    // Both wear the same gloves. Their pictures are in his file only.
+    const parts = (scene: THREE.Object3D, name: string): THREE.Mesh[] => {
+      const out: THREE.Mesh[] = [];
+      scene.traverse((o) => void (o instanceof THREE.Mesh && (o.material as THREE.Material).name === name && out.push(o)));
+      return out;
+    };
+    const glove = parts(soldier.scene, 'soldier-glove')[0];
+    if (glove) for (const o of parts(woman.scene, 'woman-glove')) o.material = glove.material as THREE.Material;
     // Nobody has to wait for the film of the explosions. Until it is here they are only light and stones.
     void loadPicture('/assets/blast.webp').then((film) => this.effects.blasts.film(film)).catch((e: unknown) => console.warn(e));
     this.wardrobe.setHair(assets.hair, { male: measure(soldier.scene), female: measure(woman.scene) });

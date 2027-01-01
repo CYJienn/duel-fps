@@ -160,6 +160,26 @@ describe('art files', () => {
     lightFrom(MAPS.depot);
   });
 
+  it('lights players who stand in a sunbeam, and nobody beside it', () => {
+    lightFrom(MAPS.depot);
+    const beams = LAMPS.depot.filter((l) => l.beam);
+    expect(beams.length).toBeGreaterThan(3);
+    const light = newKeyLight();
+    for (const { at, size, beam, watts } of beams) {
+      const [x, y, z] = at as [number, number, number];
+      const [dx, dy, dz] = beam as [number, number, number];
+      expect(Math.hypot(dx, dy, dz)).toBeCloseTo(1, 3);
+      // The same sun falls on both halves, turned round like everything else. So no team has more of it.
+      expect(beams.some((b) => Math.abs(b.at[0]! + x) < 1e-6 && Math.abs(b.at[2]! + z) < 1e-6 && Math.abs(b.beam![0]! + dx) < 1e-3 && Math.abs(b.beam![2]! + dz) < 1e-3)).toBe(true);
+      const down = 1.2;
+      const [px, pz] = [x + (dx / -dy) * down, z + (dz / -dy) * down];
+      const within = lampLight(px, y - down, pz, light).colour.r;
+      expect(within).toBeGreaterThan(watts * 0.7);
+      expect(light.dir.dot(new THREE.Vector3(-dx, -dy, -dz))).toBeGreaterThan(0.95);
+      expect(lampLight(px + size[0]! / 2 + 0.3, y - down, pz, light).colour.r).toBeLessThan(within * 0.6);
+    }
+  });
+
   it('stays below the size limits', () => {
     const size = (file: string): number => statSync(`public/assets/${file}`).size;
     const common = [...Object.values(FILES).map(([f]) => f), 'sounds.flac'].map(size);
@@ -192,7 +212,7 @@ describe('art files', () => {
       const file = readFileSync(`public/assets/${name}.glb`);
       return JSON.parse(file.toString('utf8', 20, 20 + file.readUInt32LE(12))) as File;
     }) as [File, File];
-    expect(woman.materials.map((m) => m.name).sort()).toEqual(['woman-body', 'woman-equipment', 'woman-head', 'woman-helmet']);
+    expect(woman.materials.map((m) => m.name).sort()).toEqual(['woman-body', 'woman-equipment', 'woman-glove', 'woman-head', 'woman-helmet']);
     // His clips move her too.
     expect(woman.animations ?? []).toHaveLength(0);
     const hers = new Map(woman.nodes.map((n) => [n.name, n]));

@@ -388,6 +388,19 @@ for side, flip_ in (('R', 1), ('L', -1)):
             g = groups.get(k) or groups.setdefault(k, o.vertex_groups.new(name=f'Bip01 {side} {k}'))
             g.add([v.index], x, 'REPLACE')
     pair.append(o)
+# For the soldiers in the game, who are further away, the same with a quarter of the corners.
+far = ob.copy()
+far.data = me.copy()
+far.vertex_groups.clear()
+scene.collection.objects.link(far)
+mod = far.modifiers.new('fewer', 'DECIMATE')
+mod.ratio = 0.27
+lib.apply_modifiers(far)
+fm = far.data
+np.savez(os.path.join(SRC, 'glove-far.npz'), v=np.array([(to_world @ v.co)[:] for v in fm.vertices], np.float32), tri=np.array([p.vertices[:] for p in fm.polygons]),
+         uv=np.array([[fm.uv_layers[0].data[i].uv[:] for i in p.loop_indices] for p in fm.polygons], np.float32), w=np.array([holds(v.co) for v in fm.vertices], object))
+bpy.data.objects.remove(far)
+soldiers.gloves(body, SRC, stuff)
 bpy.data.objects.remove(ob)
 bpy.ops.object.select_all(action='DESELECT')
 for o in (*pair, arms):

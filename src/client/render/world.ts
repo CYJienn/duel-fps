@@ -90,6 +90,7 @@ export class World {
     this.blocks?.removeFromParent();
     this.blocks?.dispose();
     this.blocks?.geometry.dispose();
+    for (const o of this.blocks?.children ?? []) if (o instanceof THREE.Mesh) o.geometry.dispose();
     this.blocks = null;
     this.lids?.removeFromParent();
     this.lids?.dispose();
@@ -139,6 +140,12 @@ export class World {
     blocks.castShadow = true;
     blocks.frustumCulled = false;
     scene.add((this.blocks = blocks));
+    // Between two pieces of the ground a dot of the sky could shine through.
+    const [west, north, east, south] = map.bounds;
+    const below = new THREE.Mesh(new THREE.PlaneGeometry(east - west + 4, south - north + 4).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x14161a }));
+    below.position.set((west + east) / 2, -0.04, (north + south) / 2);
+    below.visible = false;
+    blocks.add(below);
   }
 
   /** How dark a player's shadow is: outdoors the sun is gone completely, and the light of the sky stays. */
@@ -195,6 +202,8 @@ export class World {
     this.probes = await captureProbes(gl, this.scene, map, lamps);
     // After the samples of the light, or it would count twice.
     this.shafts.show(map);
+    // In the picture of the reflections it would stand for the whole world.
+    for (const o of this.blocks?.children ?? []) o.visible = true;
   }
 
   /** The shadow picture covers this many metres to each side. */

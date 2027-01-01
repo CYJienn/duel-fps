@@ -1,6 +1,6 @@
 """Turns the Rocketbox woman into the second soldier. She gets the skeleton of the man, so both move alike and are hit in the same places.
 
-    blender -b --factory-startup -P tools/bake/build_woman.py -- <folder with a copy of assets-src/opponent and assets-src/opponent-female> <out.glb> [preview folder]
+    blender -b --factory-startup -P tools/bake/build_woman.py -- <folder with a copy of assets-src/opponent and assets-src/opponent-female, in which build_soldier.py has run> <out.glb> [preview folder]
 
 Her file has no clips: she uses those of the man. Her own hair is part of her head in the original. It is pressed onto a skull,
 so that every hair style of the game fits. The skull is that of the man, SKULL times as large.
@@ -219,6 +219,8 @@ lib.log('woman', sum(len(p.vertices) - 2 for p in me.polygons), 'triangles, high
 for o in (man, his, hers):
     bpy.data.objects.remove(o)
 soldiers.shade(body, SRC)
+# The game puts the picture of his gloves on hers, so that it is there only once.
+soldiers.gloves(body, SRC, lib.plain('woman-glove', (0.03, 0.03, 0.03), 0.8), NARROW)
 
 if PREVIEW:
     import mathutils

@@ -141,10 +141,13 @@ const AGE = `
 	float run = wear( vec2( at.x / 1.7, at.y / 15.0 ) + 0.57 ).r;
 	vec3 fine = wearFine > 0.5 ? wear( at.yx / 1.3 ) : vec3( 0.5, 0.1, 0.0 );
 	// Rust starts at chips and runs down.
-	float rust = smoothstep( RUST, RUST + 0.10, 0.36 * near.r + 0.62 * run + 0.34 * fine.r + 0.22 * fine.g + 0.6 * near.b );
+	float old = 0.34 * near.r + 0.50 * run + 0.30 * wear( at / 13.0 + 0.19 ).r + 0.22 * fine.r + 0.20 * fine.g + 0.55 * near.b;
+	float rust = smoothstep( RUST, RUST + 0.09, old );
 	colour *= mix( 0.78, 1.08, smoothstep( 0.3, 0.68, near.r ) ) * mix( 0.84, 1.03, smoothstep( 0.34, 0.56, run ) );
 	colour = mix( colour, max( colour * 1.35, vec3( 0.16 ) ), 0.30 * fine.g );
-	colour = mix( colour, mix( vec3( 0.045, 0.018, 0.009 ), vec3( 0.185, 0.068, 0.023 ), fine.r ), 0.88 * rust );
+	// The water that ran over it has coloured the paint around.
+	colour *= mix( vec3( 1.0 ), vec3( 0.66, 0.50, 0.38 ), 0.75 * smoothstep( RUST - 0.13, RUST + 0.02, old ) );
+	colour = mix( colour, mix( vec3( 0.032, 0.013, 0.007 ), vec3( 0.125, 0.042, 0.013 ), fine.r ), 0.88 * rust );
 	rough = clamp( mix( rough + 0.25 * ( fine.r - 0.5 ), 0.92, rust ), 0.1, 1.0 );
 	metalnessFactor *= 1.0 - rust;
 #elif STUFF == 6
@@ -158,7 +161,7 @@ const AGE = `
 	// Painted letters come off where the wall works: flakes, and whole patches.
 	vec3 near = wear( at / 2.1 + 0.71 );
 	vec3 fine = wear( at.yx / 0.7 + 0.13 );
-	if ( 0.55 * near.r + 0.45 * fine.r + 0.5 * fine.g > 0.69 ) discard;
+	if ( 0.55 * near.r + 0.45 * fine.r + 0.5 * fine.g > 0.72 ) discard;
 	colour *= mix( 0.62, 1.05, smoothstep( 0.3, 0.7, near.r ) );
 #else
 	vec3 near = wear( at / 2.7 + 0.11 );

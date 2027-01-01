@@ -587,12 +587,13 @@ export const LIGHT = {
   /** The brightest shade outdoors, as a share of the sun. Players' shadows are never darker. */
   sunShade: 0.3,
   /** How much brighter the picture is outdoors, like an eye that gets used to the shade. Players must be easy to see there. */
-  sunExposure: 1.45,
+  sunExposure: 1.75,
   /** Seconds for the light on the gun to follow a change. */
   adaptSeconds: 0.12,
   /** How bright the place is where the reflections are captured. */
   reflectionBounce: 1.2,
-  gunFill: 0.15,
+  /** Light on our own gun and hands that is there even in the darkest corner. */
+  gunFill: { indoors: 0.3, outdoors: 0.5 },
   /** Darkness of a player's shadow on the floor, 0 to 1. */
   shadowStrength: 0.75,
   /** With several people around, one shadow picture covers everybody this close to the camera. */
@@ -617,17 +618,17 @@ export const SURFACE = {
    * how full the hollows are (0 is dry), and from which height of a stain render falls off and rust begins. Above 1.5 is never.
    */
   maps: {
-    depot: { dark: 0.60, light: 1.06, run: 0.80, polished: 0.07, dull: 0.58, puddle: -1, peel: 9, rust: 0.86 },
-    harbour: { dark: 0.68, light: 1.10, run: 0.76, polished: 0.34, dull: 0.9, puddle: 0.35, peel: 9, rust: 0.80 },
-    oldtown: { dark: 0.72, light: 1.10, run: 0.76, polished: 0.32, dull: 0.88, puddle: 0.31, peel: 0.70, rust: 0.8 },
+    depot: { dark: 0.60, light: 1.06, run: 0.80, polished: 0.07, dull: 0.58, puddle: -1, peel: 9, rust: 0.95 },
+    harbour: { dark: 0.76, light: 1.10, run: 0.84, polished: 0.34, dull: 0.9, puddle: 0.37, peel: 9, rust: 0.90 },
+    oldtown: { dark: 0.72, light: 1.10, run: 0.76, polished: 0.32, dull: 0.88, puddle: 0.31, peel: 0.73, rust: 0.90 },
   },
 } as const;
 
 /** The last touch on the picture, after the light has been turned into colours. */
 export const GRADE = {
   /** More than 1 pulls dark and bright apart round the middle. */
-  contrast: 1.16,
-  middle: 0.44,
+  contrast: 1.12,
+  middle: 0.40,
   saturation: 1.10,
   /** How much darker the corners are, and how strong the grain of the film is. */
   corners: 0.20,
