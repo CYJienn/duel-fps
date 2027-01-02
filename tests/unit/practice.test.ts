@@ -234,7 +234,7 @@ describe('practice round', () => {
     expect(log).toContain('burst');
     expect(p.flights.list.length).toBe(0);
     expect(p.score.shots).toBe(0);
-    expect(p.prediction.state).toMatchObject({ pouch: [1, 2], hp: 100, slot: GRENADE });
+    expect(p.prediction.state).toMatchObject({ pouch: [2, 2], hp: 100, slot: GRENADE });
     // The clock runs from the first throw on.
     expect(p.left).toBeLessThan(PRACTICE.seconds * TICK_RATE);
   });

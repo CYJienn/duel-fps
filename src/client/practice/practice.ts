@@ -1,4 +1,4 @@
-import { FLASHBANG, PRACTICE, TEAM, THROW, TICK_MS, TICK_RATE, WEAPONS, type Slot } from '../../shared/config.ts';
+import { FLASHBANG, PRACTICE, TEAM, TICK_MS, TICK_RATE, WEAPONS, type Slot } from '../../shared/config.ts';
 import { blindMs, startOf, type Flight } from '../../shared/grenade.ts';
 import { HOME, type Vec3 } from '../../shared/map.ts';
 import { packPitch, packYaw } from '../../shared/math.ts';
@@ -64,7 +64,7 @@ export class Practice {
 
   private reset(kind: Kind): void {
     this.prediction.seed = Math.floor(Math.random() * 2 ** 31);
-    this.prediction.place(freshPlayer(PRACTICE.start, { ...FULL_KIT, pouch: [...THROW.most] }));
+    this.prediction.place(freshPlayer(PRACTICE.start, { ...FULL_KIT, pouch: [...PRACTICE.pouch] }));
     this.flights.clear();
     this.begun = false;
     this.mouse.yaw = PRACTICE.start.yaw;
@@ -111,7 +111,7 @@ export class Practice {
     prediction.settle();
     // There is always another magazine.
     me.spare = [WEAPONS[0].spare, WEAPONS[1].spare];
-    me.pouch = [...THROW.most];
+    me.pouch = [...PRACTICE.pouch];
     this.fly();
     if (shot) {
       this.begun = true;

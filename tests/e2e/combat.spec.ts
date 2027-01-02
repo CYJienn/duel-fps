@@ -81,7 +81,8 @@ for (const rtt of [0, 150]) {
     expect(dead.counts.enemyShots, 'shots shown to the other player').toBe(after.counts.fired);
     strafing = false;
     await strafe;
-    await expect.poll(async () => (await combat(b)).life, { timeout: 5000 }).toBe(1);
+    // The next round begins seven seconds after the kill.
+    await expect.poll(async () => (await combat(b)).life, { timeout: 9000 }).toBe(1);
     expect((await combat(b)).hp).toBe(100);
     // The win has paid for a rifle.
     await buy(a, 1);

@@ -12,6 +12,7 @@ import { navOf } from '../../src/shared/nav.ts';
 import { freshPlayer, NOTHING, stepPlayer, type PlayerState } from '../../src/shared/player.ts';
 import type { GameEvent } from '../../src/shared/protocol.ts';
 import { shotRandom } from '../../src/shared/rng.ts';
+import { mostOf } from '../../src/shared/shop.ts';
 import { ACTION, fuseTicks, isBurning, isThrow, throwFrom, type Throw } from '../../src/shared/weapons.ts';
 
 const RAD = Math.PI / 180;
@@ -134,7 +135,7 @@ describe('throwing', () => {
       const t = match();
       t.put(0, 0, 0, EAST);
       t.put(1, 1.5, 0, EAST);
-      t.put(5, 6, 0, -EAST);
+      t.put(5, 3, 0, -EAST);
       t.give(0, [1, 1]);
       Object.assign(t.sim.players[0]!.state, { armour: 100, helmet: true });
       t.run(1, 0, slot === GRENADE ? BTN.slot4 : BTN.slot5, EAST);
@@ -263,15 +264,17 @@ describe('flight', () => {
 });
 
 describe('the blast', () => {
-  it('kills nobody with full health and armour, hurts less with distance, and ends', () => {
-    const bare = [0, 2, 4, 6, 8, 10, 12].map((d) => blastFor(d, 0).hp);
-    expect(bare).toEqual([...bare].sort((a, b) => b - a));
-    expect(bare[0]).toBeGreaterThan(90);
-    expect(bare[0]).toBeLessThan(100);
+  it('is a small circle as in CS:GO: never deadly for somebody with full health, and weaker with every step', () => {
+    const bare = Array.from({ length: BLAST.reachM + 1 }, (_, d) => blastFor(d, 0).hp);
+    expect(bare[0]).toBe(98);
+    bare.slice(1).forEach((hp, i) => expect(hp).toBeLessThan(bare[i]!));
     expect(bare.at(-1)).toBe(0);
-    // Whoever is within five metres and has no armour loses more than half.
-    expect(blastFor(5, 0).hp).toBeGreaterThan(55);
-    expect(blastFor(1, 100).hp).toBeLessThan(bare[0]! * 0.65);
+    expect(blastFor(0, 100).hp).toBe(57);
+    // Close to it a second one kills, with armour too. Seven metres away there is hardly anything left.
+    expect(blastFor(2, 0).hp).toBeGreaterThan(70);
+    expect(blastFor(1, 100).hp + blastFor(1, 100 - blastFor(1, 100).armour).hp).toBeGreaterThanOrEqual(100);
+    expect(blastFor(5, 0).hp).toBeLessThan(30);
+    expect(blastFor(7, 0).hp).toBeLessThan(8);
     expect(blastFor(BLAST.reachM, 100)).toEqual({ hp: 0, armour: 0, armoured: false });
   });
 
@@ -315,15 +318,22 @@ describe('the blast', () => {
     }
   });
 
-  it('does nothing any more once the round is decided', () => {
-    const t = match(1);
+  it('still hurts and blinds after the round is decided, but the score stays', () => {
+    const t = match(2);
     t.put(0, 0, 0);
-    t.sim.players[5]!.state.hp = 0;
+    t.put(5, 2, 0);
+    t.put(6, 30, 30);
+    t.sim.players[5]!.state.hp = 30;
+    t.sim.match.phaseEndTick = t.sim.tick + 1;
     t.run(1);
-    expect(t.sim.match.phase).toBe('roundEnd');
-    t.bang(GRENADE, [0.5, 0.06, 0]);
-    expect(t.hp(0)).toBe(100);
-    expect(t.of(0, 'burst').length).toBe(1);
+    expect(t.sim.match).toMatchObject({ phase: 'roundEnd', score: [1, 0], result: { winner: 0, reason: 'time' } });
+    t.bang(FLASHBANG, [4, 0.5, 0], EAST);
+    expect(t.of(0, 'blinded').length).toBe(1);
+    t.bang(GRENADE, [1.5, 0.06, 0]);
+    expect(t.hp(5)).toBe(0);
+    expect(t.hp(0)).toBeLessThan(100);
+    expect(t.sim.players[0]!.tally.kills).toBe(1);
+    expect(t.sim.match).toMatchObject({ phase: 'roundEnd', score: [1, 0], result: { winner: 0, reason: 'time' } });
   });
 });
 
@@ -401,11 +411,12 @@ describe('what is carried', () => {
     const sim = new Simulation({ seed: 3, map: HOME, size: 2 });
     const p = sim.players[0]!;
     p.money = sim.players[1]!.money = 5000;
-    expect(['grenade', 'grenade', 'flash', 'flash', 'flash'].map((g) => sim.buy(0, g as 'grenade'))).toEqual([true, false, true, true, false]);
-    expect(p.money).toBe(5000 - WEAPONS[GRENADE].price - 2 * WEAPONS[FLASHBANG].price);
+    // Four things in all, and two of them can be flashbangs.
+    expect(['grenade', 'flash', 'flash', 'flash', 'grenade', 'grenade'].map((g) => sim.buy(0, g as 'grenade'))).toEqual([true, true, true, false, true, false]);
+    expect(p.money).toBe(5000 - 2 * WEAPONS[GRENADE].price - 2 * WEAPONS[FLASHBANG].price);
     expect(sim.buy(1, 'grenade')).toBe(true);
     // Buying does not take it out of the pocket.
-    expect(p.state).toMatchObject({ slot: PISTOL, pouch: [1, 2] });
+    expect(p.state).toMatchObject({ slot: PISTOL, pouch: [2, 2] });
     const next = (phase: string): void => {
       for (let i = 0; i < 20_000 && sim.match.phase !== phase; i++) sim.step();
     };
@@ -413,9 +424,18 @@ describe('what is carried', () => {
     for (const s of [1, 5, 6]) sim.players[s]!.state.hp = 0;
     next('roundEnd');
     next('freeze');
-    expect(sim.players[0]!.state.pouch).toEqual([1, 2]);
+    expect(sim.players[0]!.state.pouch).toEqual([2, 2]);
     expect(sim.players[1]!.state.pouch).toEqual([0, 0]);
     expect(MONEY.start).toBeGreaterThan(WEAPONS[GRENADE].price + WEAPONS[FLASHBANG].price);
+  });
+
+  it('can also be four grenades, or three and a flashbang', () => {
+    expect([[0, 0], [0, 1], [0, 2], [4, 0], [3, 1]].map(([a, b]) => [mostOf(GRENADE, [a!, b!]), mostOf(FLASHBANG, [a!, b!])])).toEqual([[4, 2], [3, 2], [2, 2], [4, 0], [3, 1]]);
+    const sim = new Simulation({ seed: 3, map: HOME, size: 1 });
+    sim.players[0]!.money = 5000;
+    expect(Array.from({ length: 5 }, () => sim.buy(0, 'grenade'))).toEqual([true, true, true, true, false]);
+    expect(sim.buy(0, 'flash')).toBe(false);
+    expect(sim.players[0]!.state.pouch).toEqual([4, 0]);
   });
 
   it('survives a pause of the match', () => {

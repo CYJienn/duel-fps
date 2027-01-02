@@ -1073,6 +1073,28 @@ The messages changed, so the protocol version is now 14.
 
 **Tests in the cloud:** 299 unit tests, 58 server tests and all 46 browser tests. In the long run one of them failed: it stabbed a practice bot from behind, which cannot happen, because they always turn to you. That part was taken out, and the tests around it were run twice more. **Not tested:** how the guns feel with a real mouse, and a real phone.
 
+### Grenades as in CS:GO, and seven more seconds after a round (2 January 2027, night)
+
+**The grenade hurts in a small circle.** You chose "exactly like CS:GO": one grenade never kills somebody with full health, two do.
+
+| Distance from the grenade | 0 m | 1 m | 2 m | 3 m | 4 m | 5 m | 7 m | 9 m |
+|---|---|---|---|---|---|---|---|---|
+| Before, without armour | 98 | 98 | 98 | 94 | 86 | 73 | 44 | 21 |
+| Now, without armour | 98 | 92 | 78 | 59 | 40 | 24 | 6 | 0 |
+| Now, with armour | 57 | 54 | 45 | 34 | 23 | 14 | 3 | 0 |
+
+The circle of CS:GO is 350 of its units wide, which are 8.9 m in the scale of this game. After 7 m almost nothing is left.
+
+**Four things to throw**, and two of them can be flashbangs, as in CS:GO (there only one may be a grenade; you wanted more). The shop shows how many still fit ("1 of 3"). Bots buy a second grenade only when they have plenty of money.
+
+**After a round the game goes on for 7 seconds** (before: 5, and nobody could be hurt). Shots, grenades and flashbangs work, guns can be thrown to others, taken from the floor and swapped. Kills count and pay, but the score stands. Whoever dies then loses their things for the next round. The bomb can no longer be planted or defused, and it does not go off any more.
+
+**Found on the way:** whoever had a big gun saw two gun pictures in the first line of the weapon list. Now there is one.
+
+The protocol version is now 15, so that an open page with the old shop loads itself again.
+
+**Tests in the cloud:** 302 unit tests, 58 server tests and all 47 browser tests. In the long run two shooting tests failed: they waited only 5 seconds for the next round, which now begins after 7. Their waiting time was corrected, and both passed when run again. A new browser test plays the time after a round: a grenade is thrown, the gun of the fallen is taken and kept. **Not tested:** how it feels with real people, and a real phone.
+
 ---
 
 ## 8. Risks

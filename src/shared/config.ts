@@ -1,6 +1,6 @@
 // Every tuning value lives here. Units: metres, seconds, radians unless the name says otherwise.
 
-export const PROTOCOL_VERSION = 14;
+export const PROTOCOL_VERSION = 15;
 
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
@@ -217,7 +217,7 @@ export const WEAPONS: readonly [WeaponSpec, WeaponSpec, WeaponSpec, WeaponSpec, 
   },
   {
     // The damage in the middle of the blast. See THROW for the rest.
-    name: 'Grenade', damage: 98, armourRatio: 0.57, rangeKeep: 1, rpm: 60, auto: false,
+    name: 'Grenade', damage: 98, armourRatio: 0.585, rangeKeep: 1, rpm: 60, auto: false,
     magazine: 0, spare: 0, reloadSeconds: 0, deploySeconds: 0.45, runSpeed: 6.1, cone: NO_CONE, recoil: [0, 0],
     conePerShot: 0, coneRecovery: 0.3, coneLanding: 0, tagSpeed: 0.6, aim: null, scope: false, price: 300, reward: 300,
   },
@@ -230,8 +230,9 @@ export const WEAPONS: readonly [WeaponSpec, WeaponSpec, WeaponSpec, WeaponSpec, 
 
 /** Grenades and flashbangs. Their flight is the same in the browser and on the server. */
 export const THROW = {
-  /** How many somebody can carry of each. */
-  most: [1, 2],
+  /** How many somebody can carry of each, and of both together. */
+  most: [4, 2],
+  total: 4,
   /** Pulling the pin, and the arm following through. */
   pinMs: 220,
   followMs: 260,
@@ -258,8 +259,8 @@ export const THROW = {
   hearM: 11,
 } as const;
 
-/** The blast of a grenade: weaker with distance, and nothing at the end of its reach. Walls stop it. */
-export const BLAST = { reachM: 12, fullM: 2 } as const;
+/** The blast of a grenade: weaker with every step away from it, and nothing at the end of its reach. Walls stop it. */
+export const BLAST = { reachM: 9 } as const;
 
 /** Being blinded by a flashbang. */
 export const BLIND = {
@@ -361,7 +362,8 @@ export const MATCH = {
   switchFreezeMs: 10_000,
   /** Time to plant the bomb, for 1 to 5 players a team. */
   roundMs: [75_000, 75_000, 90_000, 100_000, 100_000],
-  resultMs: 5000,
+  /** After a round is decided everybody plays on for this long. Nothing that happens then changes the score. */
+  resultMs: 7000,
   /** Deathmatch: this long before the end everybody is shown on the small map, so that nobody can hide. */
   revealMs: 25_000,
   /** After this many rounds in a row without any input the match ends, so the server can stop. */
@@ -514,6 +516,11 @@ export const BOT_BODY = {
   /** Throwing: from this far to that far away, how long it remembers a place well enough, and how long it thinks between two ideas. */
   throwM: [10, 26],
   throwMemoryMs: 3500,
+  /** How far from the place it means a throw may end, for each. */
+  throwOffM: [3, 7],
+  /** How many it buys of each. The second grenade only with this much money left, so that the next round is not a poor one. */
+  pouch: [2, 2],
+  richAt: 3500,
   /** A good one holds it so long that it goes off this soon after it lands. */
   throwSpareMs: 450,
   throwThinkMs: [500, 1100],
@@ -709,6 +716,8 @@ export type Quality = keyof typeof QUALITY;
 
 /** Practice against targets that never shoot. It runs in the browser only, so nothing here changes a match. */
 export const PRACTICE = {
+  /** Grenades and flashbangs. They never run out. */
+  pouch: [2, 2],
   /** A round is this long, and starts with the first shot. */
   seconds: 60,
   /** Bots on the map at the same time. */

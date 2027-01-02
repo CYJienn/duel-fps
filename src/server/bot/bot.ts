@@ -11,7 +11,7 @@ import { navOf, type Nav } from '../../shared/nav.ts';
 import type { PlayerState } from '../../shared/player.ts';
 import type { GameEvent } from '../../shared/protocol.ts';
 import { shotRandom } from '../../shared/rng.ts';
-import { gunOf, wishes } from '../../shared/shop.ts';
+import { gunOf, thrownOf, wishes } from '../../shared/shop.ts';
 import { ACTION, ammoOf, coneOf, fuseTicks, isBurning, recoilOffset, throwFrom } from '../../shared/weapons.ts';
 import type { Simulation } from '../simulation.ts';
 import { flat } from './sites.ts';
@@ -152,7 +152,9 @@ export class Bot {
       this.obey(squadOf(sim, this.team).orderFor(this.seat));
     }
     if (phase === 'freeze' && this.tick >= this.shopping.at) this.shop(sim);
-    if (phase === 'live' && me.hp > 0) {
+    // Once the round is decided its job is done, and it only looks for a fight.
+    if (phase === 'roundEnd') this.order = null;
+    if (phase !== 'freeze' && me.hp > 0) {
       const at: Vec3 = [me.x, me.y, me.z];
       const eye: Vec3 = [me.x, me.y + eyeHeight(me.crouch), me.z];
       this.hear(events, eye, me);
@@ -179,7 +181,12 @@ export class Bot {
   /** Buys the first thing on its list that it can pay for, then looks again. */
   private shop(sim: Simulation): void {
     const { money, state } = sim.players[this.seat]!;
-    const list = wishes(money, this.shopping.luck).filter((g) => state.primary === null || gunOf(g) === null);
+    const list = wishes(money, this.shopping.luck).filter((g) => {
+      const thrown = thrownOf(g);
+      if (thrown === null) return state.primary === null || gunOf(g) === null;
+      const has = state.pouch[pouchOf(thrown)];
+      return has < BOT_BODY.pouch[pouchOf(thrown)] && (thrown !== GRENADE || has === 0 || money >= BOT_BODY.richAt);
+    });
     this.shopping.at = list.some((g) => sim.buy(this.seat, g)) ? this.tick + ticks(400) : Infinity;
   }
 
@@ -496,7 +503,7 @@ export class Bot {
   /** Whoever stands behind a corner is reached by what lands at the corner. */
   private roundCorner(map: GameMap, slot: ThrownSlot, at: Vec3, eye: Vec3, to: Vec3): Toss | null {
     const corner = this.corner(eye, this.nav.findPath(at, to) ?? []);
-    if (!corner || flat(corner, to) > (slot === GRENADE ? 7 : 11) || flat(corner, at) < BOT_BODY.throwM[0]) return null;
+    if (!corner || flat(corner, to) > (slot === GRENADE ? 5 : 11) || flat(corner, at) < BOT_BODY.throwM[0]) return null;
     return this.aimThrow(map, slot, at, eye, [corner[0], corner[1] - 1.5, corner[2]]);
   }
 
@@ -512,7 +519,7 @@ export class Bot {
       const off = flat(end, to) + Math.abs(end[1] - to[1]);
       if (!best || off < best.off) best = { off, pitch };
     }
-    if (!best || best.off > (slot === GRENADE ? 4.5 : 7)) return null;
+    if (!best || best.off > BOT_BODY.throwOffM[pouchOf(slot)]) return null;
     const wrong = this.spec.throwErrorDeg * RAD;
     // Good players hold it until it goes off soon after it lands.
     const { dir, vel } = throwFrom({ vx: 0, vz: 0 }, yaw, best.pitch, false);

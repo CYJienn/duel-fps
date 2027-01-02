@@ -51,13 +51,13 @@ describe('combat over the network', () => {
     expect(a.body(5)!.alive).toBe(false);
     expect(a.room()!.seats[0]).toMatchObject({ kills: 1, deaths: 0 });
     expect(a.room()!.seats[5]).toMatchObject({ kills: 0, deaths: 1 });
-    // The full 5 s of the result screen.
-    await until(() => b.snapshots.at(-1)!.you!.hp === 100);
+    // The full 7 s after the round.
+    await until(() => b.snapshots.at(-1)!.you!.hp === 100, 9000);
     expect(a.snapshots.at(-1)!.you).toMatchObject({ life: 1, slot: 0, primary: 0, helmet: true });
     expect(b.snapshots.at(-1)!.you).toMatchObject({ life: 1, slot: 1, primary: null, helmet: false });
     await until(() => b.room()!.phase === 'freeze');
     expect(b.room()).toMatchObject({ score: [1, 0], round: { number: 2, liveTicks: 4500, result: null } });
-  }, 15_000);
+  }, 20_000);
 
   it('keeps health, ammunition, score and time through a reconnect', async () => {
     const id = await createRoom();

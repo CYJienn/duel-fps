@@ -26,8 +26,9 @@ test('grenade and flashbang: bought, thrown, seen on both small maps, and felt',
   const proxy = await openProxy(40);
   const { a, b, errors } = await duel(browser, proxy, { ...DUEL, mode: 'deathmatch' });
   await buy(a, 6);
-  await expect(a.locator('#buy-grenade')).toContainText('Yours');
+  await expect(a.locator('#buy-grenade')).toContainText('1 of 4');
   await a.keyboard.press('Digit7');
+  await expect(a.locator('#buy-flash')).toContainText('1 of 2');
   await expect.poll(() => inGame(a, '[game.money, ...game.prediction.state.pouch]')).toEqual([300, 1, 1]);
   await a.screenshot({ path: 'test-results/shop-grenades.png' });
   await a.keyboard.press('KeyB');

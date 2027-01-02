@@ -1,6 +1,6 @@
-import { BLAST, COMBAT, FLASHBANG, GRENADE, pouchOf, THROW, WEAPONS } from '../../shared/config.ts';
+import { COMBAT, FLASHBANG, GRENADE, pouchOf, THROW, WEAPONS } from '../../shared/config.ts';
 import type { Kit } from '../../shared/player.ts';
-import { GOODS, gunOf, priceFor, thrownOf, type Good } from '../../shared/shop.ts';
+import { GOODS, gunOf, mostOf, priceFor, thrownOf, type Good } from '../../shared/shop.ts';
 import { byId, h } from './dom.ts';
 import { icon, WEAPON_ICONS, type Icon } from './icons.ts';
 
@@ -12,7 +12,7 @@ const TEXT: Readonly<Record<Good, readonly [name: string, about: string]>> = {
   heavy: [WEAPONS[4].name, `${WEAPONS[4].magazine} rounds. Heavy, and slow to reload`],
   vest: ['Armour', 'Body only'],
   full: ['Armour and helmet', 'Also stops one shot to the head, but no sniper'],
-  grenade: [WEAPONS[GRENADE].name, `Hurts enemies up to ${BLAST.reachM} m away, and you`],
+  grenade: [WEAPONS[GRENADE].name, `Up to ${WEAPONS[GRENADE].damage} damage close by, also to you`],
   flash: [WEAPONS[FLASHBANG].name, 'Blinds whoever looks at it, also you'],
 };
 const picture = (good: Good): Icon => {
@@ -56,10 +56,10 @@ export class Shop {
       const dear = price !== null && v.money !== null && price > v.money;
       const [name, about] = TEXT[good];
       const thrown = thrownOf(good);
-      const [carried, most] = thrown === null ? [0, 0] : [v.has.pouch[pouchOf(thrown)], THROW.most[pouchOf(thrown)]];
+      const [carried, most] = thrown === null ? [0, 0] : [v.has.pouch[pouchOf(thrown)], mostOf(thrown, v.has.pouch)];
       const row = h('button', { cls: `good${price === null ? ' owned' : dear ? ' dear' : ''}`, type: 'button', id: `buy-${good}`, disabled: price === null || dear },
-        !v.touch && h('kbd', {}, String(i + 1)), icon(picture(good)), h('span', { cls: 'what' }, h('b', {}, name, carried > 0 && most > 1 && ` ${carried} of ${most}`), h('small', {}, about)),
-        h('span', { cls: 'price' }, price === null ? 'Yours' : v.money === null ? 'Free' : dollars(price)));
+        !v.touch && h('kbd', {}, String(i + 1)), icon(picture(good)), h('span', { cls: 'what' }, h('b', {}, name, carried > 0 && ` ${carried} of ${most}`), h('small', {}, about)),
+        h('span', { cls: 'price' }, price === null ? (thrown === null ? 'Yours' : 'Full') : v.money === null ? 'Free' : dollars(price)));
       // Not onclick: on a phone the touches in the game never become clicks.
       row.onpointerdown = (e) => {
         e.preventDefault();
@@ -78,6 +78,7 @@ export class Shop {
       h('div', { cls: 'head' }, h('h2', {}, 'Shop'), h('b', { cls: 'cash' }, v.money === null ? 'Everything is free here' : dollars(v.money)), close),
       ...rows,
       h('p', {}, v.has.armour > 0 ? `You wear ${v.has.armour >= COMBAT.armour ? '' : `${v.has.armour} of ${COMBAT.armour} `}armour${v.has.helmet ? ' and a helmet' : ', no helmet'}. ` : 'You wear no armour. ',
-        'Whoever survives a round keeps everything. A new gun leaves the old one on the floor for a team-mate.'));
+        'Whoever survives a round keeps everything. A new gun leaves the old one on the floor for a team-mate. ',
+        `You can carry ${THROW.total} things to throw, and ${THROW.most[1]} of them can be flashbangs.`));
   }
 }
