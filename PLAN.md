@@ -1093,7 +1093,7 @@ The circle of CS:GO is 350 of its units wide, which are 8.9 m in the scale of th
 
 The protocol version is now 15, so that an open page with the old shop loads itself again.
 
-**Tests in the cloud:** 302 unit tests, 58 server tests and all 47 browser tests. In the long run two shooting tests failed: they waited only 5 seconds for the next round, which now begins after 7. Their waiting time was corrected, and both passed when run again. A new browser test plays the time after a round: a grenade is thrown, the gun of the fallen is taken and kept. **Not tested:** how it feels with real people, and a real phone.
+**Tests in the cloud:** 302 unit tests, 58 server tests and all 47 browser tests. In the long run two shooting tests failed: they waited only 5 seconds for the next round, which now begins after 7. Their waiting time was corrected, and both passed when run again. Later the grenade test failed once in 32 runs: where the two players meet is drawn by chance, and in 1 of 26 rounds its step to the side ended in a wall. That was shown in the browser, and now it takes a side that is free. A new browser test plays the time after a round: a grenade is thrown, the gun of the fallen is taken and kept. **Not tested:** how it feels with real people, and a real phone.
 
 ---
 

@@ -1,4 +1,6 @@
 import { expect, type Page } from '@playwright/test';
+import { MAPS } from '../../src/shared/map.ts';
+import { navOf } from '../../src/shared/nav.ts';
 import { accept, aim, buy, create, DUEL, duel, go, look, meet, newPlayer, openProxy, phase, test } from './helpers.ts';
 
 const inGame = <T>(page: Page, read: string): Promise<T> => page.evaluate(`(() => { const { game, renderer, combat, mouse, keyboard, hud } = window.duel; return ${read}; })()`) as Promise<T>;
@@ -81,8 +83,11 @@ test('grenade and flashbang: bought, thrown, seen on both small maps, and felt',
   await a.mouse.click(400, 300);
   const at = await look(a);
   await aim(a, null);
-  await go(a, at.me!.x - 2.5, at.me!.z);
-  await go(a, at.me!.x, at.me!.z);
+  // Some steps to a side where no wall is, and back. Hard against a wall there may be none.
+  const { x, y, z } = at.me!;
+  const side = [2.5, 1.5].flatMap((m) => [[x - m, z], [x + m, z], [x, z - m], [x, z + m]] as const).find(([sx, sz]) => navOf(MAPS[at.map]).walkable([x, y, z], [sx, y, sz])) ?? [x, z];
+  await go(a, ...side);
+  await go(a, x, z);
 
   await a.keyboard.press('Digit4');
   await expect(a.locator('#weapon')).toHaveText('Grenade');
