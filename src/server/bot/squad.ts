@@ -1,8 +1,10 @@
-import { leftToDefuse, PLANT_TICKS } from '../../shared/bomb.ts';
-import { TEAM_BOT, TEAM, teamOf, TICK_RATE, type Team } from '../../shared/config.ts';
+import { HALF_TICKS, leftToDefuse, PLANT_TICKS } from '../../shared/bomb.ts';
+import { SOUND, TEAM_BOT, TEAM, teamOf, TICK_RATE, type Team } from '../../shared/config.ts';
 import type { Vec3 } from '../../shared/map.ts';
 import { navOf, type Nav } from '../../shared/nav.ts';
 import { shotRandom } from '../../shared/rng.ts';
+import { eyeHeight } from '../../shared/movement.ts';
+import { canHear } from '../audibility.ts';
 import type { Simulation } from '../simulation.ts';
 import { flat, sitesOf, type Door, type Post, type Site } from './sites.ts';
 
@@ -51,6 +53,8 @@ export class Squad {
   private post = new Map<number, { site: Site; post: Post; since: number }>();
   private lone: number | null = null;
   private defuser: number | null = null;
+  /** Attackers: one of them has heard somebody at the planted bomb. */
+  private touched = false;
   /** Without a bomb: where everybody looks next, and until when. */
   private readonly roam = new Map<number, { to: Vec3; watch: Vec3[]; until: number }>();
 
@@ -119,6 +123,7 @@ export class Squad {
     this.gone = false;
     this.lone = null;
     this.defuser = null;
+    this.touched = false;
     this.nextPlan = sim.tick;
     this.roam.clear();
     if (!sim.classic) return;
@@ -266,7 +271,17 @@ export class Squad {
     const free = site.posts.filter((p) => flat(p.at, at) > 3.5).map((p) => ({ p, sees: nav.clearView([p.at[0], p.at[1] + 1.6, p.at[2]], eyes) }));
     const taken = new Set<Post>();
     // Seconds before the end nobody can stop it any more, and it is better to be somewhere else.
-    const leave = bomb.endTick - sim.tick < Math.min(leftToDefuse(bomb), ticks(5000)) && !sim.alive((1 - this.team) as Team).some((s) => sim.players[s]!.state.use > 0);
+    // Like everybody else, they know that somebody is at it only when they are near enough to hear it.
+    const heard = sim.alive((1 - this.team) as Team).some((s) => {
+      const { x, y, z, use } = sim.players[s]!.state;
+      return use > 0 && bots.some((b) => {
+        const ear = sim.players[b]!.state;
+        return canHear(sim.map.solids, [ear.x, ear.y + eyeHeight(ear.crouch), ear.z], 'defuse', [x, y + SOUND.sourceHeight, z]);
+      });
+    });
+    this.touched ||= heard;
+    // Half of the work may be done by then, and the other half takes less time.
+    const leave = bomb.endTick - sim.tick < (this.touched ? HALF_TICKS : ticks(5000)) && !heard;
     bots.forEach((s, i) => {
       const now = this.orders.get(s);
       if (leave) {

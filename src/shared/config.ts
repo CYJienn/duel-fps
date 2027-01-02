@@ -1,6 +1,6 @@
 // Every tuning value lives here. Units: metres, seconds, radians unless the name says otherwise.
 
-export const PROTOCOL_VERSION = 12;
+export const PROTOCOL_VERSION = 13;
 
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
@@ -531,7 +531,7 @@ export const SOUND = {
   /** Falling slower than this is silent, in m/s. */
   landSpeed: 3,
   /** Furthest away each noise can be heard. Shots are heard everywhere. */
-  range: { step: 24, sprint: 32, jump: 14, land: 26, reload: 16, deploy: 10, slice: 12, bomb: 22, beep: 45, clink: 18 },
+  range: { step: 24, sprint: 32, jump: 14, land: 26, reload: 16, deploy: 10, slice: 12, bomb: 22, defuse: 22, beep: 45, clink: 18 },
   /** Share of the range that is left behind a wall. */
   wallRangeShare: 0.75,
   /** Height of a player's noises above the feet, and how far beside them we listen for a gap in a wall. */
@@ -552,8 +552,8 @@ export const SOUND = {
   roomSeconds: 0.9,
   /** Volume of each kind, 0 to 1, for the player's own sounds and for the opponent's. */
   level: {
-    own: { crack: 0.5, body: 0.72, mech: 0.28, tail: 0.2, step: 0.2, sprint: 0.27, jump: 0.14, land: 0.26, reload: 0.22, deploy: 0.2, bomb: 0.3, shell: 0.1, slice: 0.4 },
-    other: { crack: 0.9, body: 1, tail: 0.36, step: 0.95, sprint: 1.2, jump: 0.5, land: 1, reload: 0.7, deploy: 0.55, bomb: 0.9, slice: 0.9 },
+    own: { crack: 0.5, body: 0.72, mech: 0.28, tail: 0.2, step: 0.2, sprint: 0.27, jump: 0.14, land: 0.26, reload: 0.22, deploy: 0.2, bomb: 0.3, defuse: 0.35, shell: 0.1, slice: 0.4 },
+    other: { crack: 0.9, body: 1, tail: 0.36, step: 0.95, sprint: 1.2, jump: 0.5, land: 1, reload: 0.7, deploy: 0.55, bomb: 0.9, defuse: 1.1, slice: 0.9 },
     impact: 0.9, hit: 0.6, kill: 0.4, hurt: 0.5, signal: 0.22, beep: 0.5, blast: 1.3, grenade: 1.15, flash: 1, clink: 0.55, ring: 0.05,
   },
   /** Share of each sound that also goes into the room echo. */
@@ -781,6 +781,8 @@ export const FX = {
   aimSteady: 0.12,
   /** The picture follows the hands into and out of aiming with this delay. */
   aimEaseMs: 26,
+  /** The sign of the planted bomb lights up for so long with every beep. */
+  bombSignMs: 110,
   /** How long a line about a kill stays at the top right, and how many there can be. */
   killLineMs: 5000,
   /** The word ACE on every screen, when one player has taken down the whole other team. */

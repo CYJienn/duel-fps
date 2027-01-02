@@ -669,13 +669,14 @@ export class Simulation {
   private listen(seat: number): void {
     const { state, noises } = this.players[seat]!;
     const { x, y, z } = state;
-    const made = noises.after(state);
+    const made = noises.after(state, teamOf(seat) !== this.attackers);
     if (made.length === 0) return;
     for (const to of this.listeners()) {
       const ear = this.players[this.eyes[to]!];
       if (to === seat || !ear) continue;
+      const { bomb } = this.match;
+      const at: Vec3 = this.atBomb(to) ? [bomb.x, bomb.y + ABOVE.earM, bomb.z] : [ear.state.x, ear.state.y + eyeHeight(ear.state.crouch), ear.state.z];
       for (const noise of made) {
-        const at: Vec3 = [ear.state.x, ear.state.y + eyeHeight(ear.state.crouch), ear.state.z];
         if (canHear(this.map.solids, at, noise, [x, y + SOUND.sourceHeight, z])) this.eventsOf(to)!.push({ t: 'noise', seat, noise, x, y, z });
       }
     }
@@ -804,11 +805,19 @@ export class Simulation {
     return { seat, x, y, z, vx, vy, vz, crouch, grounded, slot, helmet, alive: hp > 0, busy: use > 0, yaw, pitch, hp: showHealth ? hp : 0 };
   }
 
+  /** Nobody of the attackers is left. They see and hear their planted bomb, and whoever comes to it: there is nobody any more whom they could tell. */
+  private atBomb(seat: number): boolean {
+    const team = teamOf(seat);
+    return team !== null && team === this.attackers && this.classic && !['carried', 'dropped'].includes(this.match.bomb.state) && this.alive(team).length === 0;
+  }
+
   /** The attackers always know. The defenders know once it is planted, or while they see it on the floor. */
   private bombFor(team: Team | null): Bomb | null {
     const { bomb } = this.match;
     if (!this.classic) return null;
-    if (team === null || team === this.attackers || (bomb.state !== 'carried' && bomb.state !== 'dropped')) return bomb;
+    // That half of the defusing is done is a secret of the defenders.
+    if (team === null || team === this.attackers) return { ...bomb, half: false };
+    if (bomb.state !== 'carried' && bomb.state !== 'dropped') return bomb;
     return onFloor(bomb) && this.bombInView ? bomb : null;
   }
 
@@ -827,8 +836,7 @@ export class Simulation {
     const eyes = this.eyes[seat]!;
     const bodies: BodyState[] = [];
     const { bomb } = this.match;
-    // Nobody of the attackers is left. They see their planted bomb, and whoever comes to it: there is nobody any more whom they could tell.
-    const atBomb = team !== null && team === this.attackers && this.classic && !['carried', 'dropped'].includes(bomb.state) && this.alive(team).length === 0;
+    const atBomb = this.atBomb(seat);
     let alive = 0;
     for (const s of this.seats) {
       const p = this.players[s]!;

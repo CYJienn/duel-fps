@@ -50,6 +50,8 @@ export class Renderer {
   private post: EffectComposer | null = null;
   private readonly wardrobe = new Wardrobe();
   private common: Promise<Assets> | null = null;
+  /** How much of the soldiers and guns, and of the map, has arrived. */
+  private readonly shares = { common: 0, map: 0 };
   /** The map that is wanted. A newer wish replaces one that has not begun yet. */
   private wanted: MapId | null = null;
   /** The decoration: whether it is wanted, and on which map it hangs. */
@@ -83,10 +85,16 @@ export class Renderer {
   }
 
   /** Soldiers and guns only, while nobody has chosen a map yet. */
-  preload(onProgress: (share: number) => void): Promise<unknown> {
-    this.common ??= loadAssets(this.gl, onProgress);
+  preload(onProgress: (share: number) => void): Promise<Assets> {
+    this.common ??= loadAssets(this.gl, (share) => this.tell(onProgress, { common: share }));
     this.common.catch(() => (this.common = null));
     return this.common;
+  }
+
+  /** One number for everything that is still needed. The map is the larger half. */
+  private tell(onProgress: (share: number) => void, now: Partial<typeof this.shares>): void {
+    const { common, map } = Object.assign(this.shares, now);
+    onProgress(this.another ? map : common * 0.4 + map * 0.6);
   }
 
   /** Loads this map, and the first time everything else as well. Resolves when the last map that was asked for is ready. */
@@ -101,17 +109,9 @@ export class Renderer {
       const id = this.wanted;
       const first = !this.another;
       this.map = null;
-      const shares = [first ? 0 : 1, 0];
-      // The map is the larger half.
-      const tell = (i: number) => (share: number): void => {
-        shares[i] = share;
-        onProgress(first ? shares[0]! * 0.4 + shares[1]! * 0.6 : shares[1]!);
-      };
-      if (this.common) shares[0] = 1;
+      this.shares.map = 0;
       // After a failure everything is tried again.
-      this.common ??= loadAssets(this.gl, tell(0));
-      this.common.catch(() => (this.common = null));
-      const [assets, files] = await Promise.all([this.common, loadMap(this.gl, id, tell(1))]);
+      const [assets, files] = await Promise.all([this.preload(onProgress), loadMap(this.gl, id, (share) => this.tell(onProgress, { map: share }))]);
       // Another map is wanted by now.
       if (this.wanted !== id) continue;
       await this.world.build(this.gl, MAPS[id], files);

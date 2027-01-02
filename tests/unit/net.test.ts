@@ -46,6 +46,7 @@ describe('messages', () => {
         { t: 'kill', seat: 0, victim: 9, weapon: 1, headshot: true, helpers: [1, 4] },
         { t: 'kill', seat: null, victim: 3, weapon: 'bomb', headshot: false, helpers: [5, 9] },
         { t: 'noise', seat: 6, noise: 'bomb', x: -15.25, y: 1.0625, z: 10.5 },
+        { t: 'noise', seat: 9, noise: 'defuse', x: 3.5, y: 0, z: -8.25 },
         { t: 'noise', seat: 9, noise: 'sprint', x: 1, y: 0, z: 2 },
         { t: 'kill', seat: 2, victim: 8, weapon: 5, headshot: false, helpers: [] },
         { t: 'ace', seat: 9 },

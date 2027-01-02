@@ -7,7 +7,7 @@ import { ACTION, ammoOf, canTake, coneOf, recoilOffset } from '../../shared/weap
 import { defaultKeys, keyName, type Keys } from '../input/keys.ts';
 import { byId, h } from './dom.ts';
 import { icon, WEAPON_ICONS } from './icons.ts';
-import { roundText, type RoundView } from './roundText.ts';
+import { roundText, wasPlanted, type RoundView } from './roundText.ts';
 import { dollars } from './shop.ts';
 
 const set = (el: HTMLElement, text: string): void => {
@@ -52,6 +52,8 @@ export interface Pip {
 
 export class Hud {
   private readonly board = byId<HTMLElement>('score');
+  private readonly sign = icon('fuse');
+  private signLeft = 0;
   private readonly hp = byId<HTMLElement>('hp');
   private readonly armour = byId<HTMLElement>('armour');
   private readonly helmet = byId<HTMLElement>('helmet');
@@ -142,7 +144,7 @@ export class Hud {
     press('watch-above', () => this.onAbove());
     press('watch-near', () => this.onZoom(1 / ABOVE.step));
     press('watch-far', () => this.onZoom(ABOVE.step));
-    this.clock.before(icon('fuse'));
+    this.clock.before(this.sign);
     this.helmet.prepend(icon('helmet'));
     byId<HTMLElement>('arms').replaceChildren(...this.arms.map((a) => a.row));
     this.weaponKeys(defaultKeys());
@@ -211,19 +213,25 @@ export class Hud {
   }
 
   round(v: RoundView, clock: string): void {
-    const ticking = v.bomb?.state === 'planted' && v.phase === 'live';
+    const planted = wasPlanted(v.bomb);
     const { title, detail, winner } = roundText(v);
     set(this.title, title);
     this.title.className = winner === undefined ? '' : `team${winner}`;
     set(this.detail, detail);
     set(this.clock, clock);
     this.board.classList.remove('wide');
-    this.clock.classList.toggle('low', ticking || (v.phase === 'live' && v.ticksLeft <= 10 * TICK_RATE));
-    this.board.classList.toggle('fuse', ticking);
+    this.clock.classList.toggle('low', v.phase === 'live' && v.ticksLeft <= 10 * TICK_RATE);
+    this.board.classList.toggle('planted', planted);
+    this.board.classList.toggle('defused', v.bomb?.state === 'defused');
     set(this.us, v.names[0]);
     set(this.them, v.names[1]);
     set(this.ourScore, String(v.score[0]));
     set(this.theirScore, String(v.score[1]));
+  }
+
+  /** The planted bomb beeps: its sign, in the place of the clock, lights up. Everybody sees that, however far away they are. */
+  beep(): void {
+    this.signLeft = FX.bombSignMs;
   }
 
   /** Who is still alive in both teams. */
@@ -369,6 +377,8 @@ export class Hud {
 
     this.starLeft -= frameMs;
     if (this.starLeft <= 0) this.star.hidden = true;
+    this.signLeft -= frameMs;
+    this.board.classList.toggle('lit', this.signLeft > 0);
     this.noteLeft -= frameMs;
     this.note.hidden = this.noteLeft <= 0;
 

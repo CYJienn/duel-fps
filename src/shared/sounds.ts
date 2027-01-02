@@ -5,7 +5,7 @@ import type { PlayerState } from './player.ts';
 import { ACTION } from './weapons.ts';
 
 /** Sounds a player makes by moving and handling a gun. Shots are events of their own. */
-export const NOISES = ['step', 'jump', 'land', 'reload', 'deploy', 'bomb', 'sprint'] as const;
+export const NOISES = ['step', 'jump', 'land', 'reload', 'deploy', 'bomb', 'sprint', 'defuse'] as const;
 export type Noise = (typeof NOISES)[number];
 
 export type Surface = 'stone' | 'metal' | 'wood';
@@ -26,7 +26,8 @@ export class NoiseMaker {
   private last: { life: number; grounded: boolean; vy: number; action: number; slot: number; use: number } | null = null;
   private walked = 0;
 
-  after(p: PlayerState): Noise[] {
+  /** defends: this team defuses the bomb, the other one plants it. */
+  after(p: PlayerState, defends = false): Noise[] {
     const was = this.last;
     this.last = { life: p.life, grounded: p.grounded, vy: p.vy, action: p.action, slot: p.slot, use: p.use };
     if (!was || was.life !== p.life) {
@@ -48,8 +49,9 @@ export class NoiseMaker {
     }
     if (p.action === ACTION.reload && was.action !== ACTION.reload) out.push('reload');
     else if (p.slot !== was.slot) out.push('deploy');
-    // Hands at the bomb. Whoever hears it knows that somebody plants or defuses.
-    if (p.use > 0 && was.use === 0) out.push('bomb');
+    // Hands at the bomb. Every new try is heard, also one that goes on from the half that was done before.
+    // It is the only sign of it: no text tells the other team.
+    if (p.use > 0 && was.use === 0) out.push(defends ? 'defuse' : 'bomb');
     return out;
   }
 }

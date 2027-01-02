@@ -1025,6 +1025,22 @@ You asked that players can zoom in and out with the scope of the sniper.
 
 **Tests in the cloud:** 296 unit tests, 58 server tests and all 44 browser tests in one run. New are one for the scope on a phone, and the wheel, both ends and + and - in the test of the sniper. Looked at in real pictures at 2, 3.6 and 8 times on a computer screen. **Not tested:** a real mouse wheel, a real touchpad and a real phone.
 
+### No clock for the bomb, and defusing is only heard (2 January 2027)
+
+You asked to hide how long a planted bomb still ticks, as in CS:GO and Valorant, and for a sound when somebody begins to defuse, which only those near the bomb hear.
+
+- **You were right, in both games.** CS:GO and CS2 show the players no number: they count the beeps. Valorant puts a red sign in the place of the clock, and it blinks with the beeps. We do it like that now, for both teams and for spectators. At the end of the round no number comes back either.
+- **No text ever told the other team about defusing,** and none does now. Until now the sound of it was the same as the one of planting. Now it has its own: two clicks and three rising tones.
+- **It comes with every try:** after letting go, and also when somebody goes on from the half that is done.
+- **It is heard up to 22 metres away**, or about 16 behind a wall. The server does not even tell the others. Attackers who are all down, and so look at their bomb, hear it too.
+- Two things were known that nobody should know. The browsers of the attackers were told that half of the defusing is done (it was not shown). And bots that guard the bomb knew of somebody at it on the whole map. Now they have to be near enough to hear it.
+- The demo video shows the sign instead of the clock.
+- **Also repaired:** the number while loading could jump back, for example from 88% to 59%.
+
+The messages changed, so the protocol version is now 13. A page that is still open from before is told to reload.
+
+**Tests in the cloud:** 297 unit tests, 58 server tests and all 45 browser tests. New: who hears each try to defuse and who does not, that nothing on the screen of the attackers changes, the sign instead of the clock, and the loading number. **Not tested:** how the new sound is liked. It was measured, but nobody has listened to it in a match yet.
+
 ---
 
 ## 8. Risks

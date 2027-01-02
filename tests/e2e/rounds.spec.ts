@@ -131,11 +131,14 @@ test('the bomb: planted and defused, then planted and gone off, then not planted
     await a.screenshot({ path: 'test-results/planting.png' });
     await expect.poll(async () => (await round(a)).bomb, { timeout: 5000 }).toBe('planted');
     await a.keyboard.up('KeyE');
-    // Everybody is told where it is, and how long it still ticks.
+    // Everybody is told where it is. How long it still ticks nobody reads: a sign blinks with the beeps.
     for (const p of [a, b]) {
       await expect(p.locator('#bomb')).toContainText(name);
-      await expect(p.locator('#clock')).toHaveText(/^0:(40|3\d)$/);
+      await expect(p.locator('#clock')).toBeEmpty();
       await expect(p.locator('#score .fuse')).toBeVisible();
+      await p.waitForFunction(() => document.getElementById('score')!.classList.contains('lit'));
+      await p.waitForFunction(() => !document.getElementById('score')!.classList.contains('lit'));
+      await p.screenshot({ path: `test-results/planted-${p === a ? 'attacker' : 'defender'}.png` });
     }
     return at;
   };
@@ -161,15 +164,25 @@ test('the bomb: planted and defused, then planted and gone off, then not planted
   await b.screenshot({ path: 'test-results/bomb.png' });
   await expect(b.locator('#task')).toBeVisible();
   await expect(b.locator('#task')).toContainText('Hold E to defuse the bomb');
+  // Ann stands beside it. She hears every try, and nothing on her screen tells her.
+  const tries = (p: Page, whose: 'own' | 'other'): Promise<number> => p.evaluate((w) => (window as any).duel.audio.counts[`${w}-defuse`] ?? 0, whose);
+  const told = (): Promise<string[]> => a.evaluate(() => ['bomb', 'task', 'note', 'title', 'detail'].map((id) => document.getElementById(id)).map((e) => (e && e.checkVisibility() ? e.textContent! : '')));
+  const before = await told();
+  expect([await tries(a, 'other'), await tries(b, 'own')]).toEqual([0, 0]);
   // Letting go too early starts it from the beginning.
   await b.keyboard.down('KeyE');
   await b.waitForTimeout(3000);
+  expect([await tries(a, 'other'), await tries(b, 'own'), await tries(b, 'other')]).toEqual([1, 1, 0]);
+  expect(await told()).toEqual(before);
+  await a.screenshot({ path: 'test-results/being-defused.png' });
   await b.keyboard.up('KeyE');
   await b.waitForTimeout(400);
   const begun = Date.now();
   await b.keyboard.down('KeyE');
   await b.waitForTimeout(2500);
   await b.screenshot({ path: 'test-results/defusing.png' });
+  expect([await tries(a, 'other'), await tries(b, 'own')]).toEqual([2, 2]);
+  expect(await told()).toEqual(before);
   await phase(b, 'roundEnd', 9000);
   await b.keyboard.up('KeyE');
   expect(Date.now() - begun).toBeGreaterThan(6500);

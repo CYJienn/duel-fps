@@ -322,11 +322,18 @@ export class AudioEngine {
   noise(noise: Noise, slot: Slot, ground: Surface, at: Vec3 | null, seat = 0): void {
     this.count(`${at ? 'other' : 'own'}-${noise}`);
     if (noise === 'reload' || noise === 'deploy') return this.handling(noise, slot, at, seat);
-    const name = noise === 'step' || noise === 'sprint' ? `step-${ground}` : noise === 'jump' ? 'jump' : noise === 'bomb' ? 'bomb-hands' : `land-${ground}`;
-    if (!at) return void this.plain(name, SOUND.level.own[noise], SOUND.send.own / 2);
+    const name = noise === 'step' || noise === 'sprint' ? `step-${ground}` : noise === 'jump' ? 'jump' : noise === 'bomb' ? 'bomb-hands' : noise === 'defuse' ? 'bomb-defuse' : `land-${ground}`;
+    // Whoever taps the key again and again makes one sound after the other, and not all of them at once.
+    const hands = noise === 'defuse';
+    if (hands) this.stopHandling(at && seat);
+    if (!at) {
+      const own = this.plain(name, SOUND.level.own[noise], SOUND.send.own / 2);
+      if (hands && own) this.ownHandling = [own];
+      return;
+    }
     const from: Vec3 = [at[0], at[1] + SOUND.sourceHeight, at[2]];
     const d = this.distanceTo(from);
-    this.positioned([this.source(name, SOUND.level.other[noise] * noiseGain(d, SOUND.range[noise]))], from, d, SOUND.send.noise, null);
+    this.positioned([this.source(name, SOUND.level.other[noise] * noiseGain(d, SOUND.range[noise]))], from, d, SOUND.send.noise, hands ? seat : null);
   }
 
   private handling(noise: 'reload' | 'deploy', slot: Slot, at: Vec3 | null, seat: number): void {

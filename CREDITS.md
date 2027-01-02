@@ -44,13 +44,13 @@ Downloaded in December 2026 by the same script. The game only contains `sounds.f
 | What | Files in the project | Source | Author | Licence | Used for |
 |---|---|---|---|---|---|
 | The Free Firearm Sound Library | `assets-src/audio/guns.7z` | https://opengameart.org/content/the-free-firearm-sound-library | Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney | CC0 1.0 | Shots of all guns, near and far. The sniper and the machine gun use the recordings of the rifle, played slower. Grenades and flashbangs use the crack of the rifle and the bang of the bomb, played faster |
-| Real Foley SFX, 20 recorded sounds | `assets-src/audio/dailysounds.zip` | https://opengameart.org/content/real-foley-sfx-20-recorded-sounds | Sound effects by DailySounds (dailysounds.org) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Bolt, clicks inside shots, falling shell cases, blade of the knife |
+| Real Foley SFX, 20 recorded sounds | `assets-src/audio/dailysounds.zip` | https://opengameart.org/content/real-foley-sfx-20-recorded-sounds | Sound effects by DailySounds (dailysounds.org) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Bolt, clicks inside shots, falling shell cases, blade of the knife, clicks at the bomb |
 | Footsteps on different surfaces | `assets-src/audio/footsteps.zip` | https://opengameart.org/content/footsteps-on-different-surfaces | Pack by congusbongus. Concrete (https://freesound.org/people/swuing/sounds/38873/) and wood (https://freesound.org/people/swuing/sounds/38876/) by swuing, metal (https://freesound.org/people/Eelke/sounds/462598/) by Eelke | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Steps, jumps, landings, wood chips |
 | Gravel, from the same pack | `assets-src/audio/footsteps.zip` | https://freesound.org/people/Ali_6868/packs/21608/ | Ali_6868 | CC0 1.0 | Grit after a bullet hits stone |
 | Thwack sounds | `assets-src/audio/thwack.zip` | https://opengameart.org/content/thwack-sounds | Jordan Irwin | CC0 1.0 | Bullet impacts, hit sounds, slices, being hit |
 | Metal impact sounds | `assets-src/audio/metal` | https://opengameart.org/content/metal-impact-sounds | BMacZero | CC0 1.0 | Bullets on metal, hits on armour and head, kill, drawing the knife |
-| Gun reload sounds | `assets-src/audio/reload` (`assaultriflereload1`, `gunreload1`, `shotguncock`) | https://opengameart.org/content/gun-reload-sounds | SpringySpringo | CC0 1.0 | Magazine of the big guns, taking out a gun or the knife |
-| Handgun reload sound effect | `assets-src/audio/reload` (`handgun`) | https://opengameart.org/content/handgun-reload-sound-effect | zer0_sol | CC0 1.0 | Pistol magazine and slide |
+| Gun reload sounds | `assets-src/audio/reload` (`assaultriflereload1`, `gunreload1`, `shotguncock`) | https://opengameart.org/content/gun-reload-sounds | SpringySpringo | CC0 1.0 | Magazine of the big guns, taking out a gun or the knife, hands at the bomb |
+| Handgun reload sound effect | `assets-src/audio/reload` (`handgun`) | https://opengameart.org/content/handgun-reload-sound-effect | zer0_sol | CC0 1.0 | Pistol magazine and slide, clicks at the bomb |
 
 ### Not in the game
 

@@ -51,6 +51,33 @@ test('the map, guns and opponent load, and the first shot does not freeze the ga
   proxy.close();
 });
 
+test('the number while loading only goes up, also when a map is chosen in the middle of it', async ({ browser }) => {
+  const proxy = await openProxy(0);
+  const { page, errors } = await newPlayer(browser, proxy, [], { setup: { ...DUEL, map: 'random' } });
+  await page.addInitScript(() => {
+    const seen: number[] = ((window as any).seen = []);
+    new MutationObserver(() => {
+      const n = /Loading the map (\d+)%/.exec(document.querySelector('.loading')?.textContent ?? '');
+      if (n && seen.at(-1) !== +n[1]!) seen.push(+n[1]!);
+    }).observe(document, { childList: true, subtree: true, characterData: true });
+  });
+  // The guns are there early, the soldier is late.
+  for (const [file, ms] of [['soldier.glb', 1500], ['props-light.exr', 700], ['hair.glb', 700]] as const) await page.route(`**/${file}`, async (r) => {
+    await new Promise((go) => setTimeout(go, ms));
+    await r.continue();
+  });
+  const late = page.waitForResponse('**/rifle.glb').then((r) => r.finished());
+  await page.goto(`${originOf(proxy)}/?test`);
+  await late;
+  await page.getByRole('button', { name: 'Practice' }).click();
+  await expect(page.getByRole('button', { name: 'Start' })).toBeEnabled({ timeout: 30_000 });
+  const seen = await page.evaluate(() => (window as any).seen as number[]);
+  expect(seen.length).toBeGreaterThan(5);
+  expect(seen).toEqual([...seen].sort((a, b) => a - b));
+  expect(errors).toEqual([]);
+  proxy.close();
+});
+
 test('a player whose map does not load is told so, and the game shows no licences, but their page answers', async ({ browser }) => {
   const proxy = await openProxy(0);
   const { page } = await newPlayer(browser, proxy, [], { setup: DUEL });
