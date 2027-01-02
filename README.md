@@ -165,7 +165,7 @@ These are the normal keys. You can change those marked with * in **Settings**, i
 - **The first round of each half is a pistol round:** everybody starts again with a pistol, a knife and $800.
 - Health and ammunition are full again every round. Whoever survived keeps the gun, the armour, the helmet and the grenades. Whoever died starts with a pistol.
 - Bullets and grenades do not hurt your own team, but your own grenade hurts you, a flashbang blinds everybody who looks at it, and the bomb hurts everybody.
-- After every round the name of the team that has won stands in the middle of the screen, in its colour.
+- After every round the name of the team that has won stands in the middle of the screen, in its colour. **The game goes on for 7 seconds then:** you can still shoot, throw, and swap guns with your team or with what lies on the floor. The score does not change any more, and the bomb does nothing, but **whoever dies in these seconds loses their things**, as in the round itself.
 - Bodies disappear after one second. A cross on the small map of both teams shows where somebody fell, until the round ends.
 - The knife needs two slices from the front. From behind one is enough.
 - When you die, you watch your team until the round ends.
@@ -190,8 +190,10 @@ The shop is open before the start and for 15 seconds after it, as long as you st
 | 3 Machine gun | $3,000 |
 | 4 Armour | $650 |
 | 5 Armour and helmet | $1,000, or $350 for the helmet alone |
-| 6 Grenade | $300. You can carry one |
-| 7 Flashbang | $200. You can carry two |
+| 6 Grenade | $300 |
+| 7 Flashbang | $200 |
+
+**You can carry 4 of these to throw, and 2 of them can be flashbangs.** So 2 grenades and 2 flashbangs, 3 and 1, or 4 grenades.
 
 Nobody can have more than $16,000. At 6 to 6 everybody starts again with $10,000.
 
@@ -217,7 +219,7 @@ Damage is multiplied by 4 for the head, 1.25 for the stomach and 0.75 for the le
 
 **With armour and a helmet you survive the first shot to the head** from the rifle and the machine gun, at any distance. The second one kills. The sniper still kills with one shot, and the pistol does the least damage.
 
-**Grenade:** the fuse burns for 3.5 seconds **from the moment you hold the button**. A ring around the crosshair fills and shows how many seconds are left. After the throw it goes on beside the crosshair until the bang, also for the flashbang. Hold it longer and it goes off sooner after the throw. **Hold it too long and it goes off in your hand.** It hurts enemies up to 12 m away, and most close to it: up to 98 without armour, about 55 with armour. Walls stop it.
+**Grenade:** the fuse burns for 3.5 seconds **from the moment you hold the button**. A ring around the crosshair fills and shows how many seconds are left. After the throw it goes on beside the crosshair until the bang, also for the flashbang. Hold it longer and it goes off sooner after the throw. **Hold it too long and it goes off in your hand.** It hurts enemies in a small circle around it, and less with every step away: right beside it 98 without armour and 57 with armour, 78 and 45 at 2 m, 40 and 23 at 4 m, almost nothing from 7 m on. So one grenade never kills somebody with full health, but two do. Walls stop it.
 
 **Flashbang:** the same, with a fuse of 2.4 seconds. Whoever looks at it within 12 m sees only white for a moment and needs about 4 seconds to see well again. It still works 46 m away, but weaker. Turning away helps a lot. With **less shake and flash** in the settings the white comes up slowly instead of at once.
 

@@ -357,7 +357,7 @@ export class Simulation {
       p.history.push(this.tick, p.state, p.yaw, p.pitch);
     }
     this.stepGrenades();
-    if (this.match.phase === 'live' && this.classic) this.stepBomb();
+    if (this.match.phase !== 'freeze' && this.classic) this.stepBomb();
     this.finished = [];
     this.pickUpGuns();
     if (this.tick % SIGHT.spotEveryTicks === 0) {
@@ -401,7 +401,7 @@ export class Simulation {
     p.money = purse(p.money + dollars);
   }
 
-  /** Everybody is paid for the round, and the living a little more. */
+  /** Everybody is paid for the round, and the living a little more. They still have to stay alive until the next one to keep their things. */
   private payRound(): void {
     const { winner, reason } = this.match.result!;
     for (const team of [0, 1] as const) {
@@ -495,7 +495,7 @@ export class Simulation {
 
   /** Whoever has no big gun takes one by walking over it. */
   private pickUpGuns(): void {
-    if (this.items.length === 0 || (this.match.phase !== 'live' && this.match.phase !== 'freeze')) return;
+    if (this.items.length === 0) return;
     for (const seat of this.seats) {
       const { state } = this.players[seat]!;
       if (state.hp <= 0 || state.primary !== null || state.use > 0) continue;
@@ -528,7 +528,7 @@ export class Simulation {
     if (task === 'defuse' && p.state.use >= HALF_TICKS) bomb.half = true;
     const pressed = buttons & ~p.buttons;
     p.buttons = buttons;
-    if (p.state.hp > 0 && this.match.phase !== 'roundEnd') {
+    if (p.state.hp > 0) {
       if (pressed & BTN.toss) this.layGun(seat, FLOOR.throwM);
       if (pressed & BTN.use && task === 'none' && p.state.primary !== null) this.swapGun(seat);
     }
@@ -574,7 +574,8 @@ export class Simulation {
         this.pay(seat, MONEY.work);
       }
     }
-    if (bomb.state === 'planted' && this.tick >= bomb.endTick) this.explode(bomb);
+    // Once the round is decided it does not go off any more.
+    if (bomb.state === 'planted' && match.phase === 'live' && this.tick >= bomb.endTick) this.explode(bomb);
   }
 
   private explode(bomb: Bomb): void {
@@ -630,8 +631,6 @@ export class Simulation {
     this.grenades = this.grenades.filter((g) => g.left > 0);
     for (const g of now) {
       for (const to of this.listeners()) this.eventsOf(to)!.push({ t: 'burst', id: g.id, seat: g.seat, slot: g.slot, x: g.x, y: g.y, z: g.z });
-      // Once the round is decided nobody can be hurt any more.
-      if (this.match.phase !== 'live') continue;
       if (g.slot === FLASHBANG) this.dazzle(g);
       else this.blast(g);
     }
@@ -687,8 +686,8 @@ export class Simulation {
     // The client says only which moment it was showing. Anything outside the last 400 ms is pulled back in.
     const seen = clamp(viewTick, this.tick - REWIND_MAX_TICKS, this.tick);
     this.rewindMs = Math.max(this.rewindMs, (this.tick - seen) * TICK_MS);
-    // Team-mates do not stop bullets. Once the round is decided nobody can be hurt any more.
-    const foes = this.match.phase === 'live' ? this.alive((1 - teamOf(seat)!) as Team) : [];
+    // Team-mates do not stop bullets.
+    const foes = this.alive((1 - teamOf(seat)!) as Team);
     const poses = foes.map((s) => this.players[s]!.history.at(seen, this.players[s]!.state.life));
     const { wall, reach, hit, who } = strikeFirst(this.map.solids, shot, poses);
     const dist = hit?.dist ?? reach;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { clockText, roundText, type RoundView } from '../../src/client/ui/roundText.ts';
 import { Simulation } from '../../src/server/simulation.ts';
-import { BOMB, KNIFE, MATCH, SOUND, TICK_RATE, WEAPONS, type Team, type TeamSize } from '../../src/shared/config.ts';
+import { BOMB, KNIFE, MATCH, PISTOL, RIFLE, SOUND, TICK_RATE, WEAPONS, type Team, type TeamSize } from '../../src/shared/config.ts';
 import { DEFUSE_TICKS, FUSE_TICKS, HALF_TICKS, newBomb, PLANT_TICKS } from '../../src/shared/bomb.ts';
 import { HOME, MAP_IDS, MAPS, middleOfRect, type GameMap } from '../../src/shared/map.ts';
 import {
@@ -42,7 +42,7 @@ describe('a round', () => {
     expect(r.next()).toEqual(['roundEnd', roundTicks(1)]);
     expect(r.next()).toEqual(['freeze', RESULT_TICKS]);
     expect(r.next()).toEqual(['live', FREEZE_TICKS]);
-    expect([SWITCH_TICKS, FREEZE_TICKS, RESULT_TICKS]).toEqual([600, 480, 300]);
+    expect([SWITCH_TICKS, FREEZE_TICKS, RESULT_TICKS]).toEqual([600, 480, 420]);
     expect(([1, 2, 3, 4, 5] as const).map((n) => roundTicks(n) / TICK_RATE)).toEqual([75, 75, 90, 100, 100]);
   });
 
@@ -602,21 +602,56 @@ describe('rounds in the simulation', () => {
     expect(sim.snapshotFor(0, 0).alive).toBe(1);
   });
 
-  it('nobody can be hurt once the round is decided', () => {
-    const sim = newSim();
+  it('everybody can still shoot for seven seconds after the round is decided, and the score stays', () => {
+    const sim = newSim(HOME, 2);
     run(sim, 'live');
-    Object.assign(sim.players[0]!.state, { x: 7.5, z: 0, hp: 50 });
-    Object.assign(sim.players[5]!.state, { x: 11.7, z: 0 });
+    put(sim, 0, [7.5, 0]);
+    put(sim, 1, [7.5, 6]);
+    put(sim, 5, [11.7, 0]);
+    for (const s of [0, 5]) Object.assign(sim.players[s]!.state, { primary: RIFLE, armour: 50, pouch: [1, 1] });
+    sim.players[5]!.state.hp = 20;
     sim.match.phaseEndTick = sim.tick + 1;
     run(sim, 'roundEnd');
-    expect(sim.match.result).toMatchObject({ winner: 1, reason: 'time' });
+    const decided = { phase: 'roundEnd', score: [0, 1], result: { winner: 1, reason: 'time' } };
+    expect(sim.match).toMatchObject(decided);
+    const end = sim.match.phaseEndTick;
+    expect(end - sim.tick).toBe(7 * TICK_RATE);
+    const paid = sim.players[0]!.money;
     for (let i = 0; i < 100; i++) {
       const { queue } = sim.players[0]!;
       queue.push([{ seq: queue.ackSeq + 1, buttons: i % 20 === 0 ? BTN.fire : 0, yaw: packYaw(-Math.PI / 2), pitch: 0, viewTime: sim.tick * 256 }]);
       sim.step();
     }
-    expect(sim.players[0]!.state.mags[1]).toBeLessThan(13);
-    expect(sim.players[5]!.state.hp).toBe(100);
+    expect(sim.players[5]!.state.hp).toBe(0);
+    expect(sim.players[0]).toMatchObject({ tally: { kills: 1 }, money: paid + WEAPONS[PISTOL].reward });
+    // The kill neither changes the result nor the time until the next round.
+    expect(sim.match).toMatchObject({ ...decided, phaseEndTick: end });
+    run(sim, 'freeze');
+    expect(sim.tick).toBe(end);
+    // Whoever fell after the end has lost everything, like anybody who falls.
+    expect(sim.players[0]!.state).toMatchObject({ hp: 100, primary: RIFLE, armour: 50, pouch: [1, 1] });
+    expect(sim.players[5]!.state).toMatchObject({ hp: 100, primary: null, armour: 0, pouch: [0, 0] });
+  });
+
+  it('the bomb neither goes off nor can be planted or defused once the round is decided, but it falls with its carrier', () => {
+    const sim = newSim(HOME, 2);
+    run(sim, 'live');
+    sim.match.bomb = newBomb(0);
+    sim.match.phaseEndTick = sim.tick + 1;
+    run(sim, 'roundEnd');
+    sim.players[0]!.state.hp = 0;
+    sim.step();
+    expect(sim.match.bomb).toMatchObject({ state: 'dropped', seat: null });
+
+    const ticking = newSim(HOME, 2);
+    run(ticking, 'live');
+    Object.assign(ticking.match.bomb, { state: 'planted', seat: 0, x: 0, y: 0, z: 0, zone: 'A', endTick: ticking.tick + 60 });
+    for (const s of [5, 6]) ticking.players[s]!.state.hp = 0;
+    run(ticking, 'roundEnd');
+    expect(ticking.match.result).toMatchObject({ winner: 0, reason: 'kill' });
+    for (let i = 0; i < 120; i++) ticking.step();
+    expect(ticking.match.bomb.state).toBe('planted');
+    expect([0, 1].map((s) => ticking.players[s]!.state.hp)).toEqual([100, 100]);
   });
 
   it('spare ammunition runs out', () => {

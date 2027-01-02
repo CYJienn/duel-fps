@@ -35,11 +35,10 @@ function through(full: number, ratio: number, armour: number): Damage {
   return { hp: Math.floor(hp), armour: Math.ceil(wear), armoured: wear > 0 };
 }
 
-/** The blast of a grenade at this distance from the body. A third of the reach away it is still six tenths as strong. */
+/** The blast of a grenade at this distance from the body: a bell. A third of the reach away it is still six tenths as strong. */
 export function blastFor(distance: number, armour: number): Damage {
   if (distance >= BLAST.reachM) return { hp: 0, armour: 0, armoured: false };
   const { damage, armourRatio } = WEAPONS[GRENADE];
-  const far = Math.max(0, distance - BLAST.fullM);
-  const full = damage * Math.exp(-(far * far) / (2 * (BLAST.reachM / 3) ** 2));
+  const full = damage * Math.exp(-(distance * distance) / (2 * (BLAST.reachM / 3) ** 2));
   return armour > 0 ? through(full, armourRatio, armour) : { hp: Math.floor(full), armour: 0, armoured: false };
 }

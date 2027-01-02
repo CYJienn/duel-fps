@@ -11,12 +11,18 @@ const GUNS: Partial<Record<Good, Primary>> = { rifle: RIFLE, sniper: SNIPER, hea
 export const gunOf = (good: Good): Primary | null => GUNS[good] ?? null;
 export const thrownOf = (good: Good): ThrownSlot | null => (good === 'grenade' ? GRENADE : good === 'flash' ? FLASHBANG : null);
 
+/** The most of this that fits beside the other things that are carried to throw. */
+export function mostOf(thrown: ThrownSlot, pouch: Kit['pouch']): number {
+  const kind = pouchOf(thrown);
+  return Math.min(THROW.most[kind], THROW.total - pouch[1 - kind]!);
+}
+
 /** Dollars for somebody who has these things already. Null when it would change nothing. */
 export function priceFor(good: Good, has: Kit): number | null {
   const gun = gunOf(good);
   if (gun !== null) return has.primary === gun ? null : WEAPONS[gun].price;
   const thrown = thrownOf(good);
-  if (thrown !== null) return has.pouch[pouchOf(thrown)] >= THROW.most[pouchOf(thrown)] ? null : WEAPONS[thrown].price;
+  if (thrown !== null) return has.pouch[pouchOf(thrown)] >= mostOf(thrown, has.pouch) ? null : WEAPONS[thrown].price;
   const whole = has.armour >= COMBAT.armour;
   if (good === 'vest') return whole ? null : ARMOUR.vest;
   if (has.helmet) return whole ? null : ARMOUR.vest;

@@ -1,16 +1,16 @@
-# Handover, 1 January 2027
+# Handover, 2 January 2027
 
 What is still open. The results of the last update are at the end of section 7 in `PLAN.md`.
 
 ## Where things stand
 
-- **The live game** has everything up to pull request 16 (commit `ca648ca`, network protocol version 13), uploaded under its secret name on 2 January and opened from the laptop: a match against a bot works there. The old name is deleted. After a large upload Cloudflare can answer with an error for new, big files for up to half an hour. Everybody who plays there uses the free daily limit of the owner. So its address is a secret: it has a name that nobody can guess, and it must never be written in this repository, a pull request or a commit. The owner has it, and the laptop keeps the name in `.wrangler/live-name.txt`, which git ignores. Strangers are sent to "Put your own copy online" in the README.
+- **The live game** has everything up to pull request 17 (commit `8cfba65`, network protocol version 14), uploaded under its secret name on 2 January in the evening and opened from the laptop: a match against a bot works there. The old name is deleted. After a large upload Cloudflare can answer with an error for new, big files for up to half an hour. Everybody who plays there uses the free daily limit of the owner. So its address is a secret: it has a name that nobody can guess, and it must never be written in this repository, a pull request or a commit. The owner has it, and the laptop keeps the name in `.wrangler/live-name.txt`, which git ignores. Strangers are sent to "Put your own copy online" in the README.
 - **The repository is public.** The whole history was searched for secrets and private data before that. Only the owner can push and create pull requests, and nobody can push by force or delete a branch: see the rulesets and the pull request permissions in the settings on GitHub. So changes come as pull requests that the owner merges, and old branches stay.
 - **The game shows no licences any more.** The credits are in the README and in `/licences.txt`.
 
 ## What is left to do
 
-0. **Upload the guns that hit what the sight is on** (protocol version 14), once it is merged. While it goes online nobody should play. The line `TESTED` in the file on the laptop has to name the tree of the newest commit on `main`.
+0. **Upload the new grenade rules and the seven seconds after a round** (protocol version 15), once it is merged. While it goes online nobody should play. The line `TESTED` in the file on the laptop has to name the tree of the newest commit on `main`.
 1. **Measure the frame rate** on the laptop and on a phone. The new look was only tested without a graphics chip. **F3** shows it. What costs most is the reflection in the floor (`SURFACE.mirror`).
 2. **Film the demo video again** some day: its crosshair does not climb yet (`tools/demo/record.mjs`, about 40 s for one picture without a graphics chip).
 3. **Try the button "Deploy to Cloudflare"** in the README once. Nobody has yet. If it fails because the repository is too large, take it out.

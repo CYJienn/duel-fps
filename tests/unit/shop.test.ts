@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Simulation } from '../../src/server/simulation.ts';
-import { ARMOUR, BOMB, COMBAT, FLASHBANG, FLOOR, GRENADE, HEAVY, KNIFE, MATCH, MONEY, RIFLE, SHOP, SNIPER, THROW, TICK_RATE, WEAPONS, type Mode, type TeamSize } from '../../src/shared/config.ts';
+import { ARMOUR, BOMB, COMBAT, FLASHBANG, FLOOR, GRENADE, HEAVY, KNIFE, MATCH, MONEY, RIFLE, SHOP, SNIPER, TICK_RATE, WEAPONS, type Mode, type TeamSize } from '../../src/shared/config.ts';
 import { HOME, MAP_IDS, MAPS, type GameMap } from '../../src/shared/map.ts';
 import { packYaw } from '../../src/shared/math.ts';
 import { BTN } from '../../src/shared/movement.ts';
@@ -95,7 +95,7 @@ describe('money', () => {
 describe('the shop', () => {
   it('has a price for everything that is not owned yet', () => {
     expect(GOODS.map((g) => priceFor(g, NOTHING))).toEqual([WEAPONS[RIFLE].price, WEAPONS[SNIPER].price, WEAPONS[HEAVY].price, ARMOUR.vest, ARMOUR.full, WEAPONS[GRENADE].price, WEAPONS[FLASHBANG].price]);
-    expect(GOODS.map((g) => priceFor(g, { ...FULL_KIT, pouch: [...THROW.most] }))).toEqual([null, WEAPONS[SNIPER].price, WEAPONS[HEAVY].price, null, null, null, null]);
+    expect(GOODS.map((g) => priceFor(g, { ...FULL_KIT, pouch: [2, 2] }))).toEqual([null, WEAPONS[SNIPER].price, WEAPONS[HEAVY].price, null, null, null, null]);
     // Only the part that is missing is paid for.
     expect(priceFor('full', { ...NOTHING, armour: COMBAT.armour })).toBe(ARMOUR.helmet);
     expect(priceFor('full', { ...NOTHING, armour: 40, helmet: true })).toBe(ARMOUR.vest);
@@ -278,6 +278,29 @@ describe('guns on the floor', () => {
       sim.step();
     }
     expect(sim.items).toHaveLength(1);
+  });
+
+  it('after the round is decided it can still be handed over, or taken from the fallen, and is kept for the next round', () => {
+    const sim = armed();
+    Object.assign(sim.players[5]!.state, { primary: SNIPER, mags: [3, 13], spare: [7, 39] });
+    lose(sim, 1);
+    expect(sim.match).toMatchObject({ phase: 'roundEnd', score: [1, 0] });
+    sim.items.push({ id: 90, gun: SNIPER, x: 7.6, y: 0, z: 0.2, mag: 3, spare: 7, by: 5 });
+    press(sim, 0, BTN.use);
+    expect(sim.players[0]!.state).toMatchObject({ primary: SNIPER, mags: [3, 13] });
+    // The rifle is for the team-mate, who has nothing and only walks over it.
+    const [rifle] = sim.items;
+    expect(rifle).toMatchObject({ gun: RIFLE, by: 0 });
+    put(sim, 1, rifle!.x, rifle!.z);
+    sim.step();
+    expect(sim.items).toEqual([]);
+    press(sim, 0, BTN.toss, Math.PI);
+    expect(sim.players[0]!.state.primary).toBe(null);
+    for (let i = 0; i < (FLOOR.blockMs / 1000) * TICK_RATE + 2; i++) sim.step();
+    put(sim, 0, sim.items[0]!.x, sim.items[0]!.z);
+    sim.step();
+    run(sim, 'freeze');
+    expect([0, 1, 5, 6].map((s) => sim.players[s]!.state.primary)).toEqual([SNIPER, RIFLE, null, null]);
   });
 
   it('stays where its owner has fallen, and stays inside the walls', () => {

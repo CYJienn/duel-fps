@@ -431,7 +431,7 @@ export class Hud {
     if (p.primary !== null && p.primary !== this.shown) {
       this.shown = p.primary;
       set(first!.name, WEAPONS[p.primary].name);
-      first!.row.lastElementChild!.replaceWith(icon(WEAPON_ICONS[p.primary]));
+      first!.row.querySelector('.icon')!.replaceWith(icon(WEAPON_ICONS[p.primary]));
     }
     this.arms.forEach(({ row, count }, i) => {
       const weapon: Slot = i === 0 ? (p.primary ?? RIFLE) : ([PISTOL, KNIFE, GRENADE, FLASHBANG] as const)[i - 1]!;

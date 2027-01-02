@@ -205,17 +205,17 @@ export async function duel(browser: Browser, proxy: Proxy, setup: Setup = DUEL):
   return { a, b, link, errors };
 }
 
-/** Runs along a list of points by steering the mouse direction while W is held. Ends early when the round or the life does. */
-export async function walk(page: Page, points: [number, number][]): Promise<void> {
+/** Runs along a list of points by steering the mouse direction while W is held. Ends early when this part of the round or the life does. */
+export async function walk(page: Page, points: [number, number][], during = 'live'): Promise<void> {
   await page.keyboard.down('KeyW');
-  const stuck = await page.evaluate(async (points) => {
+  const stuck = await page.evaluate(async ({ points, during }) => {
     const { game, mouse } = (window as any).duel;
     for (const [x, z] of points) {
       const start = performance.now();
       const there = await new Promise<string>((done) => {
         const frame = (): void => {
           const s = game.prediction.state;
-          if (!s || s.hp <= 0 || game.phase !== 'live') return done('over');
+          if (!s || s.hp <= 0 || game.phase !== during) return done('over');
           if (Math.hypot(x - s.x, z - s.z) < 0.3) return done('');
           if (performance.now() - start > 15_000) return done(`stuck at ${s.x.toFixed(1)}, ${s.z.toFixed(1)} on the way to ${x.toFixed(1)}, ${z.toFixed(1)}`);
           mouse.yaw = Math.atan2(s.x - x, s.z - z);
@@ -226,7 +226,7 @@ export async function walk(page: Page, points: [number, number][]): Promise<void
       if (there) return there === 'over' ? '' : there;
     }
     return '';
-  }, points);
+  }, { points, during });
   await page.keyboard.up('KeyW');
   expect(stuck).toBe('');
 }
@@ -237,11 +237,11 @@ const spotOf = async (page: Page): Promise<{ map: MapId; at: Vec3 }> => {
 };
 
 /** Runs the shortest way to a place, whatever the map and the spawn. */
-export async function go(page: Page, x: number, z: number): Promise<void> {
+export async function go(page: Page, x: number, z: number, during = 'live'): Promise<void> {
   const { map, at } = await spotOf(page);
   const way = navOf(MAPS[map]).findPath(at, [x, 0, z]);
   expect(way, `a way to ${x}, ${z}`).not.toBeNull();
-  await walk(page, [...way!.map((p): [number, number] => [p[0], p[2]]), [x, z]]);
+  await walk(page, [...way!.map((p): [number, number] => [p[0], p[2]]), [x, z]], during);
 }
 
 /** Runs to the bomb, unless this player has it already. */

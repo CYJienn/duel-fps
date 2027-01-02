@@ -98,7 +98,7 @@ for (const rtt of [0, 150]) {
     }
     console.log(`[+${rtt} ms] match to 7 took ${((Date.now() - started) / 1000).toFixed(0)} s, score ${score.join(' : ')}`);
 
-    await expect(a.getByText('You win 7 : 2')).toBeVisible({ timeout: 6000 });
+    await expect(a.getByText('You win 7 : 2')).toBeVisible({ timeout: 9000 });
     await expect(b.getByText('You lose 2 : 7')).toBeVisible();
     expect((await look(a)).locked).toBe(false);
     if (rtt === 0) await b.screenshot({ path: 'test-results/match-end.png' });

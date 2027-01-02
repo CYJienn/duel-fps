@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { aim, buy, DUEL, duel, go, meet, newPlayer, openProxy, originOf, phase, test } from './helpers.ts';
+import { aim, buy, DUEL, duel, go, look, meet, newPlayer, openProxy, originOf, phase, test } from './helpers.ts';
 
 const inGame = <T>(page: Page, read: string): Promise<T> => page.evaluate(`(() => { const { game, renderer, combat, mouse, practice } = window.duel; return ${read}; })()`) as Promise<T>;
 /** The rows of the table: name, then what follows. */
@@ -95,6 +95,65 @@ test('deathmatch: money, the shop, a gun that changes hands, crosses and the tab
   await expect.poll(() => inGame(b, 'game.prediction.state.primary')).toBe(0);
   for (const p of [a, b]) await expect.poll(() => inGame<unknown[]>(p, 'game.floor.items')).toEqual([]);
   await expect(b.locator('#weapon')).toHaveText('Rifle');
+  expect(errors).toEqual([]);
+  proxy.close();
+});
+
+test('after the round is decided: a grenade, and the gun of the fallen for the next round', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const proxy = await openProxy(40);
+  const { a, b, errors } = await duel(browser, proxy, { ...DUEL, mode: 'deathmatch' });
+  await buy(a, 6);
+  await a.keyboard.press('KeyB');
+  await expect.poll(() => inGame(a, 'mouse.locked')).toBe(true);
+  await meet(a, b);
+  await finish(a);
+  await phase(a, 'roundEnd', 2000);
+  await a.evaluate(() => {
+    const { combat } = (window as any).duel;
+    (window as any).burst = null;
+    setInterval(() => ((window as any).burst ??= combat.radar.signs.find((s: any) => s.kind === 'blast') ? (window as any).duel.game.phase : null), 30);
+  });
+  await a.keyboard.press('Digit4');
+  await expect(a.locator('#weapon')).toHaveText('Grenade');
+  await a.waitForTimeout(600);
+  await a.mouse.down();
+  await a.waitForTimeout(300);
+  await a.mouse.up();
+  await expect.poll(() => a.evaluate(() => (window as any).burst), { timeout: 6000 }).toBe('roundEnd');
+  await expect(a.locator('#banner')).toHaveText('You win the round');
+  expect(await inGame(a, 'game.room.score')).toEqual([1, 0]);
+
+  // Round 2: Ann has a sniper and Ben a rifle. He falls, and she takes it.
+  await Promise.all([phase(a, 'freeze'), phase(b, 'freeze')]);
+  await buy(a, 2);
+  await buy(b, 1);
+  await expect.poll(() => inGame(b, 'game.prediction.state.primary')).toBe(0);
+  await expect.poll(() => inGame(a, 'game.prediction.state.primary')).toBe(3);
+  await expect(a.locator('.arm').first().locator('.icon')).toHaveCount(1);
+  for (const p of [a, b]) await expect(p.locator('#shop')).toBeHidden();
+  await Promise.all([phase(a, 'live'), phase(b, 'live')]);
+  await meet(a, b, 3, 6);
+  await a.keyboard.press('Digit2');
+  await a.waitForTimeout(500);
+  await finish(a);
+  await phase(a, 'roundEnd', 2000);
+  await expect.poll(() => inGame<unknown[]>(a, 'game.floor.items.map((i) => i.gun)')).toEqual([0]);
+  const [x, z] = await inGame<[number, number]>(a, '[game.floor.items[0].x, game.floor.items[0].z]');
+  await go(a, x, z, 'roundEnd');
+  await expect(a.locator('#task')).toContainText('swap your gun for the rifle');
+  await a.screenshot({ path: 'test-results/after-the-round.png' });
+  await a.keyboard.press('KeyE');
+  await expect.poll(() => inGame(a, 'game.prediction.state.primary')).toBe(0);
+  await expect(a.locator('.arm').first()).toContainText('Rifle');
+  await expect(a.locator('.arm').first().locator('.icon')).toHaveCount(1);
+  expect(await look(a)).toMatchObject({ phase: 'roundEnd' });
+  await expect.poll(() => inGame<unknown[]>(a, 'game.floor.items.map((i) => i.gun)')).toEqual([3]);
+  await Promise.all([phase(a, 'freeze'), phase(b, 'freeze')]);
+  // She keeps it, and he starts with a pistol.
+  await expect.poll(() => inGame(a, 'game.prediction.state.primary')).toBe(0);
+  await expect.poll(() => inGame(b, 'game.prediction.state.primary')).toBe(null);
+  expect(await inGame(a, 'game.room.score')).toEqual([2, 0]);
   expect(errors).toEqual([]);
   proxy.close();
 });

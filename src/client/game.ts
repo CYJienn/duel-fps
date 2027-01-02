@@ -211,7 +211,7 @@ export class Game {
   /** The gun on the floor that the use key would give us in exchange for our own. */
   get swap(): Item | null {
     const me = this.prediction.state;
-    if (!me || me.hp <= 0 || me.primary === null || this.eyes || this.phase === 'roundEnd' || this.task !== 'none') return null;
+    if (!me || me.hp <= 0 || me.primary === null || this.eyes || this.task !== 'none') return null;
     const far = (i: Item): number => Math.hypot(i.x - me.x, i.z - me.z);
     const near = this.floor.items.filter((i) => far(i) < FLOOR.pickupM && Math.abs(i.y - me.y) < 1.2);
     return near.length === 0 ? null : near.reduce((a, b) => (far(b) < far(a) ? b : a));
