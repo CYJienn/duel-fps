@@ -475,6 +475,7 @@ function frame(now: number): void {
     combat.update(eye, ms, debug.open);
     const me = (game ?? practice)!.prediction.state;
     const alive = me !== null && me.hp > 0;
+    keyboard.hand(alive ? me.slot : null, me?.life ?? 0);
     showShop();
     showTable();
     if (touch) touch.update({

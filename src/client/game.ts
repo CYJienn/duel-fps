@@ -609,7 +609,8 @@ export class Game {
       return;
     }
     // Shots are judged by the enemies on our screen. They all show the same moment, unless news is missing.
-    const shown = this.foes()[0]?.tick ?? this.viewTick;
+    const foes = this.foes();
+    const shown = foes.length > 0 ? Math.max(...foes.map((f) => f.tick)) : this.viewTick;
     const command: Command = {
       seq: ++this.seq,
       buttons: buttonsIn(this.phase, buttons, this.prediction.state!.slot),

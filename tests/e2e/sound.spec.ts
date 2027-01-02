@@ -52,7 +52,7 @@ for (const rtt of [0, 150]) {
 
     // Same place, now slowly: silence.
     await clear(a);
-    await pace(2400, 'ShiftLeft');
+    await pace(2400, 'KeyC');
     await a.waitForTimeout(rtt + 200);
     expect(await heard(a)).toEqual([]);
 

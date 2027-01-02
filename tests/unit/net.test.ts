@@ -43,12 +43,12 @@ describe('messages', () => {
         { t: 'hit', part: 'chest', damage: 47, armoured: true, kill: false, blast: true },
         { t: 'damaged', part: 'legs', damage: 26, fromYaw: 40_000 },
         { t: 'shot', seat: 0, slot: 2, number: 1, from: [1, 1.5, 3], to: [1, 1.5, 2], target: 'none' },
-        { t: 'kill', seat: 0, victim: 9, weapon: 1, headshot: true, helpers: [1, 4] },
-        { t: 'kill', seat: null, victim: 3, weapon: 'bomb', headshot: false, helpers: [5, 9] },
+        { t: 'kill', seat: 0, victim: 9, weapon: 1, headshot: true, helpers: [1, 4], streak: 1 },
+        { t: 'kill', seat: null, victim: 3, weapon: 'bomb', headshot: false, helpers: [5, 9], streak: 0 },
         { t: 'noise', seat: 6, noise: 'bomb', x: -15.25, y: 1.0625, z: 10.5 },
         { t: 'noise', seat: 9, noise: 'defuse', x: 3.5, y: 0, z: -8.25 },
         { t: 'noise', seat: 9, noise: 'sprint', x: 1, y: 0, z: 2 },
-        { t: 'kill', seat: 2, victim: 8, weapon: 5, headshot: false, helpers: [] },
+        { t: 'kill', seat: 2, victim: 8, weapon: 5, headshot: false, helpers: [], streak: 5 },
         { t: 'ace', seat: 9 },
         { t: 'thrown', id: 255, seat: 9, slot: 6, left: 90, at: [3.5, 1.625, -7.25], vel: [-12.5, 3.125, 0] },
         { t: 'burst', id: 7, seat: 0, slot: 5, x: 12.5, y: 0.0625, z: -30 },
@@ -81,7 +81,7 @@ describe('messages', () => {
     const buf = encodeSnapshot({
       tick: 1, ackSeq: 1, queueDepth: 0, ping: null, phase: 'live', phaseEndTick: 0, you, eyes: { seat: 2, state: you! }, bodies: [body(5)], alive: 33,
       marks: [{ seat: 7, seen: true, x: 12, z: -30, age: 0 }], bomb: { state: 'dropped', seat: null, x: 1, y: 0, z: 1, zone: null, endTick: 0, half: false },
-      events: [{ t: 'kill', seat: 0, victim: 5, weapon: 0, headshot: false, helpers: [2] }, { t: 'ace', seat: 0 }, { t: 'noise', seat: 5, noise: 'step', x: 1, y: 0, z: 2 }],
+      events: [{ t: 'kill', seat: 0, victim: 5, weapon: 0, headshot: false, helpers: [2], streak: 3 }, { t: 'ace', seat: 0 }, { t: 'noise', seat: 5, noise: 'step', x: 1, y: 0, z: 2 }],
     });
     expect(decodeSnapshot(buf)).not.toBeNull();
     for (let n = 0; n < buf.byteLength; n++) expect(decodeSnapshot(buf.slice(0, n))).toBeNull();

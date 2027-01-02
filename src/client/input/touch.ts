@@ -116,9 +116,9 @@ export class Touch {
     if (nade !== this.nade) {
       this.nade = nade;
       this.root.classList.toggle('nade', nade);
-      // Aiming with the gun must not pull a pin.
-      if (this.aim.classList.contains('on')) this.set(this.aim, BTN.aim, false);
+      this.set(this.aim, BTN.aim, false);
     }
+    if (!nade && this.aim.classList.contains('on') !== this.keyboard.aiming) this.aim.classList.toggle('on', this.keyboard.aiming);
     this.stick.classList.toggle('fast', this.keyboard.sprinting);
     if (this.use.hidden === (use !== null)) {
       this.use.hidden = use === null;
@@ -196,20 +196,15 @@ export class Touch {
     return this.button(cls, 'bullseye', 'Fire', BTN.fire);
   }
 
-  /** A tap keeps the gun at the eye until the next one. A longer touch lasts as long as the finger stays. */
+  /** A tap brings the gun to the eye, and the next one takes it down. What is thrown is held for as long as the finger stays. */
   private aimButton(): HTMLButtonElement {
     const b = this.make('aim', 'scope', 'Aim');
-    let since = 0;
-    let was = false;
     b.addEventListener('pointerdown', (e) => {
       b.setPointerCapture(e.pointerId);
-      since = e.timeStamp;
-      was = b.classList.contains('on');
-      this.set(b, BTN.aim, true);
+      if (this.nade) this.set(b, BTN.aim, true);
+      else this.keyboard.toggleAim();
     });
-    for (const t of ['pointerup', 'pointercancel'] as const) b.addEventListener(t, (e) => {
-      if (was || this.nade || e.timeStamp - since > TOUCH.aimTapMs) this.set(b, BTN.aim, false);
-    });
+    for (const t of ['pointerup', 'pointercancel'] as const) b.addEventListener(t, () => this.nade && this.set(b, BTN.aim, false));
     return b;
   }
 
@@ -273,7 +268,7 @@ export class Touch {
       if (far < TOUCH.stickWalk) bits |= walk;
       // The second push forward in a row is a sprint, for as long as the thumb stays.
       else if (this.twice && bits & forward) {
-        this.keyboard.sprinting = true;
+        this.keyboard.sprint();
         this.twice = false;
       }
     }

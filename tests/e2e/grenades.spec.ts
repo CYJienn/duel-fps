@@ -55,10 +55,18 @@ test('grenade and flashbang: bought, thrown, seen on both small maps, and felt',
   await a.screenshot({ path: 'test-results/fuse.png' });
   await a.mouse.up({ button: 'right' });
   await expect.poll(() => inGame<number>(b, 'game.flights.list.length')).toBe(1);
-  await expect(a.locator('#fuse')).toBeHidden();
+  // It goes on counting beside the crosshair until it goes off, but only for whoever threw it.
+  await expect(a.locator('#fuse')).toHaveClass(/flying/);
+  await expect(a.locator('#fuse')).toBeVisible();
+  const flying = await left();
+  expect(flying).toBeLessThan(2);
   await a.screenshot({ path: 'test-results/flash-flying.png' });
+  await expect(b.locator('#fuse')).toBeHidden();
+  await expect(a.locator('#fuse')).toContainText('Look away!', { timeout: 2500 });
+  expect(await left()).toBeLessThan(flying);
   // Both look at it, so both see nothing but white, and then again everything.
   await expect(b.locator('#glare')).toBeVisible();
+  await expect(a.locator('#fuse')).toBeHidden();
   for (const p of [a, b]) await expect.poll(() => p.evaluate(() => (window as any).brightest)).toBeGreaterThan(0.9);
   await b.screenshot({ path: 'test-results/blind.png' });
   expect(await b.locator('#glare').evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(255, 255, 255)');
@@ -82,6 +90,8 @@ test('grenade and flashbang: bought, thrown, seen on both small maps, and felt',
   await a.mouse.down({ button: 'right' });
   await a.waitForTimeout(300);
   await a.mouse.up({ button: 'right' });
+  await expect(a.locator('#fuse')).toHaveClass(/flying/);
+  await expect(a.locator('#fuse')).toContainText('Grenade');
   await expect.poll(() => inGame<number>(b, 'game.prediction.state.hp'), { timeout: 9000 }).toBeLessThan(100);
   await a.screenshot({ path: 'test-results/burst.png' });
   await a.waitForTimeout(200);
@@ -134,8 +144,14 @@ test('sprint: twice the forward key, for as long as it stays down', async ({ bro
   await a.keyboard.down('KeyW');
   await expect.poll(() => inGame(a, 'keyboard.sprinting')).toBe(true);
   await a.mouse.down({ button: 'right' });
-  await expect.poll(() => inGame(a, 'keyboard.sprinting')).toBe(false);
+  await expect.poll(() => inGame(a, '[keyboard.sprinting, keyboard.aiming]')).toEqual([false, true]);
   await a.mouse.up({ button: 'right' });
+  await a.keyboard.up('KeyW');
+  // And a sprint ends the aiming.
+  await a.waitForTimeout(400);
+  await a.keyboard.press('KeyW');
+  await a.keyboard.down('KeyW');
+  await expect.poll(() => inGame(a, '[keyboard.sprinting, keyboard.aiming]')).toEqual([true, false]);
   await a.keyboard.up('KeyW');
   // The server agrees with every step of it.
   expect((await look(a)).corrections.filter((c) => c > 0.02)).toEqual([]);

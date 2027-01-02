@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ACTION_LIST, buttonsByCode, changeKey, defaultKeys, keyName, readKeys, refused } from '../../src/client/input/keys.ts';
+import { ACTION_LIST, buttonsByCode, changeKey, defaultKeys, keyName, keysText, readKeys, refused } from '../../src/client/input/keys.ts';
 import type { Keyboard } from '../../src/client/input/keyboard.ts';
 import type { Mouse } from '../../src/client/input/mouse.ts';
 import { accuracy, Practice, type PracticeFeedback } from '../../src/client/practice/practice.ts';
@@ -21,14 +21,15 @@ function dice(seed: number): () => number {
 describe('keys', () => {
   it('start with the usual ones, and the arrow keys work as well', () => {
     const map = buttonsByCode(defaultKeys());
-    expect([map.get('KeyW'), map.get('ArrowUp'), map.get('Mouse0'), map.get('ShiftRight')]).toEqual([BTN.forward, BTN.forward, BTN.fire, BTN.walk]);
+    expect([map.get('KeyW'), map.get('ArrowUp'), map.get('Mouse0'), map.get('ShiftRight')]).toEqual([BTN.forward, BTN.forward, BTN.fire, BTN.crouch]);
+    expect([defaultKeys().crouch, defaultKeys().walk, defaultKeys().aim]).toEqual(['ShiftLeft', 'KeyC', 'Mouse2']);
     expect(new Set(Object.values(defaultKeys())).size).toBe(ACTION_LIST.length);
   });
 
   it('swap when the new key was already taken, so no action is ever without one', () => {
     const keys = defaultKeys();
     expect(changeKey(keys, 'crouch', 'Space')).toBe('jump');
-    expect([keys.crouch, keys.jump]).toEqual(['Space', 'KeyC']);
+    expect([keys.crouch, keys.jump]).toEqual(['Space', 'ShiftLeft']);
     expect(changeKey(keys, 'reload', 'Mouse3')).toBe(null);
     const map = buttonsByCode(keys);
     expect([map.get('Mouse3'), map.get('KeyR'), map.get('Space')]).toEqual([BTN.reload, undefined, BTN.crouch]);
@@ -58,6 +59,15 @@ describe('keys', () => {
     expect(changeKey(now, 'table', 'KeyQ')).toBe(null);
     expect(readKeys(JSON.stringify(now)).table).toBe('KeyQ');
     expect(buttonsByCode(now).has('Tab')).toBe(false);
+  });
+
+  it('crouching moves to Shift and walking silently to C, but only for those who never changed them, and only once', () => {
+    const old = { ...defaultKeys(), crouch: 'KeyC', walk: 'ShiftLeft', jump: 'KeyV' };
+    expect(readKeys(JSON.stringify(old))).toEqual({ ...defaultKeys(), jump: 'KeyV' });
+    // Their own choice stays.
+    expect(readKeys(JSON.stringify({ ...old, crouch: 'KeyQ' }))).toMatchObject({ crouch: 'KeyQ', walk: 'ShiftLeft' });
+    // Whoever takes the old ones back keeps them from then on.
+    expect(readKeys(keysText(old))).toEqual(old);
   });
 
   it('refuse those that belong to the browser', () => {

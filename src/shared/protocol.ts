@@ -339,8 +339,8 @@ export type GameEvent =
   | { t: 'hit'; part: Part; damage: number; armoured: boolean; kill: boolean; blast?: boolean }
   /** The victim likewise. The angle points at the attacker, in world yaw. */
   | { t: 'damaged'; part: Part; damage: number; fromYaw: number }
-  /** Everybody. The seat is null when the bomb did it. helpers: who else has hurt the victim enough for an assist. */
-  | { t: 'kill'; seat: number | null; victim: number; weapon: Weapon; headshot: boolean; helpers: readonly number[] }
+  /** Everybody. The seat is null when the bomb did it. helpers: who else has hurt the victim enough for an assist. headshot: to the head, or with the knife from behind. streak: how many enemies this player has taken down in this round, with this one. 0 when it was no enemy. */
+  | { t: 'kill'; seat: number | null; victim: number; weapon: Weapon; headshot: boolean; helpers: readonly number[]; streak: number }
   /** Everybody. This player has taken down the whole other team in this round. */
   | { t: 'ace'; seat: number }
   /** Only those close enough to hear it. */
@@ -524,7 +524,7 @@ function putEvent(c: Cursor, e: GameEvent): void {
       break;
     case 'kill':
       c.pu8((e.seat ?? NOBODY) | (e.victim << 4));
-      c.pu8((e.weapon === 'bomb' ? BOMB_WEAPON : e.weapon) | (e.headshot ? 8 : 0));
+      c.pu8((e.weapon === 'bomb' ? BOMB_WEAPON : e.weapon) | (e.headshot ? 8 : 0) | (Math.min(15, e.streak) << 4));
       // One bit for every place in the teams.
       c.pu16(e.helpers.reduce((all, s) => all | (1 << s), 0));
       break;
@@ -570,7 +570,7 @@ function getEvent(c: Cursor): GameEvent | null {
       const [who, f, helped] = [c.u8(), c.u8(), c.u16()];
       const seat = who & 15;
       const helpers = Array.from({ length: TEAM.players }, (_, s) => s).filter((s) => helped & (1 << s));
-      return { t: 'kill', seat: seat === NOBODY ? null : seat, victim: who >> 4, weapon: (f & 7) === BOMB_WEAPON ? 'bomb' : slotOf(f & 7), headshot: (f & 8) !== 0, helpers };
+      return { t: 'kill', seat: seat === NOBODY ? null : seat, victim: who >> 4, weapon: (f & 7) === BOMB_WEAPON ? 'bomb' : slotOf(f & 7), headshot: (f & 8) !== 0, helpers, streak: f >> 4 };
     }
     case EVENT_IDS.ace:
       return { t: 'ace', seat: c.u8() };

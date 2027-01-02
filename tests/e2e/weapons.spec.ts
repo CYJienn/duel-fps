@@ -21,19 +21,40 @@ test('knife, zoom with the pistol, the weapon list and the kill message in a due
   expect(await list(a)).toEqual([['2', 'Pistol', true, false], ['3', 'Knife', false, false]]);
   expect((await box(a, '#arms')).y + (await box(a, '#arms')).height).toBeLessThanOrEqual((await box(a, '#gun')).y);
 
-  // The pistol is at the eye for as long as the button is held. It has no sight, so the crosshair stays.
+  // One click brings the pistol to the eye, and the next one takes it down. It has no sight, so the crosshair stays.
   expect(await zoom(a)).toBeCloseTo(1, 2);
   await a.mouse.move(400, 300);
-  await a.mouse.down({ button: 'right' });
+  await a.mouse.click(400, 300, { button: 'right' });
   await expect.poll(() => zoom(a)).toBeCloseTo(1.3, 2);
+  await a.waitForTimeout(400);
+  expect(await zoom(a)).toBeCloseTo(1.3, 2);
   expect(await crosshair(a)).toBe(true);
   await a.screenshot({ path: 'test-results/pistol-aim.png' });
-  await a.mouse.up({ button: 'right' });
+  // Whether the button is held makes no difference.
+  await a.mouse.down({ button: 'right' });
   await expect.poll(() => zoom(a)).toBeCloseTo(1, 2);
+  await a.waitForTimeout(300);
+  expect(await zoom(a)).toBeCloseTo(1, 2);
+  await a.mouse.up({ button: 'right' });
+  await a.mouse.down({ button: 'right' });
+  await expect.poll(() => zoom(a)).toBeCloseTo(1.3, 2);
+  await a.mouse.up({ button: 'right' });
+  await a.waitForTimeout(300);
+  expect(await zoom(a)).toBeCloseTo(1.3, 2);
+  // Crouching is on Shift now, and walking silently on C.
+  const crouch = (): Promise<number> => a.evaluate(() => (window as any).duel.game.prediction.state.crouch);
+  await a.keyboard.down('ShiftLeft');
+  await expect.poll(crouch).toBe(9);
+  await a.keyboard.up('ShiftLeft');
+  await expect.poll(crouch).toBe(0);
+  await a.keyboard.press('KeyC', { delay: 250 });
+  expect(await crouch()).toBe(0);
 
   await a.keyboard.press('Digit3');
   await expect.poll(() => list(a)).toEqual([['2', 'Pistol', false, false], ['3', 'Knife', true, false]]);
   await expect(a.locator('#weapon')).toHaveText('Knife');
+  // Another weapon comes out at the hip, also when the first one comes back.
+  await expect.poll(() => zoom(a)).toBeCloseTo(1, 2);
   await expect(a.locator('#ammo')).toBeHidden();
   await Promise.all([go(a, 7.5, 0), go(b, 11.7, 0)]);
   await b.evaluate(() => ((window as any).duel.mouse.yaw = Math.PI / 2));
@@ -83,9 +104,9 @@ test('the red dot sight of the rifle and the headshot sign, in practice', async 
   await expect.poll(() => page.evaluate(() => (window as any).duel.mouse.locked)).toBe(true);
   expect(await list(page)).toEqual([['1', 'Rifle', true, false], ['2', 'Pistol', false, false], ['3', 'Knife', false, false], ['4', 'Grenade', false, false], ['5', 'Flashbang', false, false]]);
 
-  // Held down, the button keeps the rifle at the eye for as long. The dot takes the place of the crosshair.
+  // The dot takes the place of the crosshair.
   await page.mouse.move(400, 300);
-  await page.mouse.down({ button: 'right' });
+  await page.mouse.click(400, 300, { button: 'right' });
   await expect.poll(() => zoom(page)).toBeCloseTo(1.7, 2);
   expect(await crosshair(page)).toBe(false);
   /** Looks at the head of the nearest bot in sight, or stands right in front of one. */
@@ -111,7 +132,7 @@ test('the red dot sight of the rifle and the headshot sign, in practice', async 
     return kills(page);
   }, { intervals: [500], timeout: 20_000 }).toContain('You rifle bullseye Bot');
   await page.screenshot({ path: 'test-results/headshot.png' });
-  await page.mouse.up({ button: 'right' });
+  await page.mouse.click(400, 300, { button: 'right' });
   await expect.poll(() => zoom(page)).toBeCloseTo(1, 2);
   await expect.poll(() => crosshair(page)).toBe(true);
 
@@ -123,6 +144,68 @@ test('the red dot sight of the rifle and the headshot sign, in practice', async 
     await page.mouse.click(400, 300, { button: 'right' });
     return kills(page);
   }, { intervals: [500], timeout: 20_000 }).toContain('You knife Bot');
+  expect(errors).toEqual([]);
+  proxy.close();
+});
+
+test('the crosshair and the red dot are where the bullets go, also in a long burst', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const proxy = await openProxy(0);
+  const { page, errors } = await newPlayer(browser, proxy);
+  await page.goto(`${originOf(proxy)}/?test`);
+  await page.getByRole('button', { name: 'Practice' }).click();
+  await page.getByRole('button', { name: 'Start' }).click({ timeout: 30_000 });
+  await expect.poll(() => page.evaluate(() => (window as any).duel.mouse.locked)).toBe(true);
+  await page.waitForTimeout(900);
+  // For every bullet: how far it goes from what is shown, in degrees, and how far it may because bullets spread.
+  await page.evaluate(() => {
+    const { combat, renderer } = (window as any).duel;
+    const fired = combat.fired.bind(combat);
+    (window as any).shots = [];
+    combat.fired = (shot: any) => {
+      const { camera } = renderer;
+      const [x, y, z] = shot.dir;
+      const q = camera.quaternion.clone().invert();
+      const d = camera.position.clone().set(x, y, z).applyQuaternion(q);
+      const per = innerHeight / 2 / Math.tan((camera.fov * Math.PI) / 360);
+      const cross = document.getElementById('crosshair')!;
+      const [cx = 0, cy = 0] = cross.hidden ? [0, 0] : (cross.style.translate || '0 0').split(' ').map(parseFloat);
+      const off = Math.hypot((d.x / -d.z) * per - cx, -(d.y / -d.z) * per - cy) / per;
+      (window as any).shots.push({ off: (off * 180) / Math.PI, climb: Math.hypot(cx, cy) / per, gap: parseFloat(cross.style.getPropertyValue('--gap')), slot: shot.slot });
+      fired(shot);
+    };
+  });
+  const burst = async (): Promise<{ off: number; climb: number; gap: number }[]> => {
+    await page.evaluate(() => ((window as any).shots.length = 0));
+    await page.mouse.down();
+    await page.waitForTimeout(1500);
+    await page.mouse.up();
+    await page.waitForTimeout(700);
+    return page.evaluate(() => (window as any).shots);
+  };
+  await page.mouse.move(400, 300);
+  const hip = await burst();
+  expect(hip.length).toBeGreaterThan(10);
+  // Standing still they spread by less than one degree.
+  expect(Math.max(...hip.map((s) => s.off)), JSON.stringify(hip.map((s) => s.off.toFixed(2)))).toBeLessThan(1.4);
+  // The crosshair really climbs, and comes back.
+  expect(Math.max(...hip.map((s) => s.climb))).toBeGreaterThan(0.03);
+  await expect.poll(() => page.evaluate(() => Math.max(...document.getElementById('crosshair')!.style.translate.split(' ').map((v) => Math.abs(parseFloat(v)))))).toBeLessThan(1);
+  await page.keyboard.press('KeyR');
+  await page.waitForTimeout(2800);
+  await page.mouse.click(400, 300, { button: 'right' });
+  await expect.poll(() => zoom(page)).toBeCloseTo(1.7, 2);
+  const eye = await burst();
+  expect(eye.length).toBeGreaterThan(10);
+  expect(Math.max(...eye.map((s) => s.off)), JSON.stringify(eye.map((s) => s.off.toFixed(2)))).toBeLessThan(1.1);
+  await page.mouse.click(400, 300, { button: 'right' });
+  // Whoever runs sees it open.
+  const gap = (): Promise<number> => page.evaluate(() => parseFloat(document.getElementById('crosshair')!.style.getPropertyValue('--gap')));
+  await expect.poll(gap).toBeLessThan(20);
+  const still = await gap();
+  await page.keyboard.down('KeyD');
+  await expect.poll(gap).toBeGreaterThan(still * 2.5);
+  await page.keyboard.up('KeyD');
   expect(errors).toEqual([]);
   proxy.close();
 });

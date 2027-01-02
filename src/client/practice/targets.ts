@@ -72,7 +72,7 @@ export class Target {
     stepMovement(HOME, s, buttons, packYaw(t?.yaw ?? 0), WEAPONS[0].runSpeed);
   }
 
-  /** What one bullet does to it. */
+  /** What one bullet does to it. Nobody gets behind one of them: they always look at us. */
   hit(slot: Slot, part: Part, distance: number): Damage & { kill: boolean } {
     return this.suffer(slot, damageFor(slot, part, distance, this.state.armour, this.state.helmet));
   }

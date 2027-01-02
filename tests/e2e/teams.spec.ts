@@ -305,8 +305,8 @@ for (const phone of [false, true]) {
     await phase(page, 'live');
     // The same messages that the server sends. Who has helped comes right after the killer.
     const event = (e: object): Promise<void> => page.evaluate((e) => (window as any).duel.combat.event(e), e);
-    await event({ t: 'kill', seat: 6, victim: 1, weapon: 3, headshot: true, helpers: [5, 7, 8] });
-    await event({ t: 'kill', seat: 0, victim: 6, weapon: 0, headshot: false, helpers: [2] });
+    await event({ t: 'kill', seat: 6, victim: 1, weapon: 3, headshot: true, helpers: [5, 7, 8], streak: 1 });
+    await event({ t: 'kill', seat: 0, victim: 6, weapon: 0, headshot: false, helpers: [2], streak: 2 });
     const lines = page.locator('.killed');
     await expect(lines).toHaveCount(2);
     const name = (seat: number): Promise<string> => inGame<string>(page, `game.nameOf(${seat})`);
@@ -319,6 +319,27 @@ for (const phone of [false, true]) {
       const t = (await button.boundingBox())!;
       for (const b of boxes) expect(t.x >= b!.x + b!.width || b!.x >= t.x + t.width || t.y >= b!.y + b!.height || b!.y >= t.y + t.height, `${await button.getAttribute('aria-label')} is free`).toBe(true);
     }
+    // The second enemy in a round is counted. The third glows, and the fourth and fifth more and more.
+    await expect(lines.nth(0).locator('.many')).toHaveCount(0);
+    await expect(lines.nth(1).locator('.many')).toHaveText('(2)');
+    const glow = (i: number): Promise<number> => lines.nth(i).evaluate((e) => parseFloat(getComputedStyle(e).getPropertyValue('--g')) || 0);
+    expect(await glow(1)).toBe(0);
+    for (const [i, victim] of [7, 8, 9].entries()) await event({ t: 'kill', seat: 0, victim, weapon: i === 2 ? 2 : 0, headshot: i > 0, helpers: [], streak: 3 + i });
+    await expect(lines.last().locator('.many')).toHaveText('(5)');
+    await expect(lines.last()).toHaveAttribute('aria-label', /^You \(5\) killed .*: knife, from behind$/);
+    await expect(lines.last().locator('.bullseye')).toBeVisible();
+    await expect(page.locator('#note')).toHaveText('Stabbed from behind');
+    const last = await lines.count();
+    const shine = [await glow(last - 3), await glow(last - 2), await glow(last - 1)];
+    expect(shine[0]).toBeGreaterThan(0);
+    expect(shine[1]).toBeGreaterThan(shine[0]!);
+    expect(shine[2]).toBeGreaterThan(shine[1]!);
+    for (const l of await lines.all()) {
+      const box = (await l.boundingBox())!;
+      expect(box.x >= 0 && box.x + box.width <= width, JSON.stringify(box)).toBe(true);
+    }
+    await page.waitForTimeout(450);
+    await page.screenshot({ path: `test-results/streak${phone ? '-phone' : ''}.png` });
     // One second, in the colour of the team.
     await event({ t: 'ace', seat: 6 });
     await expect(page.locator('#ace')).toHaveClass('team1');

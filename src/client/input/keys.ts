@@ -7,11 +7,11 @@ export const ACTIONS = {
   left: ['Move left', BTN.left, 'KeyA'],
   right: ['Move right', BTN.right, 'KeyD'],
   fire: ['Fire', BTN.fire, 'Mouse0'],
-  aim: ['Aim', BTN.aim, 'Mouse2'],
+  aim: ['Aim on and off', BTN.aim, 'Mouse2'],
   reload: ['Reload', BTN.reload, 'KeyR'],
   jump: ['Jump', BTN.jump, 'Space'],
-  crouch: ['Crouch', BTN.crouch, 'KeyC'],
-  walk: ['Walk silently', BTN.walk, 'ShiftLeft'],
+  crouch: ['Crouch', BTN.crouch, 'ShiftLeft'],
+  walk: ['Walk silently', BTN.walk, 'KeyC'],
   slot1: ['Big gun', BTN.slot1, 'Digit1'],
   slot2: ['Pistol', BTN.slot2, 'Digit2'],
   slot3: ['Knife', BTN.slot3, 'Digit3'],
@@ -33,13 +33,15 @@ export const ACTION_LIST = Object.keys(ACTIONS) as Action[];
 export type Keys = Record<Action, string>;
 
 /** These also work, unless the player has given them something else to do. */
-const SPARE: Record<string, Action> = { ArrowUp: 'forward', ArrowDown: 'back', ArrowLeft: 'left', ArrowRight: 'right', ShiftRight: 'walk' };
+const SPARE: Record<string, Action> = { ArrowUp: 'forward', ArrowDown: 'back', ArrowLeft: 'left', ArrowRight: 'right', ShiftRight: 'crouch' };
 
 /** Actions that keys saved before December 2026 do not know, and keys for them when their normal one is already taken. */
 const NEWER: readonly Action[] = ['aim', 'slot3', 'slot4', 'slot5', 'use', 'drop', 'toss', 'shop', 'map', 'table', 'closer', 'wider'];
 const FREE = ['Mouse1', 'KeyQ', 'KeyE', 'KeyF', 'KeyV', 'KeyX', 'KeyZ', 'KeyG', 'KeyT', 'KeyH', 'KeyB', 'KeyN', 'Mouse3', 'Mouse4'] as const;
 
 const STORE = 'duel:keys';
+/** Saved with the keys. Before 2, crouching was on C and walking silently on Shift. */
+const VERSION = 2;
 export const defaultKeys = (): Keys => Object.fromEntries(ACTION_LIST.map((a) => [a, ACTIONS[a][2]])) as Keys;
 
 /** Why a key cannot be used, or null when it can. */
@@ -63,6 +65,9 @@ export function readKeys(saved: string | null): Keys {
     const code = (from as Record<string, unknown>)[a];
     if (typeof code === 'string' && code.length < 24 && !refused(code)) keys[a] = code;
   }
+  // Whoever never changed these two gets the new ones. Somebody who wants the old ones back can choose them again.
+  const { version } = from as { version?: unknown };
+  if (!(typeof version === 'number' && version >= VERSION) && keys.crouch === 'KeyC' && keys.walk === 'ShiftLeft') [keys.crouch, keys.walk] = ['ShiftLeft', 'KeyC'];
   for (const a of NEWER) {
     if (a in from) continue;
     const taken = (code: string): boolean => ACTION_LIST.some((o) => o !== a && keys[o] === code);
@@ -71,8 +76,9 @@ export function readKeys(saved: string | null): Keys {
   return new Set(Object.values(keys)).size === ACTION_LIST.length ? keys : defaultKeys();
 }
 
+export const keysText = (keys: Keys): string => JSON.stringify({ ...keys, version: VERSION });
 export const loadKeys = (): Keys => readKeys(localStorage.getItem(STORE));
-export const saveKeys = (keys: Keys): void => localStorage.setItem(STORE, JSON.stringify(keys));
+export const saveKeys = (keys: Keys): void => localStorage.setItem(STORE, keysText(keys));
 
 /** Gives an action a new key. An action that had this key gets the old one. Returns that action. */
 export function changeKey(keys: Keys, action: Action, code: string): Action | null {
