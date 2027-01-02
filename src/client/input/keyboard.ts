@@ -1,10 +1,12 @@
-import { DOUBLE_TAP_MS } from '../../shared/config.ts';
+import { DOUBLE_TAP_MS, WEAPONS, type Slot } from '../../shared/config.ts';
 import { BTN } from '../../shared/movement.ts';
 import { buttonsByCode, loadKeys, saveKeys, type Keys } from './keys.ts';
 
-const wheelCode = (e: WheelEvent): string => (e.deltaY < 0 ? 'WheelUp' : 'WheelDown');
+/** While Shift is down the browser calls it a turn to the side. */
+const turned = (e: WheelEvent): number => e.deltaY || (e.shiftKey ? e.deltaX : 0);
+const wheelCode = (e: WheelEvent): string => (turned(e) < 0 ? 'WheelUp' : 'WheelDown');
 /** How many clicks of a wheel this is. A touchpad sends many small parts of one. */
-const clicks = (e: Event): number => (e instanceof WheelEvent ? Math.min(1, Math.abs(e.deltaY) * (e.deltaMode === 0 ? 1 : 34) / 100) : 1);
+const clicks = (e: Event): number => (e instanceof WheelEvent ? Math.min(1, Math.abs(turned(e)) * (e.deltaMode === 0 ? 1 : 34) / 100) : 1);
 
 /** The arrows always work as well, unless the player has given them another job. */
 const ARROWS = [['ArrowUp', BTN.forward], ['ArrowDown', BTN.back], ['ArrowLeft', BTN.left], ['ArrowRight', BTN.right]] as const;
@@ -25,6 +27,12 @@ export class Keyboard {
   /** The forward key was pressed twice and has stayed down since. */
   sprinting = false;
   private forwardAt = -1e9;
+  /** The gun is at the eye until the aim button is pressed again, whether that button is held or not. */
+  aiming = false;
+  /** The weapon in the hand, and whether it is one to aim with. With the others the button counts for as long as it is held. */
+  private inHand: Slot | null = null;
+  private aims = false;
+  private life = 0;
   private tabled = false;
   /** Buttons that are held on a touch screen. */
   extra = 0;
@@ -63,7 +71,7 @@ export class Keyboard {
     });
     addEventListener('wheel', (e) => {
       // A turn of the wheel is a tap. It cannot be held.
-      if (e.deltaY !== 0 && this.down(e, wheelCode(e))) this.held.delete(wheelCode(e));
+      if (turned(e) !== 0 && this.down(e, wheelCode(e))) this.held.delete(wheelCode(e));
       // So the table comes with one turn and goes with the next.
     }, { passive: false });
     addEventListener('blur', () => this.clear());
@@ -79,15 +87,33 @@ export class Keyboard {
     if (way) this.onScope(way * clicks(e));
     if (!repeat) {
       this.tapped |= button;
+      if (button === BTN.aim) this.toggleAim();
       if (code === this.keys.map) this.onMap();
       else if (code === this.keys.shop) this.onShop();
       else if (code === this.keys.table) this.table(!(this.tabled && /^Wheel/.test(code)));
       if (button === BTN.forward) {
-        if (e.timeStamp - this.forwardAt < DOUBLE_TAP_MS) this.sprinting = true;
+        if (e.timeStamp - this.forwardAt < DOUBLE_TAP_MS) this.sprint();
         this.forwardAt = e.timeStamp;
       }
     }
     return true;
+  }
+
+  /** Once per frame: the weapon in our own hand, or null when there is none. Another one comes out at the hip, and so does a new life. */
+  hand(slot: Slot | null, life: number): void {
+    if (slot !== this.inHand || life !== this.life) this.aiming = false;
+    this.inHand = slot;
+    this.life = life;
+    this.aims = slot !== null && WEAPONS[slot].aim !== null;
+  }
+
+  toggleAim(): void {
+    if (this.aims) this.aiming = !this.aiming;
+  }
+
+  sprint(): void {
+    this.sprinting = true;
+    this.aiming = false;
   }
 
   private scopeWay(code: string): number {
@@ -117,7 +143,7 @@ export class Keyboard {
   clear(): void {
     this.held.clear();
     this.tapped = 0;
-    this.sprinting = false;
+    this.sprinting = this.aiming = false;
     this.table(false);
   }
 
@@ -137,6 +163,7 @@ export class Keyboard {
     let b = this.tapped | this.extra;
     this.tapped = 0;
     for (const code of this.held) b |= this.byCode.get(code) ?? 0;
+    if (this.aims) b = this.aiming ? b | BTN.aim : b & ~BTN.aim;
     if (!(b & BTN.forward) || b & STOPS) this.sprinting = false;
     return this.sprinting ? b | BTN.sprint : b;
   }

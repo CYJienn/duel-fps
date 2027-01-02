@@ -120,12 +120,12 @@ These are the normal keys. You can change those marked with * in **Settings**, i
 | W twice, and hold it | Sprint: 28% faster, but heard from further away. Shooting, aiming and crouching end it |
 | Left click * | Fire (hold for the rifle and the machine gun), slice with the knife, or hold and let go to throw a grenade. Its fuse burns while you hold it |
 | R * | Reload |
-| Right click * | Hold to aim. The gun goes down again when you let go. With the knife it slices, and with a grenade it throws gently |
+| Right click * | Aim on, and aim off with the next click, for every gun. It does not matter how long you hold it. Another weapon, a sprint or a new round also ends it. With the knife it slices, and with a grenade it throws gently |
 | Wheel up / wheel down * | While you look through the scope of the sniper: closer and wider, from 2 to 8 times. **+** and **-** do the same. It stays as you set it |
 | 1 / 2 / 3 / 4 / 5 * | Big gun / pistol / knife / grenade / flashbang. In the shop: buy the thing with this number |
 | B * | Open and close the shop |
-| Shift * | Hold to walk silently: slower than running, a little faster than crouching |
-| C * | Crouch |
+| Shift * | Hold to crouch. If Windows asks about Sticky Keys when you press it often, switch that off in the Windows settings under Accessibility, Keyboard |
+| C * | Hold to walk silently: slower than running, a little faster than crouching |
 | Space * | Jump |
 | E * | Hold to plant or defuse the bomb. Next to a gun on the floor: swap yours for it |
 | G * | Drop your gun |
@@ -211,19 +211,19 @@ Nobody can have more than $16,000. At 6 to 6 everybody starts again with $10,000
 
 With every gun, walking silently is about 42% and crouching 34% of the running speed. The sniper hits almost nothing from the hip.
 
-While you aim, bullets spread less, you move slower, and the mouse slows down by as much as the picture grows.
+While you aim, the gun climbs less, bullets spread less, also while you move, you move slower, and the mouse slows down by as much as the picture grows.
 
 Damage is multiplied by 4 for the head, 1.25 for the stomach and 0.75 for the legs. It falls with distance, and armour absorbs part of it.
 
 **With armour and a helmet you survive the first shot to the head** from the rifle and the machine gun, at any distance. The second one kills. The sniper still kills with one shot, and the pistol does the least damage.
 
-**Grenade:** the fuse burns for 3.5 seconds **from the moment you hold the button**. A ring around the crosshair fills and shows how many seconds are left. Hold it longer and it goes off sooner after the throw. **Hold it too long and it goes off in your hand.** It hurts enemies up to 12 m away, and most close to it: up to 98 without armour, about 55 with armour. Walls stop it.
+**Grenade:** the fuse burns for 3.5 seconds **from the moment you hold the button**. A ring around the crosshair fills and shows how many seconds are left. After the throw it goes on beside the crosshair until the bang, also for the flashbang. Hold it longer and it goes off sooner after the throw. **Hold it too long and it goes off in your hand.** It hurts enemies up to 12 m away, and most close to it: up to 98 without armour, about 55 with armour. Walls stop it.
 
 **Flashbang:** the same, with a fuse of 2.4 seconds. Whoever looks at it within 12 m sees only white for a moment and needs about 4 seconds to see well again. It still works 46 m away, but weaker. Turning away helps a lot. With **less shake and flash** in the settings the white comes up slowly instead of at once.
 
 ### On the screen
 
-- **Top right:** the small map with you, your team, the zones, and enemies that somebody in your team sees. Below it are the name of the place and your ping, then every kill for 5 seconds: whoever killed stands at the left, whoever helped with at least 40 damage right after them with a +, then the weapon and who was killed. On a phone these lines are beside the map. Crosses mark who has fallen: team-mates in their colour, enemies in red. An enemy who died of something else than your team, such as their own grenade, is not marked. **Steps, shots, grenades and flashbangs of enemies are never on it: you have to hear them.** These signs can be seen:
+- **Top right:** the small map with you, your team, the zones, and enemies that somebody in your team sees. Below it are the name of the place and your ping, then every kill for 5 seconds: whoever killed stands at the left, whoever helped with at least 40 damage right after them with a +, then the weapon and who was killed. **A red bullseye** behind the weapon means a shot to the head, or a stab with the knife from behind. From the second enemy in a round on, a number behind the killer counts them: **(2)**. From the third on the line glows, and with the fourth and the fifth more and more. On a phone these lines are beside the map. Crosses mark who has fallen: team-mates in their colour, enemies in red. An enemy who died of something else than your team, such as their own grenade, is not marked. **Steps, shots, grenades and flashbangs of enemies are never on it: you have to hear them.** These signs can be seen:
 
   | Sign | Meaning |
   |---|---|
@@ -240,7 +240,8 @@ Damage is multiplied by 4 for the head, 1.25 for the stomach and 0.75 for the le
 ### Tips
 
 - **Stop before you shoot.** Running makes the rifle very inaccurate. Tap the opposite direction key to stop at once.
-- **The rifle climbs in a fixed pattern.** Pull the mouse down while spraying, or fire short bursts.
+- **The rifle and the machine gun climb in a fixed pattern.** The crosshair and the red dot climb with them: where they are, the bullets go. Pull the mouse down to keep them on the enemy, or fire short bursts. **While you aim (right click) the gun climbs less than half as much.**
+- **Do not shoot while you run.** The crosshair opens as wide as the bullets spread. Aiming and walking slowly with the gun at your eye hits much better than running and firing from the hip.
 - **Aim for far shots.** Up close, shooting without aiming is quicker, and you move faster.
 - **The knife is the fastest way to run**, but you must get within 1.7 m.
 - **Throw a flashbang round a corner before you go in,** and look away until it has gone off.

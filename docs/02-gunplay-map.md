@@ -60,7 +60,10 @@ dir  = aim direction, offset by r = cone * rand(), angle = 2π * rand()
 - Recovery: `inaccuracy * 0.1^(time / recoveryTime)`.
 - Next shot: `next = max(next, now - tick) + cycle`. Using `now + cycle` turns 620 RPM into 600 and 380 into 360.
 - The shot index decays back to 0 after firing stops; full reset at about 0.4 s for the rifle.
-- Show about 45 to 50% of recoil as camera kick, so later bullets land above the crosshair [start].
+- At the hip the camera shows 45% of the recoil and **the crosshair moves by the rest**, so the crosshair is always where the bullets go. At the eye the camera shows all of it, because the sight is in the middle of the picture. Until 2 January 2027 crosshair and dot stayed in the middle and bullets went up to 60 cm above them at 10 m, which felt like a broken game.
+- The crosshair opens with the cone, from 6 to 72 pixels (`FX.crosshairGap`).
+- Share of the pattern (`recoil` in `WEAPONS`), at the hip and at the eye: rifle 0.8 and 0.35, machine gun 0.8 and 0.4, pistol 1 and 0.6, sniper 1 and 1 [start].
+- While aiming, the extra cone of moving counts only by 0.4 for the rifle and the machine gun, and by 0.7 for the pistol (`aim.moving`) [start].
 - Add a debug overlay with view direction, bullet direction and cone.
 
 ### Weapons [start]
@@ -71,7 +74,7 @@ dir  = aim direction, offset by r = cone * rand(), angle = 2π * rand()
 | Damage kept per 12.7 m | 0.98 | 0.90 | 0.99 | 0.97 |
 | Fire rate | 620 RPM auto | 380 RPM semi-auto | 44 RPM, bolt | 720 RPM auto |
 | Magazine / spare / reload | 30 / 90 / 2.5 s | 13 / 39 / 2.1 s | 5 / 15 / 3.3 s | 100 / 100 / 5.2 s |
-| Cone crouch / stand / run / jump (mrad) | 4.5 / 6 / 160 / 140 | 5 / 6.5 / 20 / 100 | 45 / 60 / 400 / 400, x0.045 in the scope | 6 / 10 / 190 / 190 |
+| Cone crouch / stand / run / jump (mrad) | 4.5 / 6 / 120 / 140 | 5 / 6.5 / 20 / 100 | 45 / 60 / 400 / 400, x0.045 in the scope | 6 / 10 / 145 / 190 |
 | Running speed | 5.46 m/s | 6.1 m/s | 5.0 m/s | 4.6 m/s |
 | Price / money for a kill | 2700 / 300 | – / 300 | 2500 / 100 | 3000 / 300 |
 
@@ -79,7 +82,7 @@ The user asked for the last two: a sniper with few rounds and much damage, and a
 
 **Knife:** a slice from right to left. From the front two slices kill, whatever the armour, and from behind one does (the user's rule since 1 January 2027). "From behind" is up to 60° beside straight behind (`COMBAT.knifeBehind`). 1.7 m, 2 slices a second, 6.35 m/s, no headshots, no reach through walls. The server judges a slice like a shot, with lag compensation.
 
-**Aiming (right click):** rifle 1.7x with a red dot sight, cone x0.6, speed x0.65. Pistol 1.3x without a sight, cone x0.7, speed x0.8. Sniper 3.6x through a scope that fills the picture, and the player can turn it from 2x to 8x (`SCOPE`, the user's wish of 1 January 2027). Machine gun 1.4x over iron sights. It takes 11 ticks. It lasts for as long as the button is held. Reloading, changing the weapon and dying end it. Recoil stays the same. The mouse slows down by the zoom. The zoom is only a matter of our own picture: the server does not know it, and the cone and the speed stay the same. The red dot is drawn in the middle of the picture, because that is the line of the shot.
+**Aiming (right click):** rifle 1.7x with a red dot sight, cone x0.6, speed x0.65. Pistol 1.3x without a sight, cone x0.7, speed x0.8. Sniper 3.6x through a scope that fills the picture, and the player can turn it from 2x to 8x (`SCOPE`, the user's wish of 1 January 2027). Machine gun 1.4x over iron sights. It takes 11 ticks. One click switches it on and the next one off, for every gun and however long the button is held (the user's rule since 2 January 2027). Changing the weapon, a sprint, dying and a new round end it. While reloading the gun is down, and then it comes up again. Recoil is less than half. The mouse slows down by the zoom. The zoom is only a matter of our own picture: the server does not know it, and the cone and the speed stay the same. The red dot is drawn in the middle of the picture, because that is the line of the shot.
 
 **Helmet** (the user's rule since the evening of 30 December): with armour and a helmet the first shot to the head from the rifle or the machine gun leaves somebody with full health at least 5 HP at any distance, and the second one kills. The rifle has its own `helmetRatio` of 0.68 for that. A helmet stops its share down to the last bit of armour. The sniper still kills with one shot. The pistol does the least damage of all guns to somebody with armour. The rifle is useless while running, while the pistol is only mildly affected. That contrast is a large part of the CS feel.
 
@@ -91,7 +94,7 @@ The user asked for the last two: a sniper with few rounds and much damage, and a
 | Fuse, from the moment the pin is out | 3.5 s | 2.4 s |
 | Effect | 98 HP within 2 m, 0.57 of it through armour, bell-shaped down to nothing at 12 m. Walls stop it. Enemies and the thrower, not team-mates | White for up to 4.2 s within 12 m, 40% of that at 46 m. 18% for somebody who looks away. Friend and enemy |
 
-- **Throwing:** keys 4 and 5. The button pulls the pin (0.22 s), then the fuse burns in the hand, and letting go throws. A ring round the crosshair fills with it and shows the seconds that are left. Whoever holds it to the end dies of the grenade, or is blinded. Thrown it flies 15.5 m/s with the fire button, 7 m/s with the aim button, 9° above the crosshair, plus 80% of the own speed. Another weapon only helps until the pin is out. While a connection is broken the fuse waits and nothing is thrown.
+- **Throwing:** keys 4 and 5. The button pulls the pin (0.22 s), then the fuse burns in the hand, and letting go throws. A ring round the crosshair fills with it and shows the seconds that are left. After the throw it goes on, smaller, beside the crosshair of whoever threw it, until it goes off. Whoever holds it to the end dies of the grenade, or is blinded. Thrown it flies 15.5 m/s with the fire button, 7 m/s with the aim button, 9° above the crosshair, plus 80% of the own speed. Another weapon only helps until the pin is out. While a connection is broken the fuse waits and nothing is thrown.
 - **The flight** (`src/shared/grenade.ts`) is the same code in the browser and on the server, so the server says once where a throw began, and every screen works out the rest. Own team at once; an enemy when they see it or are within 11 m. Everybody hears the bang.
 - **Sprint:** the forward key twice within 0.32 s, or the stick of a phone pushed forward twice. 1.28 times the running speed for as long as it stays down. Firing, aiming, crouching, walking, planting and going back end it. Its steps carry 32 m instead of 24.
 - **Bots** buy both, throw them where they know or expect somebody (the good ones hold them until about half a second after the landing is left), wait until they have gone off, run away from a grenade, turn away from a flashbang, and see nothing while they are blinded.
@@ -165,7 +168,7 @@ Rules for a map, partly from [Mapcore](https://www.mapcore.org/forums/thread/193
 - The attackers win when the bomb goes off or no defender is left. The defenders win when the bomb is defused, when time runs out, or when no attacker is left and no bomb ticks. With a planted bomb and all attackers down the round goes on until it is defused or goes off. The clock shows everybody how long the bomb still ticks.
 - **The time of a planted bomb is never shown as a number**, as in CS:GO, CS2 and Valorant (the user's wish of 2 January 2027). A sign takes the place of the clock and lights up with every beep (`BOMB.beep`, `FX.bombSignMs`), for both teams and for spectators. Sources, [read] in search results only: [CS2](https://cs2run.gg/wiki/glossary/bomb-timer), [CS:GO](https://cyberpost.co/how-long-does-it-take-for-the-bomb-to-explode-in-csgo/), [Valorant](https://mobalytics.gg/blog/valorant/valorant-spike-guide/).
 - **Nobody is told that somebody defuses.** They can hear it: every start makes the sound `defuse`, also one that goes on from the half. The server tells only those within `SOUND.range.defuse` (22 m, and three quarters of it behind a wall), and the attackers never learn that half of it is done. Bots follow the same rule.
-- **Assist:** at least 40 damage to somebody whom another player then takes down. The kill message names the helpers after the killer.
+- **Assist:** at least 40 damage to somebody whom another player then takes down. The kill message names the helpers after the killer. It counts the enemies one player has taken down in this round: a number from the second on, and a glow that grows from the third to the fifth. A bullseye stands for a shot to the head, and for a stab with the knife from behind.
 - **ACE:** one player takes down the whole other team in one round, with at least two enemies. Everybody sees it for one second. It has no sound yet.
 - The bomb kills within 7 m and hurts up to 19 m; walls stop it. The carrier can drop it, and it falls when they die. Only attackers can pick it up.
 - 100 HP every round. **The first round of each half starts with a pistol, a knife and 800 $.** Whoever lives to the end of a round keeps gun, armour, helmet and grenades; magazines are full again. Whoever dies starts with a pistol.

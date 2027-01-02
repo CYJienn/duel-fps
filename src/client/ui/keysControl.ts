@@ -89,7 +89,9 @@ export function keysControl(keyboard: Keyboard, open: boolean): HTMLElement {
     buttons.set(a, button);
     return h('div', { cls: 'keyrow' }, h('span', {}, ACTIONS[a][0]), button);
   });
+  // Windows opens a window about Sticky Keys when somebody presses Shift five times in a row, and that ends the game for a moment.
+  const sticky = /Windows/.test(navigator.userAgent) && h('p', { cls: 'about' }, 'If Windows asks about Sticky Keys when you press Shift often: switch it off in the Windows settings under Accessibility, Keyboard.');
   const reset = h('button', { cls: 'link', type: 'button', onclick: () => use(defaultKeys(), 'These are the normal keys again.') }, 'Reset keys');
   draw();
-  return h('details', { cls: 'keyset', open }, h('summary', {}, 'Keys'), h('div', { cls: 'keylist' }, ...rows), say, reset);
+  return h('details', { cls: 'keyset', open }, h('summary', {}, 'Keys'), h('div', { cls: 'keylist' }, ...rows), say, sticky, reset);
 }

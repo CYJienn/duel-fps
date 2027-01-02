@@ -113,7 +113,7 @@ test('the sniper: the scope fills the picture, one hit kills, and the machine gu
   await expect.poll(() => inGame(page, 'mouse.locked')).toBe(true);
   await page.waitForTimeout(1300);
   await page.mouse.move(400, 300);
-  await page.mouse.down({ button: 'right' });
+  await page.mouse.click(400, 300, { button: 'right' });
   await expect(page.locator('#scope')).toBeVisible();
   expect(await inGame(page, 'renderer.viewmodel.scene.visible')).toBe(false);
   await expect.poll(async () => {
@@ -156,14 +156,14 @@ test('the sniper: the scope fills the picture, one hit kills, and the machine gu
   await page.keyboard.press('Minus');
   await page.keyboard.press('Equal');
   await expect(label).toHaveText('2.5×');
-  await page.mouse.up({ button: 'right' });
+  await page.mouse.click(400, 300, { button: 'right' });
   await expect(page.locator('#scope')).toBeHidden();
   // Outside the scope the wheel does nothing, and the next look through it is as the last one.
   await expect.poll(zoom).toBeCloseTo(1, 2);
   await page.mouse.wheel(0, -100);
-  await page.mouse.down({ button: 'right' });
+  await page.mouse.click(400, 300, { button: 'right' });
   await expect(label).toHaveText('2.5×');
-  await page.mouse.up({ button: 'right' });
+  await page.mouse.click(400, 300, { button: 'right' });
   await expect(page.locator('#scope')).toBeHidden();
   await buy(page, 3);
   await expect(page.locator('#weapon')).toHaveText('Machine gun');

@@ -237,10 +237,10 @@ export class Combat implements PracticeFeedback {
         this.audio.stopHandling(e.victim === camera ? null : e.victim);
         const name = (seat: number | null): string => (seat === null ? '' : !game ? (seat === 0 ? 'You' : 'Bot') : seat === game.seat ? 'You' : game.nameOf(seat));
         this.hud.killed({
-          killer: e.seat === e.victim ? '' : name(e.seat), helpers: e.helpers.map(name), victim: name(e.victim), weapon: e.weapon, headshot: e.headshot, ours: e.seat === camera || e.victim === camera,
+          killer: e.seat === e.victim ? '' : name(e.seat), helpers: e.helpers.map(name), victim: name(e.victim), weapon: e.weapon, headshot: e.headshot, streak: e.streak, ours: e.seat === camera || e.victim === camera,
           teams: [e.seat === null ? null : teamOf(e.seat), game ? teamOf(e.victim) : 1],
-        });
-        if (e.seat === camera && e.victim !== camera) this.hud.message(e.headshot ? 'Headshot kill' : 'Kill', 1500);
+        }, this.calm);
+        if (e.seat === camera && e.victim !== camera) this.hud.message(!e.headshot ? 'Kill' : e.weapon === KNIFE ? 'Stabbed from behind' : 'Headshot kill', 1500);
         else if (e.victim === game?.seat && e.seat !== null) this.hud.message(`${name(e.seat)} killed you`, 2500);
         break;
       }
@@ -398,12 +398,14 @@ export class Combat implements PracticeFeedback {
       this.hud.blind(0, this.calm);
     }
 
-    // The camera follows part of the recoil: quickly up, slowly back.
+    // The gun climbs quickly and comes back slowly. The camera shows part of it and the crosshair the rest. At the eye
+    // the camera shows all of it, because the sight is always in the middle of the picture. So wherever somebody looks
+    // for it, they see where the next bullet goes. The sniper has settled long before its next shot.
     const want = p ? recoilOffset(p) : { up: 0, right: 0 };
     const ease = (now: number, target: number, back: number): number =>
       now + (target - now) * (1 - Math.exp(-frameMs / (Math.abs(target) > Math.abs(now) ? FX.recoilRiseMs : back)));
-    this.recoil.up = ease(this.recoil.up, want.up * FX.cameraRecoil, FX.recoilReturnMs.up);
-    this.recoil.side = ease(this.recoil.side, want.right * FX.cameraRecoil, FX.recoilReturnMs.side);
+    this.recoil.up = ease(this.recoil.up, want.up, FX.recoilReturnMs.up);
+    this.recoil.side = ease(this.recoil.side, want.right, FX.recoilReturnMs.side);
 
     this.shake.left = Math.max(0, this.shake.left - frameMs);
     const shake = this.calm ? 0 : Math.min(1, this.shake.left / FX.shakeMs) ** 2;
@@ -420,6 +422,7 @@ export class Combat implements PracticeFeedback {
     this.zoom += (lerp(1, own ? this.scope.ease(frameMs) : aim?.zoom ?? 1, share * share * (3 - 2 * share)) - this.zoom) * follow;
     this.inScope = own && alive && share > 0.3;
     mouse.zoom = eye.turned ? 1 : this.zoom;
+    const shown = p && WEAPONS[p.slot].scope ? FX.cameraRecoil : lerp(FX.cameraRecoil, 1, this.aimed);
     const above = eye.ground !== undefined;
     const fov = (Math.atan(Math.tan((VIEW.fovVertical * RAD) / 2) / (above ? ABOVE.zoom : this.zoom)) * 2) / RAD;
     if (Math.abs(camera.fov - fov) > 1e-3) {
@@ -429,8 +432,8 @@ export class Combat implements PracticeFeedback {
 
     camera.position.set(eye.x, eye.y - fall * Math.max(0, eye.y - (p?.y ?? 0) - 0.3), eye.z);
     camera.rotation.set(
-      pitch + this.recoil.up + (p?.flinchUp ?? 0) / 1e5 + shake * this.shake.pitch,
-      yaw - this.recoil.side - (p?.flinchRight ?? 0) / 1e5 + shake * this.shake.yaw,
+      pitch + this.recoil.up * shown + (p?.flinchUp ?? 0) / 1e5 + shake * this.shake.pitch,
+      yaw - this.recoil.side * shown - (p?.flinchRight ?? 0) / 1e5 + shake * this.shake.yaw,
       shake * this.shake.roll + fall * 0.5,
     );
     camera.updateMatrixWorld(true);
@@ -458,14 +461,17 @@ export class Combat implements PracticeFeedback {
     this.audio.solids = this.map.solids;
     this.audio.update([here.x, here.y, here.z], yaw, above ? 0 : pitch, views);
     // The dot in the sight of the rifle takes the place of the crosshair.
-    this.hud.update(p, yaw, frameMs, showAim, p !== null && (p.slot === RIFLE || p.slot === SNIPER) && this.aimed > 0.5, camera.fov,
+    this.hud.update(p, yaw, { up: this.recoil.up * (1 - shown), right: this.recoil.side * (1 - shown) }, frameMs, showAim, p !== null && (p.slot === RIFLE || p.slot === SNIPER) && this.aimed > 0.5, camera.fov,
       scoped ? { zoom: own ? this.zoom : null, hint: own && !this.scope.known } : null);
     renderer.world.shafts.tick(seconds);
     renderer.world.festive.update(seconds, game !== null && game.phase !== 'live');
     renderer.dazzle(this.hud.white);
     // How long the grenade in the hand has left.
     const fuse = p && alive && !above && isThrown(p.slot) && isBurning(p) ? fuseTicks(p.slot) : 0;
-    this.hud.fuse(fuse > 0 ? { share: 1 - p!.actionTicks / fuse, seconds: p!.actionTicks / TICK_RATE } : null);
+    // And after the throw the next one of ours that goes off, so that we know when to look away or to run in.
+    const flying = above ? undefined : from.flights.list.filter((a) => a.seat === seat && a.f.left > 0).sort((a, b) => a.f.left - b.f.left)[0];
+    this.hud.fuse(fuse > 0 ? { slot: p!.slot, flying: false, share: 1 - p!.actionTicks / fuse, seconds: p!.actionTicks / TICK_RATE }
+      : flying ? { slot: flying.f.slot, flying: true, share: 1 - flying.f.left / fuseTicks(flying.f.slot), seconds: flying.f.left / TICK_RATE } : null);
     this.radar.update(game ?? alone(this.map, p, this.practice!.flights), { ...eye, ...here }, yaw, seconds);
     if (game) {
       this.showRound(game);

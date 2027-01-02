@@ -91,14 +91,15 @@ export const freshWeapons = (primary: Primary | null = RIFLE, pouch: readonly [n
   triggerUsed: false, shotNumber: 0, aim: 0, flinchUp: 0, flinchRight: 0,
 });
 
-/** Where the spray pattern points now, in radians up and right of the view direction. */
-export function recoilOffset(w: Pick<WeaponState, 'slot' | 'recoil'>): { up: number; right: number } {
+/** Where the spray pattern points now, in radians up and right of the view direction. At the eye the gun climbs less. */
+export function recoilOffset(w: Pick<WeaponState, 'slot' | 'recoil' | 'aim'>): { up: number; right: number } {
   const pattern = SPRAY[w.slot];
+  const k = lerp(...WEAPONS[w.slot].recoil, aimShare(w)) * RAD;
   const at = Math.min(w.recoil / 1000, pattern.length - 1);
   const i = Math.floor(at);
   const a = pattern[i]!;
   const b = pattern[i + 1] ?? a;
-  return { up: lerp(a[0], b[0], at - i) * RAD, right: lerp(a[1], b[1], at - i) * RAD };
+  return { up: lerp(a[0], b[0], at - i) * k, right: lerp(a[1], b[1], at - i) * k };
 }
 
 /** How far the gun is at the eye, 0 to 1. */
@@ -110,7 +111,8 @@ export function coneOf(p: WeaponState & MoveState): number {
   const still = lerp(cone.stand, cone.crouch, p.crouch / BODY.crouchTicks);
   const speed = Math.hypot(p.vx, p.vz) / runSpeed;
   const moving = clamp((speed - COMBAT.accurateSpeed) / (1 - COMBAT.accurateSpeed), 0, 1);
-  const base = p.grounded ? lerp(still, cone.run, moving) * lerp(1, aim?.cone ?? 1, aimShare(p)) : cone.jump;
+  const share = aimShare(p);
+  const base = p.grounded ? lerp(still, cone.run * lerp(1, aim?.moving ?? 1, share), moving) * lerp(1, aim?.cone ?? 1, share) : cone.jump;
   return base / 1000 + p.bloom / 1e6;
 }
 

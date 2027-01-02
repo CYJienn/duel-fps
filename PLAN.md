@@ -1041,6 +1041,38 @@ The messages changed, so the protocol version is now 13. A page that is still op
 
 **Tests in the cloud:** 297 unit tests, 58 server tests and all 45 browser tests. New: who hears each try to defuse and who does not, that nothing on the screen of the attackers changes, the sign instead of the clock, and the loading number. **Not tested:** how the new sound is liked. It was measured, but nobody has listened to it in a match yet.
 
+### Bullets go where the sight is, and five wishes (2 January 2027, evening)
+
+**The mistake.** You aimed at an enemy with the rifle and the machine gun, kept shooting, and the game said you missed. You were right. While a gun fires it climbs, and the camera showed less than half of that. The crosshair and the red dot stayed in the middle of the picture, and the bullets went above them: at 15 metres bullet 4 of the rifle 33 cm above the dot, bullet 6 62 cm, bullet 8 86 cm. Aiming with the right button did not make the gun climb less either, and walking with the gun at the eye spread the bullets almost as much as running.
+
+- **The dot and the crosshair now show where the bullets go.** A browser test fires long bursts and compares every bullet with what is on the screen.
+- **While you aim the gun climbs less than half as much**, and walking with it costs much less accuracy. From the hip it climbs a fifth less, and running costs a little less.
+- **The crosshair opens** as wide as the bullets spread, so everybody sees why running and shooting misses.
+
+| Hits on somebody who stands there, mouse held still | Before | Now |
+|---|---|---|
+| Rifle, aiming, 15 m, first 5 bullets | 59% | 92% |
+| Rifle, aiming, 15 m, first 10 bullets | 30% | 64% |
+| Rifle, aiming while walking, 15 m, first 5 | 28% | 81% |
+| Machine gun, aiming, 15 m, first 10 | 33% | 78% |
+| Machine gun, aiming while walking, 15 m, first 5 | 29% | 77% |
+
+Checked and left as they were: the boxes that bullets hit agree with the drawn body (head, chest, arms), and the bots do not kill faster than before. One shot to the head with the rifle still kills somebody without a helmet, like in CS:GO.
+
+**The wishes:**
+
+- **Countdown of a flashbang** (and of a grenade): the ring in the hand was there before. Now it goes on beside the crosshair after the throw until the bang, and warns "Look away!".
+- **Kill messages count:** from the second enemy in a round on (2), and the line glows from the third, more with the fourth, and in gold with the fifth. It counts from nothing in every round, as in Valorant, because a round has five enemies at most. In a duel it is therefore never seen.
+- **A bullseye for a stab from behind.** In practice nobody ever sees it: the bots there always turn to you.
+- **Crouching is on Shift, walking silently on C.** Whoever never changed these two keys gets that by itself. Own choices stay.
+- **Right click switches aiming on, and the next one off**, for every gun and however long it is held. The same on a phone. With a grenade and the knife the button works as before.
+
+The messages changed, so the protocol version is now 14.
+
+**Not changed:** the demo video is from before. What it shows is still right, but its crosshair does not climb yet.
+
+**Tests in the cloud:** 299 unit tests, 58 server tests and all 46 browser tests. In the long run one of them failed: it stabbed a practice bot from behind, which cannot happen, because they always turn to you. That part was taken out, and the tests around it were run twice more. **Not tested:** how the guns feel with a real mouse, and a real phone.
+
 ---
 
 ## 8. Risks

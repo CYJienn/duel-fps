@@ -26,7 +26,7 @@ export const DEMO: readonly { id: string; seconds: number; text: (key: (a: Actio
   { id: 'spray', seconds: 4, text: (k) => `${k('fire')} fires. The gun climbs while you hold it, so pull the mouse down or shoot short bursts.` },
   { id: 'reload', seconds: 7, text: (k) => `${k('reload')} reloads. Do it behind cover. ${k('slot2')} takes the pistol and ${k('slot3')} the knife: two slices kill, and from behind one is enough. ${k('slot1')} takes the rifle.` },
   { id: 'plant', seconds: 6.9, text: (k) => `Attackers plant the bomb: hold ${k('use')} for ${BOMB.plantMs / 1000} seconds in a marked zone. Defenders defuse it with the same key. After ${BOMB.fuseMs / 1000} seconds it goes off.` },
-  { id: 'aim', seconds: 5, text: (k) => `Hold ${k('aim')} to aim through the red dot sight, let go to stop. Stop before you shoot, or crouch with ${k('crouch')}: bullets of a running player miss. Go for the head.` },
+  { id: 'aim', seconds: 5, text: (k) => `${k('aim')} once to aim through the red dot sight, and once more to stop. Stand still when you shoot, or crouch with ${k('crouch')}: bullets of a running player miss. Go for the head.` },
   { id: 'win', seconds: 3, text: () => `Nobody is left to defuse the bomb: you win the round. The first to win ${MATCH.lengths[0]} rounds wins the match, or ${MATCH.lengths[1]} in a long one.` },
 ];
 export const DEMO_SECONDS = DEMO.reduce((sum, s) => sum + s.seconds, 0);

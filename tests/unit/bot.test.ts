@@ -178,7 +178,7 @@ describe('levels', () => {
 
   it.each([['easy', 'medium'], ['medium', 'hard'], ['hard', 'expert']] as const)('%s loses to %s', (low, high) => {
     // Both levels attack in half of the rounds.
-    const t = play(HOME, 1, [low, high], 72, 21);
+    const t = play(HOME, 1, [low, high], 144, 21);
     expect(t.wins[1] / t.rounds).toBeGreaterThan(0.6);
   });
 

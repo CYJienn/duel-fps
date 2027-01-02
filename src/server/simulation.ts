@@ -709,11 +709,11 @@ export class Simulation {
     const { state } = target;
     if (state.hp <= 0 || by === null) return;
     const me = this.players[by]!.state;
-    this.hurt(victim, by, slot, part, damageFor(slot, part, distance, state.armour, state.helmet, behind), [me.x, me.y, me.z], false);
+    this.hurt(victim, by, slot, part, damageFor(slot, part, distance, state.armour, state.helmet, behind), [me.x, me.y, me.z], false, behind);
   }
 
-  /** from: where it came from. blast: a grenade, not a bullet. */
-  private hurt(victim: number, by: number, slot: Slot, part: Part, d: Damage, from: Vec3, blast: boolean): void {
+  /** from: where it came from. blast: a grenade, not a bullet. behind: with the knife, from behind. */
+  private hurt(victim: number, by: number, slot: Slot, part: Part, d: Damage, from: Vec3, blast: boolean, behind = false): void {
     const target = this.players[victim]!;
     const { state } = target;
     const own = victim === by;
@@ -732,7 +732,7 @@ export class Simulation {
       this.through(by, { t: 'hit', part, damage, armoured: d.armoured, kill, blast });
     }
     this.through(victim, { t: 'damaged', part, damage, fromYaw: packYaw(Math.atan2(state.x - from[0], state.z - from[2])) });
-    if (kill) this.fell(victim, own ? null : by, slot, part === 'head');
+    if (kill) this.fell(victim, own ? null : by, slot, part === 'head' || behind);
   }
 
   private fell(victim: number, by: number | null, weapon: Slot | 'bomb', headshot: boolean): void {
@@ -748,11 +748,12 @@ export class Simulation {
     }
     const helpers = this.seats.filter((s) => s !== by && teamOf(s) !== teamOf(victim) && (target.hurtBy[s] ?? 0) >= ASSIST_DAMAGE);
     for (const s of helpers) this.players[s]!.tally.assists++;
-    const news: GameEvent[] = [{ t: 'kill', seat: by, victim, weapon, headshot, helpers }];
-    if (by !== null && teamOf(by) !== teamOf(victim)) {
-      const { downed } = this.players[by]!;
-      const before = downed.size;
-      downed.add(victim);
+    const enemy = by !== null && teamOf(by) !== teamOf(victim);
+    const downed = enemy ? this.players[by]!.downed : null;
+    const before = downed?.size ?? 0;
+    downed?.add(victim);
+    const news: GameEvent[] = [{ t: 'kill', seat: by, victim, weapon, headshot, helpers, streak: downed?.size ?? 0 }];
+    if (enemy && downed) {
       // The whole other team by one player. In a duel that is every kill, so there it says nothing.
       const others = this.seats.filter((s) => teamOf(s) !== teamOf(by)).length;
       if (downed.size > before && others > 1 && downed.size === others) news.push({ t: 'ace', seat: by });

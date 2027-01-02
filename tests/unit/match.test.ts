@@ -228,7 +228,7 @@ describe('the bomb', () => {
     expect(sim.players[0]!.state.hp).toBe(0);
     // The other one is still at their spawn, behind walls.
     expect(sim.players[5]!.state.hp).toBe(100);
-    expect(sim.players[5]!.events).toContainEqual({ t: 'kill', seat: null, victim: 0, weapon: 'bomb', headshot: false, helpers: [] });
+    expect(sim.players[5]!.events).toContainEqual({ t: 'kill', seat: null, victim: 0, weapon: 'bomb', headshot: false, helpers: [], streak: 0 });
   });
 
   it('waits for a player whose connection stands still, and does not start again from the beginning', () => {
@@ -522,7 +522,9 @@ describe('rounds in the simulation', () => {
     again.players[0]!.queue.push([{ seq: again.players[0]!.queue.ackSeq + 1, buttons: BTN.fire, yaw: packYaw(-Math.PI / 2), pitch: 0, viewTime: again.tick * 256 }]);
     again.step();
     expect(again.players[5]!.state.hp).toBe(0);
-    const kill = { t: 'kill', seat: 0, victim: 5, weapon: KNIFE, headshot: false, helpers: [] };
+    for (const s of [0, 5]) expect(again.players[s]!.events).toContainEqual({ t: 'kill', seat: 0, victim: 5, weapon: KNIFE, headshot: true, helpers: [], streak: 1 });
+    // Everybody is told when it was a stab from behind.
+    const kill = { t: 'kill', seat: 0, victim: 5, weapon: KNIFE, headshot: false, helpers: [], streak: 1 };
     expect(sim.players[0]!.events).toContainEqual(kill);
     expect(sim.players[5]!.events).toContainEqual(kill);
     expect(sim.match.phase).toBe('roundEnd');
@@ -545,11 +547,13 @@ describe('rounds in the simulation', () => {
     hit(1, 5, 45);
     hit(2, 5, 39);
     hit(0, 5, 100);
-    for (const s of sim.seats) expect(heard(s, 'kill')).toEqual([{ t: 'kill', seat: 0, victim: 5, weapon: 0, headshot: false, helpers: [1] }]);
+    for (const s of sim.seats) expect(heard(s, 'kill')).toEqual([{ t: 'kill', seat: 0, victim: 5, weapon: 0, headshot: false, helpers: [1], streak: 1 }]);
     expect([0, 1, 2].map((s) => sim.players[s]!.tally)).toEqual([{ kills: 1, deaths: 0, assists: 0 }, { kills: 0, deaths: 0, assists: 1 }, { kills: 0, deaths: 0, assists: 0 }]);
     hit(0, 6, 100);
     expect(heard(6, 'ace')).toEqual([]);
     hit(0, 7, 100);
+    // Every message says how many it were in this round.
+    for (const s of sim.seats) expect(heard(s, 'kill')).toMatchObject([1, 2, 3].map((streak) => ({ seat: 0, streak })));
     for (const s of sim.seats) expect(heard(s, 'ace')).toEqual([{ t: 'ace', seat: 0 }]);
     // In the next round it starts from nothing.
     run(sim, 'freeze');
@@ -559,6 +563,7 @@ describe('rounds in the simulation', () => {
     hit(6, 1, 100);
     hit(5, 2, 100);
     expect(heard(0, 'ace')).toEqual([]);
+    expect(heard(0, 'kill')).toMatchObject([[6, 1], [6, 2], [5, 1]].map(([seat, streak]) => ({ seat, streak })));
 
     // Also without a bomb. In a duel every kill would be one, so there nobody shouts.
     const team = fight(2, 'deathmatch');

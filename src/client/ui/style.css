@@ -24,8 +24,8 @@ html, body { margin: 0; height: 100%; background: #101316; color: var(--ink); ov
 #hud { position: fixed; inset: 0; z-index: 2; pointer-events: none; font-variant-numeric: tabular-nums; }
 #crosshair { position: absolute; left: 50%; top: 50%; }
 #crosshair::before, #crosshair::after {
-  content: ''; position: absolute; background: linear-gradient(90deg, var(--aim) 0 36%, transparent 36% 64%, var(--aim) 64%);
-  width: 22px; height: 2px; left: -11px; top: -1px; filter: drop-shadow(0 0 1px #000);
+  content: ''; position: absolute; background: linear-gradient(90deg, var(--aim) 0 8px, transparent 8px calc(100% - 8px), var(--aim) calc(100% - 8px));
+  width: calc(16px + var(--gap, 6px)); height: 2px; left: calc(-8px - var(--gap, 6px) / 2); top: -1px; filter: drop-shadow(0 0 1px #000);
 }
 #crosshair::after { transform: rotate(90deg); }
 #aim { position: absolute; left: 50%; top: 50%; border: 1px solid #ffd257; border-radius: 50%; background: #ffd25722; }
@@ -105,6 +105,10 @@ html, body { margin: 0; height: 100%; background: #101316; color: var(--ink); ov
 #fuse circle + circle { stroke: var(--burn); stroke-width: 6; stroke-dasharray: calc(var(--share) * 100) 100; }
 #fuse b { position: absolute; left: 0; right: 0; top: calc(100% + 4px); font-size: 25px; font-variant-numeric: tabular-nums; color: var(--burn); }
 #fuse span { position: absolute; left: 50%; top: calc(100% + 35px); translate: -50%; white-space: nowrap; font-size: 14px; font-weight: 600; }
+/* After the throw it stands beside the crosshair, smaller, with the seconds in it. */
+#fuse.flying { left: calc(50% + 118px); top: calc(50% + 66px); width: 58px; height: 58px; }
+#fuse.flying b { top: 0; line-height: 58px; font-size: 18px; }
+#fuse.flying span { top: calc(100% + 4px); }
 #task { position: absolute; left: 50%; top: 69%; translate: -50%; width: min(330px, 70vw); text-align: center; font-weight: 600; text-shadow: 0 1px 4px #000; }
 #task i { display: none; height: 8px; margin-top: 8px; border-radius: 2px; background: linear-gradient(90deg, var(--accent) calc(var(--share) * 100%), #000a 0); box-shadow: 0 0 0 1px #0009; }
 #task.busy i { display: block; }
@@ -179,6 +183,20 @@ html, body { margin: 0; height: 100%; background: #101316; color: var(--ink); ov
 /* Whoever has helped stands right after the killer, a little smaller. */
 .killed .helper { max-width: 10ch; margin-left: -4px; font-size: 0.86em; opacity: 0.86; }
 .killed .helper::before { content: '+ '; color: #ffffffb0; }
+/* How many enemies this player has taken down in this round. The third one glows, and the fourth and fifth more and more. */
+.killed .many { margin-left: -4px; color: var(--team, #ffd68a); font-variant-numeric: tabular-nums; }
+.killed.glow { position: relative; isolation: isolate; --g: 8px; border-color: var(--team); box-shadow: 0 0 var(--g) var(--team); }
+.killed.glow .many { text-shadow: 0 0 8px var(--team); }
+.killed.s4 { --g: 16px; border-width: 2px; animation: arrive 0.14s ease-out, throb 1.1s ease-in-out infinite; }
+.killed.s5 { --g: 26px; border: 2px solid #ffd257; font-size: 17px; animation: arrive 0.14s ease-out, throb 0.8s ease-in-out infinite; }
+.killed.s5 .many { color: #ffd257; text-shadow: 0 0 10px #ffd257; }
+/* A light runs over the line: once for the third, again and again for the next ones. */
+.killed.glow::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 3px; background: linear-gradient(100deg, transparent 35%, color-mix(in srgb, var(--team) 55%, transparent) 50%, transparent 65%) 130% 0 / 260% 100% no-repeat; animation: sheen 1s ease-out 0.1s both; }
+.killed.s4::before { animation: sheen 1.1s ease-in-out 0.1s infinite; }
+.killed.s5::before { background-image: linear-gradient(100deg, transparent 30%, #ffd25799 50%, transparent 70%); animation: sheen 0.8s linear 0.1s infinite; }
+@keyframes sheen { from { background-position: 130% 0; } to { background-position: -60% 0; } }
+@keyframes throb { 50% { box-shadow: 0 0 calc(var(--g) * 1.7) 2px var(--team); } }
+.killed.glow.calm, .killed.glow.calm::before { animation: none; }
 /* One player against the whole other team. */
 #ace { position: absolute; left: 0; right: 0; top: 24%; display: grid; justify-items: center; color: var(--team); text-align: center; }
 #ace[hidden] { display: none; }

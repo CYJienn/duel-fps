@@ -1,6 +1,6 @@
 // Every tuning value lives here. Units: metres, seconds, radians unless the name says otherwise.
 
-export const PROTOCOL_VERSION = 13;
+export const PROTOCOL_VERSION = 14;
 
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
@@ -136,8 +136,10 @@ export interface WeaponSpec {
   coneLanding: number;
   /** Speed left right after hitting somebody with this weapon. */
   tagSpeed: number;
-  /** Aiming with the right mouse button: how much closer everything looks, and what is left of the cone and the speed. */
-  aim: { zoom: number; cone: number; speed: number } | null;
+  /** Aiming with the right mouse button: how much closer everything looks, and what is left of the cone, of the speed, and of the extra cone while moving. */
+  aim: { zoom: number; cone: number; speed: number; moving: number } | null;
+  /** Share of the spray pattern at the hip and while aiming. */
+  recoil: readonly [hip: number, aimed: number];
   /** Aiming shows a round picture with a black edge instead of the gun. */
   scope: boolean;
   /** Dollars in the shop, and for every kill with it. */
@@ -177,23 +179,23 @@ export const WEAPONS: readonly [WeaponSpec, WeaponSpec, WeaponSpec, WeaponSpec, 
     // A helmet stops the first shot to the head from any distance, and not the second one.
     name: 'Rifle', damage: 35, armourRatio: 0.75, helmetRatio: 0.68, rangeKeep: 0.98, rpm: 620, auto: true,
     magazine: 30, spare: 90, reloadSeconds: 2.5, deploySeconds: 0.7, runSpeed: 5.46,
-    cone: { crouch: 4.5, stand: 6, run: 160, jump: 140 },
+    cone: { crouch: 4.5, stand: 6, run: 120, jump: 140 }, recoil: [0.8, 0.35],
     conePerShot: 7, coneRecovery: 0.36, coneLanding: 40, tagSpeed: 0.45,
     // Fast enough that feet can still be heard: walking stays the only silent way to move.
-    aim: { zoom: 1.7, cone: 0.6, speed: 0.65 }, scope: false, price: 2700, reward: 300,
+    aim: { zoom: 1.7, cone: 0.6, speed: 0.65, moving: 0.4 }, scope: false, price: 2700, reward: 300,
   },
   {
     name: 'Pistol', damage: 32, armourRatio: 0.52, rangeKeep: 0.9, rpm: 380, auto: false,
     magazine: 13, spare: 39, reloadSeconds: 2.1, deploySeconds: 0.45, runSpeed: 6.1,
-    cone: { crouch: 5, stand: 6.5, run: 20, jump: 100 },
+    cone: { crouch: 5, stand: 6.5, run: 20, jump: 100 }, recoil: [1, 0.6],
     conePerShot: 40, coneRecovery: 0.3, coneLanding: 20, tagSpeed: 0.55,
-    aim: { zoom: 1.3, cone: 0.7, speed: 0.8 }, scope: false, price: 0, reward: 300,
+    aim: { zoom: 1.3, cone: 0.7, speed: 0.8, moving: 0.7 }, scope: false, price: 0, reward: 300,
   },
   {
     // Two slices kill, wherever they land and whatever the armour. From behind one is enough: see COMBAT. rpm is the time between two.
     name: 'Knife', damage: 55, armourRatio: 1, rangeKeep: 1, rpm: 120, auto: true,
     magazine: 0, spare: 0, reloadSeconds: 0, deploySeconds: 0.45, runSpeed: 6.35,
-    cone: { crouch: 0, stand: 0, run: 0, jump: 0 },
+    cone: { crouch: 0, stand: 0, run: 0, jump: 0 }, recoil: [0, 0],
     conePerShot: 0, coneRecovery: 0.3, coneLanding: 0, tagSpeed: 0.55,
     aim: null, scope: false, price: 0, reward: 1500,
   },
@@ -201,27 +203,27 @@ export const WEAPONS: readonly [WeaponSpec, WeaponSpec, WeaponSpec, WeaponSpec, 
     // One hit above the legs kills, also through armour. From the hip it hits only what stands very close.
     name: 'Sniper', damage: 115, armourRatio: 0.97, rangeKeep: 0.99, rpm: 44, auto: false,
     magazine: 5, spare: 15, reloadSeconds: 3.3, deploySeconds: 1.1, runSpeed: 5,
-    cone: { crouch: 45, stand: 60, run: 400, jump: 400 },
+    cone: { crouch: 45, stand: 60, run: 400, jump: 400 }, recoil: [1, 1],
     conePerShot: 60, coneRecovery: 0.7, coneLanding: 60, tagSpeed: 0.3,
-    aim: { zoom: 3.6, cone: 0.045, speed: 0.4 }, scope: true, price: 2500, reward: 100,
+    aim: { zoom: 3.6, cone: 0.045, speed: 0.4, moving: 1 }, scope: true, price: 2500, reward: 100,
   },
   {
     // A hundred rounds without a break, but slow to carry, to take out and above all to reload.
     name: 'Machine gun', damage: 31, armourRatio: 0.72, rangeKeep: 0.97, rpm: 720, auto: true,
     magazine: 100, spare: 100, reloadSeconds: 5.2, deploySeconds: 1.1, runSpeed: 4.6,
-    cone: { crouch: 6, stand: 10, run: 190, jump: 190 },
+    cone: { crouch: 6, stand: 10, run: 145, jump: 190 }, recoil: [0.8, 0.4],
     conePerShot: 5, coneRecovery: 0.42, coneLanding: 50, tagSpeed: 0.45,
-    aim: { zoom: 1.4, cone: 0.65, speed: 0.6 }, scope: false, price: 3000, reward: 300,
+    aim: { zoom: 1.4, cone: 0.65, speed: 0.6, moving: 0.4 }, scope: false, price: 3000, reward: 300,
   },
   {
     // The damage in the middle of the blast. See THROW for the rest.
     name: 'Grenade', damage: 98, armourRatio: 0.57, rangeKeep: 1, rpm: 60, auto: false,
-    magazine: 0, spare: 0, reloadSeconds: 0, deploySeconds: 0.45, runSpeed: 6.1, cone: NO_CONE,
+    magazine: 0, spare: 0, reloadSeconds: 0, deploySeconds: 0.45, runSpeed: 6.1, cone: NO_CONE, recoil: [0, 0],
     conePerShot: 0, coneRecovery: 0.3, coneLanding: 0, tagSpeed: 0.6, aim: null, scope: false, price: 300, reward: 300,
   },
   {
     name: 'Flashbang', damage: 0, armourRatio: 1, rangeKeep: 1, rpm: 60, auto: false,
-    magazine: 0, spare: 0, reloadSeconds: 0, deploySeconds: 0.45, runSpeed: 6.1, cone: NO_CONE,
+    magazine: 0, spare: 0, reloadSeconds: 0, deploySeconds: 0.45, runSpeed: 6.1, cone: NO_CONE, recoil: [0, 0],
     conePerShot: 0, coneRecovery: 0.3, coneLanding: 0, tagSpeed: 1, aim: null, scope: false, price: 200, reward: 300,
   },
 ];
@@ -692,8 +694,6 @@ export const TOUCH = {
   stickWalk: 0.62,
   /** Touching the stick again this soon after letting go, and pushing it forward, is a sprint. */
   sprintTapMs: 350,
-  /** A shorter touch of the aim button keeps the gun at the eye. A longer one lasts as long as the finger stays. */
-  aimTapMs: 220,
 } as const;
 
 /** Pressing the forward key twice within this time is a sprint, for as long as it stays down. */
@@ -746,7 +746,10 @@ export const SCOPE = {
 /** Looks only. Nothing here can change where a bullet goes. */
 export const FX = {
   /** Share of the recoil shown by the camera, so later bullets land above the crosshair. */
+  /** Share of the climb that the camera shows at the hip. The crosshair shows the rest. At the eye the camera shows all of it, so that the sight points where the bullets go. */
   cameraRecoil: 0.45,
+  /** The crosshair opens with the cone: never less, and never more pixels than this between its lines. */
+  crosshairGap: { least: 6, most: 72, easeMs: 45 },
   recoilRiseMs: 28,
   recoilReturnMs: { up: 90, side: 60 },
   shakeDeg: 0.3,
@@ -785,6 +788,8 @@ export const FX = {
   bombSignMs: 110,
   /** How long a line about a kill stays at the top right, and how many there can be. */
   killLineMs: 5000,
+  /** A line stays this much longer for the third, the fourth and the fifth enemy of one player in a round. */
+  killGlowMs: 800,
   /** The word ACE on every screen, when one player has taken down the whole other team. */
   aceMs: 1000,
   /** The sign of a planted bomb on the small map: on for so long, and off for the same time. */

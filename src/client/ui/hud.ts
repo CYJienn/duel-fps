@@ -3,7 +3,7 @@ import { ABOVE, COMBAT, FLASHBANG, FX, GRENADE, isGun, isThrown, KNIFE, PISTOL, 
 import { whiteness } from '../../shared/grenade.ts';
 import type { PlayerState } from '../../shared/player.ts';
 import type { Weapon } from '../../shared/protocol.ts';
-import { ACTION, ammoOf, canTake, coneOf, recoilOffset } from '../../shared/weapons.ts';
+import { ACTION, ammoOf, canTake, coneOf } from '../../shared/weapons.ts';
 import { defaultKeys, keyName, type Keys } from '../input/keys.ts';
 import { byId, h } from './dom.ts';
 import { icon, WEAPON_ICONS } from './icons.ts';
@@ -37,7 +37,10 @@ export interface KillLine {
   helpers: readonly string[];
   victim: string;
   weapon: Weapon;
+  /** To the head, or with the knife from behind. */
   headshot: boolean;
+  /** How many enemies the killer has taken down in this round, with this one. */
+  streak: number;
   /** We are one of the two. */
   ours: boolean;
   /** Of the killer and of the victim. */
@@ -54,6 +57,8 @@ export class Hud {
   private readonly board = byId<HTMLElement>('score');
   private readonly sign = icon('fuse');
   private signLeft = 0;
+  /** Pixels between the lines of the crosshair. */
+  private gap: number = FX.crosshairGap.least;
   private readonly hp = byId<HTMLElement>('hp');
   private readonly armour = byId<HTMLElement>('armour');
   private readonly helmet = byId<HTMLElement>('helmet');
@@ -161,17 +166,19 @@ export class Hud {
     this.arms.forEach(({ key }, i) => set(key, keyName(keys[(['slot1', 'slot2', 'slot3', 'slot4', 'slot5'] as const)[i]!])));
   }
 
-  killed({ killer, helpers, victim, weapon, headshot, ours, teams }: KillLine): void {
+  killed({ killer, helpers, victim, weapon, headshot, streak, ours, teams }: KillLine, calm = false): void {
     const what = weapon === 'bomb' ? 'bomb' : WEAPONS[weapon].name.toLowerCase();
     const who = (name: string, team: Team | null, cls: string): HTMLElement => h('span', { cls: `${cls} team${team ?? ''}` }, name);
     const help = helpers.length > 0 ? ` with the help of ${helpers.join(' and ')}` : '';
-    const line = h('div', { cls: `killed${ours ? ' ours' : ''}`, ariaLabel: `${killer || 'Nobody'} killed ${victim}${help}: ${what}${headshot ? ', headshot' : ''}` },
-      killer !== '' && who(killer, teams[0], 'killer'),
+    // From the second enemy in a round on it says how many. From the third on it glows, and every one more.
+    const many = streak > 1 ? h('b', { cls: `many team${teams[0] ?? ''}` }, `(${streak})`) : false;
+    const line = h('div', { cls: `killed${ours ? ' ours' : ''}${streak > 2 ? ` glow team${teams[0] ?? ''} s${Math.min(5, streak)}${calm ? ' calm' : ''}` : ''}`, ariaLabel: `${killer || 'Nobody'}${streak > 1 ? ` (${streak})` : ''} killed ${victim}${help}: ${what}${!headshot ? '' : weapon === KNIFE ? ', from behind' : ', headshot'}` },
+      killer !== '' && who(killer, teams[0], 'killer'), many,
       ...helpers.map((name) => who(name, teams[1] === null ? null : ((1 - teams[1]) as Team), 'helper')),
       icon(weapon === 'bomb' ? 'bomb' : WEAPON_ICONS[weapon]), headshot && icon('bullseye'), who(victim, teams[1], 'victim'));
     line.role = 'status';
     this.kills.append(line);
-    this.killLines.push({ line, left: FX.killLineMs });
+    this.killLines.push({ line, left: FX.killLineMs + Math.max(0, Math.min(5, streak) - 2) * FX.killGlowMs });
     if (this.killLines.length > FX.killLines) this.killLines.shift()!.line.remove();
   }
 
@@ -318,13 +325,14 @@ export class Hud {
   }
 
   /** The fuse of what is in the hand, or null: how much of it has burnt, and the seconds that are left. */
-  fuse(now: { share: number; seconds: number } | null): void {
+  fuse(now: { slot: Slot; flying: boolean; share: number; seconds: number } | null): void {
     this.ring.hidden = now === null;
     if (!now) return;
+    const soon = now.seconds < 0.8;
     this.ring.style.setProperty('--share', now.share.toFixed(3));
-    this.ring.className = now.seconds < 0.8 ? 'now' : now.share > 0.5 ? 'soon' : '';
+    this.ring.className = `${soon ? 'now' : now.share > 0.5 ? 'soon' : ''}${now.flying ? ' flying' : ''}`.trim();
     set(this.ring.children[1] as HTMLElement, now.seconds.toFixed(1));
-    set(this.ring.children[2] as HTMLElement, now.seconds < 0.8 ? 'Throw it now!' : 'Let go to throw');
+    set(this.ring.children[2] as HTMLElement, now.flying ? (now.slot === FLASHBANG ? (soon ? 'Look away!' : 'Flashbang') : 'Grenade') : soon ? 'Throw it now!' : 'Let go to throw');
   }
 
   /** Points and accuracy instead of the two scores. */
@@ -345,8 +353,8 @@ export class Hud {
     this.place('', '');
   }
 
-  /** viewYaw is the mouse direction; the camera adds the share of recoil it shows. sighted: a dot in the sight takes the place of the crosshair. scope: we look through one; zoom is null when it belongs to somebody else. */
-  update(p: PlayerState | null, viewYaw: number, frameMs: number, showAim: boolean, sighted: boolean, fov: number, scope: { zoom: number | null; hint: boolean } | null = null): void {
+  /** viewYaw is the mouse direction. kick: how far from the middle of the picture the bullets go, in radians. sighted: a dot in the sight takes the place of the crosshair. scope: we look through one; zoom is null when it belongs to somebody else. */
+  update(p: PlayerState | null, viewYaw: number, kick: { up: number; right: number }, frameMs: number, showAim: boolean, sighted: boolean, fov: number, scope: { zoom: number | null; hint: boolean } | null = null): void {
     this.scope.hidden = !scope;
     if (scope) {
       set(this.scope.querySelector('b')!, scope.zoom === null ? '' : `${scope.zoom.toFixed(1)}×`);
@@ -368,6 +376,15 @@ export class Hud {
     this.arrow.style.transform = `rotate(${viewYaw - this.arrowYaw}rad)`;
     this.arrow.style.opacity = this.red.style.opacity = String(Math.max(0, this.arrowLeft / FX.damageArrowMs));
     this.crosshair.hidden = !p || p.hp <= 0 || sighted;
+    const perRadian = innerHeight / 2 / Math.tan((fov * Math.PI) / 360);
+    const [x, y] = [kick.right * perRadian, -kick.up * perRadian];
+    if (p) {
+      // It is where the bullets go, and as wide open as they spread.
+      const { least, most, easeMs } = FX.crosshairGap;
+      this.gap += (Math.min(most, Math.max(least, 2 * coneOf(p) * perRadian)) - this.gap) * (1 - Math.exp(-frameMs / easeMs));
+      this.crosshair.style.translate = `${x.toFixed(1)}px ${y.toFixed(1)}px`;
+      this.crosshair.style.setProperty('--gap', `${this.gap.toFixed(1)}px`);
+    }
 
     this.blindness.left -= frameMs;
     const { left, whole, soft } = this.blindness;
@@ -385,10 +402,6 @@ export class Hud {
     // F3: the circle is the real cone of the next bullet, centred where the spray pattern points.
     this.aim.hidden = !showAim || !p || p.hp <= 0;
     if (this.aim.hidden || !p) return;
-    const perRadian = innerHeight / 2 / Math.tan((fov * Math.PI) / 360);
-    const kick = recoilOffset(p);
-    const x = kick.right * (1 - FX.cameraRecoil) * perRadian;
-    const y = -kick.up * (1 - FX.cameraRecoil) * perRadian;
     const r = Math.min(innerHeight, Math.max(1.5, coneOf(p) * perRadian));
     Object.assign(this.aim.style, { width: `${r * 2}px`, height: `${r * 2}px`, transform: `translate(${x - r}px, ${y - r}px)` });
   }

@@ -67,7 +67,7 @@ for (const rtt of [0, 150]) {
         await a.keyboard.down(key);
         await b.keyboard.down(keys[(i + 1) % 4]!);
         if (i % 3 === 0) await a.keyboard.press('Space', { delay: 40 });
-        if (i % 4 === 1) await a.keyboard.press('KeyC', { delay: 200 });
+        if (i % 4 === 1) await a.keyboard.press('ShiftLeft', { delay: 200 });
         await a.waitForTimeout(350);
         await a.keyboard.up(key);
         await b.keyboard.up(keys[(i + 1) % 4]!);

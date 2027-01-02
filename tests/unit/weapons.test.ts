@@ -9,7 +9,7 @@ import { bodyHeight, BTN, eyeHeight } from '../../src/shared/movement.ts';
 import { freshPlayer, NOTHING, stepPlayer, type PlayerState } from '../../src/shared/player.ts';
 import { SPRAY } from '../../src/shared/sprayPattern.ts';
 import { isBehind, strike } from '../../src/shared/strike.ts';
-import { ACTION, aimAngles, coneOf, reloadTicks, type Shot } from '../../src/shared/weapons.ts';
+import { ACTION, aimAngles, coneOf, recoilOffset, reloadTicks, stepWeapon, type Shot } from '../../src/shared/weapons.ts';
 
 const player = (slot: Slot = 0): PlayerState => {
   const p = freshPlayer(HOME.spawns[0]);
@@ -153,7 +153,7 @@ describe('recoil and accuracy', () => {
 
   it('running ruins the rifle but only bothers the pistol', () => {
     const cone = (slot: Slot, speed: number): number => coneOf(Object.assign(player(slot), { vx: WEAPONS[slot].runSpeed * speed })) * 1000;
-    expect(cone(0, 1)).toBeCloseTo(160, 3);
+    expect(cone(0, 1)).toBeCloseTo(120, 3);
     expect(cone(1, 1)).toBeCloseTo(20, 3);
     expect(cone(0, 0.33)).toBeCloseTo(6, 3);
     expect(cone(0, 0.5)).toBeGreaterThan(30);
@@ -173,6 +173,35 @@ describe('recoil and accuracy', () => {
 });
 
 describe('aiming', () => {
+  /** Share of a burst that hits somebody who stands there. The mouse does not move after the first shot. */
+  const burst = (slot: 0 | 4, metres: number, aimed: boolean, pace = 0): number => {
+    let hits = 0;
+    for (let n = 0; n < 60; n++) {
+      const p = Object.assign(player(slot), { vx: WEAPONS[slot].runSpeed * pace, aim: aimed ? COMBAT.aimTicks : 0, action: 0, actionTicks: 0, shotNumber: n * 97 });
+      const pitch = packPitch(Math.atan2(1.3 - 1.63, metres));
+      for (let fired = 0; fired < 8;) {
+        const shot = stepWeapon(p, BTN.fire | (aimed ? BTN.aim : 0), packYaw(0), pitch, false, 40 + n, 0);
+        if (!shot) continue;
+        fired++;
+        if (hitPlayer(shot.origin, shot.dir, { x: p.x, y: p.y, z: p.z - metres, yaw: Math.PI, pitch: 0, crouch: 0, helmet: true }, 100)) hits++;
+      }
+    }
+    return hits / (60 * 8);
+  };
+
+  it('tames the climb, so that most of a burst hits what the sight is on, also while walking with it', () => {
+    for (const slot of [0, 4] as const) {
+      expect(burst(slot, 10, true), `${slot}`).toBeGreaterThan(0.9);
+      expect(burst(slot, 15, true), `${slot}`).toBeGreaterThan(0.7);
+      expect(burst(slot, 15, true), `${slot}`).toBeGreaterThan(burst(slot, 15, false) * 1.5);
+      expect(burst(slot, 10, true, WEAPONS[slot].aim!.speed), `${slot}`).toBeGreaterThan(0.75);
+    }
+    // Running and firing from the hip stays a bad idea.
+    expect(burst(0, 10, false, 1)).toBeLessThan(0.3);
+    const [hip, eye] = [0, COMBAT.aimTicks].map((aim) => recoilOffset({ slot: 0, recoil: 9000, aim }).up);
+    expect(eye! / hip!).toBeCloseTo(WEAPONS[0].recoil[1] / WEAPONS[0].recoil[0], 5);
+  });
+
   it('brings the gun up in under 0.2 s and makes a standing shot more accurate', () => {
     for (const slot of [0, 1] as const) {
       const p = player(slot);
