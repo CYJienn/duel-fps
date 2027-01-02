@@ -98,7 +98,7 @@ describe('who is told', () => {
     // The long lane along the south side is open from one end to the other.
     const lane = (x: number): Vec3 => [x, 1.2, 10.5];
     expect(blockedShare([], ear, lane(3))).toBe(0);
-    for (const noise of ['step', 'jump', 'land'] as const) {
+    for (const noise of ['step', 'jump', 'land', 'defuse'] as const) {
       const range = SOUND.range[noise];
       expect(canHear([], [0, 1.2, 0], noise, [range - 0.1, 1.2, 0])).toBe(true);
       expect(canHear([], [0, 1.2, 0], noise, [range + 0.1, 1.2, 0])).toBe(false);

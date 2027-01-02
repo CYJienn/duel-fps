@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { clockText, roundText, type RoundView } from '../../src/client/ui/roundText.ts';
 import { Simulation } from '../../src/server/simulation.ts';
-import { BOMB, KNIFE, MATCH, TICK_RATE, WEAPONS, type Team, type TeamSize } from '../../src/shared/config.ts';
+import { BOMB, KNIFE, MATCH, SOUND, TICK_RATE, WEAPONS, type Team, type TeamSize } from '../../src/shared/config.ts';
 import { DEFUSE_TICKS, FUSE_TICKS, HALF_TICKS, newBomb, PLANT_TICKS } from '../../src/shared/bomb.ts';
 import { HOME, MAP_IDS, MAPS, middleOfRect, type GameMap } from '../../src/shared/map.ts';
 import {
@@ -298,6 +298,41 @@ describe('the bomb', () => {
     // The next bomb is a new one.
     run(sim, 'freeze');
     expect(sim.match.bomb.half).toBe(false);
+  });
+
+  it('is heard when somebody begins to defuse it, every time, but only close to it, and nothing else tells the attackers', () => {
+    const sim = planting(HOME, 'B', 2);
+    hold(sim, 0, PLANT_TICKS + 4);
+    const { x, z } = sim.match.bomb;
+    put(sim, 5, [x + 0.6, z]);
+    put(sim, 6, [16.5, 0]);
+    // Ann stays beside the bomb, her team-mate is on the other side of the map.
+    const far: [number, number] = [-16, 0];
+    expect(Math.hypot(far[0] - x, far[1] - z)).toBeGreaterThan(SOUND.range.defuse);
+    put(sim, 1, far);
+    const heard = (seat: number): string[] => sim.snapshotFor(seat, 0).events.flatMap((e) => (e.t === 'noise' && e.seat === 5 ? [e.noise] : []));
+    const others = (seat: number): string[] => sim.snapshotFor(seat, 0).events.map((e) => e.t);
+    for (const s of [0, 1, 5, 6]) others(s);
+    const begin = (ticks: number): void => {
+      hold(sim, 5, ticks);
+      press(sim, 5, 0);
+      sim.step();
+    };
+    // Tapped, tapped again, half done, and gone on from there.
+    for (const ticks of [3, 1, HALF_TICKS + 10, 5]) {
+      begin(ticks);
+      expect(heard(0)).toEqual(['defuse']);
+      expect(others(1)).toEqual([]);
+    }
+    expect(sim.match.bomb.half).toBe(true);
+    // That half of it is done only the defenders are told.
+    expect([0, 1, 5, 6].map((s) => sim.snapshotFor(s, 0).bomb!.half)).toEqual([false, false, true, true]);
+    // Nobody of the attackers is left: they are at their bomb, and hear what happens there.
+    for (const s of [0, 1]) sim.players[s]!.state.hp = 0;
+    sim.step();
+    for (const s of [0, 1]) others(s);
+    begin(2);
+    expect([heard(0), heard(1)]).toEqual([['defuse'], ['defuse']]);
   });
 
   it('keeps the round going when all attackers are down, until it is defused or goes off', () => {
@@ -639,10 +674,12 @@ describe('what the screen says', () => {
     expect(clockText(view({ ticksLeft: 541 }), 0)).toBe('0:10');
     expect(clockText(view({ phase: 'roundEnd', ticksLeft: 100 }), 1500)).toBe('0:25');
     expect(clockText(view({ ticksLeft: 0 }), 0)).toBe('0:00');
-    // A planted bomb: the clock counts down until it goes off, and stops when it is defused.
-    expect(clockText(view({ ticksLeft: 1900, bomb: { ...newBomb(0), state: 'planted' } }), 0)).toBe('0:32');
-    expect(clockText(view({ phase: 'roundEnd', ticksLeft: 100, bomb: { ...newBomb(0), state: 'defused' } }), 700)).toBe('0:12');
-    expect(clockText(view({ phase: 'roundEnd', ticksLeft: 100, bomb: { ...newBomb(0), state: 'exploded' } }), 1)).toBe('0:00');
+    // A planted bomb: no number for anybody, also not for spectators, and also not after the round.
+    for (const team of [0, 1, null] as const) expect(clockText(view({ team, ticksLeft: 1900, bomb: { ...newBomb(0), state: 'planted' } }), 0)).toBe('');
+    for (const state of ['planted', 'defused', 'exploded'] as const) {
+      expect(clockText(view({ phase: 'roundEnd', ticksLeft: 100, bomb: { ...newBomb(0), state } }), 700), state).toBe('');
+    }
+    for (const state of ['dropped', 'carried'] as const) expect(clockText(view({ ticksLeft: 1900, bomb: { ...newBomb(0), state } }), 0), state).toBe('0:32');
     // The last tick of play was still on screen when the time ran out.
     expect(clockText(view({ phase: 'roundEnd' }, { winner: 1, reason: 'time' }), 2)).toBe('0:00');
   });

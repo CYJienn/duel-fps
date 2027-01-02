@@ -56,13 +56,13 @@ html, body { margin: 0; height: 100%; background: #101316; color: var(--ink); ov
 #us { text-align: right; }
 #them { text-align: left; }
 #score b { font-size: 24px; line-height: 34px; background: #0008; }
-#clock { font-size: 20px !important; }
+#clock { min-height: 34px; font-size: 20px !important; }
 #clock.low { color: #ff7461; }
-/* A planted bomb: what the clock shows is the time until it goes off. */
-#score > .fuse { display: none; position: absolute; left: calc(50% - 36px); top: 6px; width: 22px; height: auto; color: #ff7461; }
-#score.fuse > .fuse { display: block; animation: tick 1s steps(2, jump-none) infinite; }
-#score.fuse #clock { padding-left: 20px; }
-@keyframes tick { to { opacity: 0.35; } }
+/* A planted bomb takes the place of the clock. It lights up with every beep, and nobody reads how much time is left. */
+#score > .fuse { display: none; position: absolute; left: 50%; top: 2px; translate: -50%; width: 30px; height: auto; color: #ff6a55; opacity: 0.45; }
+#score.planted > .fuse { display: block; }
+#score.lit > .fuse { opacity: 1; }
+#score.defused > .fuse { color: #8fe3a0; opacity: 1; }
 #note { position: absolute; left: 0; right: 0; top: 64%; text-align: center; font-size: 20px; font-weight: 600; text-shadow: 0 2px 6px #000; }
 #health, #corner { position: absolute; bottom: calc(18px + env(safe-area-inset-bottom)); }
 #health, #gun { padding: 6px 14px; background: #0007; border-radius: 4px; font-size: 14px; color: #c9d0d5; }

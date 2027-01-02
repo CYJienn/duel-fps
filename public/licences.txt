@@ -149,7 +149,7 @@ Real Foley SFX, 20 recorded sounds
   By: Sound effects by DailySounds (dailysounds.org)
   Source: https://opengameart.org/content/real-foley-sfx-20-recorded-sounds
   Licence: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
-  Used for: Bolt, clicks inside shots, falling shell cases, blade of the knife
+  Used for: Bolt, clicks inside shots, falling shell cases, blade of the knife, clicks at the bomb
 
 Footsteps on different surfaces
   By: Pack by congusbongus. Concrete (https://freesound.org/people/swuing/sounds/38873/) and wood (https://freesound.org/people/swuing/sounds/38876/) by swuing, metal (https://freesound.org/people/Eelke/sounds/462598/) by Eelke
@@ -179,13 +179,13 @@ Gun reload sounds
   By: SpringySpringo
   Source: https://opengameart.org/content/gun-reload-sounds
   Licence: CC0 1.0
-  Used for: Magazine of the big guns, taking out a gun or the knife
+  Used for: Magazine of the big guns, taking out a gun or the knife, hands at the bomb
 
 Handgun reload sound effect
   By: zer0_sol
   Source: https://opengameart.org/content/handgun-reload-sound-effect
   Licence: CC0 1.0
-  Used for: Pistol magazine and slide
+  Used for: Pistol magazine and slide, clicks at the bomb
 
 Creative Commons Attribution 4.0 (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/
 Creative Commons Attribution 3.0 (CC BY 3.0): https://creativecommons.org/licenses/by/3.0/

@@ -281,6 +281,12 @@ def main():
         parts += [(high(clicks[k], 500), 0.7, 0.55 + 0.34 * i) for i, k in enumerate(order)]
         parts += [(high(cut(first, 0.795, 0.4), 250), 0.5, 1.75)]
         add('bomb-hands', mix(*parts), 0.13, down=0.08)
+    # Somebody begins to defuse: a cover snaps open, and a small tool, made by us, answers with three rising tones.
+    # Nothing else in the game sounds like it, so that whoever guards the bomb knows at once.
+    t = seconds(0.1)
+    pip = lambda hz: sum(np.sin(2 * np.pi * hz * k * t) / k ** 1.6 for k in (1, 2, 3)) * np.minimum(1, t / 0.003) * np.minimum(1, (0.1 - t) / 0.05)
+    add('bomb-defuse', mix((high(cut(lock, 1.225, 0.09), 500), 1.2, 0), (high(cut(pistol, 0.685, 0.09), 500), 0.8, 0.07), (pip(784), 0.16, 0.14), (pip(988), 0.16, 0.26), (pip(1319), 0.18, 0.38),
+                           (high(cut(pistol, 1.185, 0.09), 500), 0.5, 0.62), (high(cut(first, 0.795, 0.4), 250), 0.4, 0.7)), 0.16, down=0.1)
     # The blast: our rifle recordings played three to four times slower, the push of deep air, and falling grit.
     near, far = shots('AK-47', 'C_28P.wav'), shots('AK-47', 'C_34P.wav')
     boom = fall(low(resample(near[0], 3.4), 2600), 1.7)

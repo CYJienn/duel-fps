@@ -301,7 +301,8 @@ export class Bot {
         // A shot is loud, so its place is easier to tell than that of a step. Far away it is somebody else's fight.
         if (flat(eye, e.from) < BOT_BODY.shotRangeM) this.pending.push({ tick: late(), at: this.guess(eye, e.from, 0.7), turn: false });
       }
-      if (e.t === 'noise' && teamOf(e.seat) !== this.team && this.chance(this.spec.hearing)) this.pending.push({ tick: late(), at: this.guess(eye, [e.x, e.y, e.z], e.noise === 'bomb' ? 0.4 : 1), turn: e.noise === 'bomb' });
+      const hands = e.t === 'noise' && (e.noise === 'bomb' || e.noise === 'defuse');
+      if (e.t === 'noise' && teamOf(e.seat) !== this.team && this.chance(this.spec.hearing)) this.pending.push({ tick: late(), at: this.guess(eye, [e.x, e.y, e.z], hands ? 0.4 : 1), turn: hands });
       if (e.t === 'damaged') {
         // The red mark on a player's screen shows only the direction. How far away is a guess.
         const yaw = unpackYaw(e.fromYaw) + this.gauss() * 0.12;

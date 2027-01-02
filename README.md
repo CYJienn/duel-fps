@@ -148,8 +148,9 @@ These are the normal keys. You can change those marked with * in **Settings**, i
 - **The bomb lies on the floor in front of the attackers.** Whoever walks over it carries it, and the team is told who that is. They can drop it for a team-mate.
 - The other team defends. It wins by stopping that until the time is up (75 to 100 seconds), or by defusing the bomb.
 - A team also wins when nobody of the other one is left. **A planted bomb keeps the round going:** when all attackers are down, the defenders still have to defuse it before it goes off.
-- From the moment the bomb is planted, the clock at the top shows how long it still ticks.
+- **Once the bomb is planted, nobody sees how long it still ticks.** A sign takes the place of the clock and blinks with every beep. The faster it beeps and blinks, the less time is left.
 - Planting takes 3.2 seconds, and letting go starts it again. Defusing takes 7. **Whoever has done half of it does not lose that:** the next try, also by a team-mate, goes on from there.
+- **Nobody reads that the bomb is being defused, but it can be heard:** every time somebody begins or goes on with it, a tool clicks and plays three rising tones. Only who is near the bomb hears that, up to 22 metres away, or about 16 behind a wall.
 - When nobody of the attackers is left, they see their planted bomb until the round ends.
 - **Where the teams start changes** from round to round. On Harbour and Old Town the attackers start in one of the zones. It is closed for that round. Only the attackers see that; the defenders have to find out.
 

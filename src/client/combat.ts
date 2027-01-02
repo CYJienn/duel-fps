@@ -133,7 +133,7 @@ export class Combat implements PracticeFeedback {
   }
 
   stepped(me: PlayerState): void {
-    for (const noise of this.noises.after(me)) this.audio.noise(noise, me.slot, groundAt(this.map.solids, me.x, me.y, me.z), null);
+    for (const noise of this.noises.after(me, !!this.game && this.game.team !== this.game.attackers)) this.audio.noise(noise, me.slot, groundAt(this.map.solids, me.x, me.y, me.z), null);
     const wound = isWoundUp(me);
     if (wound && !this.wasWound) this.audio.pin();
     this.wasWound = wound;
@@ -333,6 +333,7 @@ export class Combat implements PracticeFeedback {
       this.nextBeep = game.tick + beepGap(bomb!.endTick - game.tick) * TICK_RATE;
       audio.beep(at);
       renderer.bomb.beep();
+      this.hud.beep();
     }
     const back = bomb?.state === 'carried' && bomb.seat !== null && bomb.seat !== game.camera ? (renderer.bodyOf(bomb.seat)?.pack ?? null) : null;
     renderer.bomb.update(bomb, back, seconds);
