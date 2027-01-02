@@ -12,7 +12,7 @@ const TEXT: Readonly<Record<Good, readonly [name: string, about: string]>> = {
   heavy: [WEAPONS[4].name, `${WEAPONS[4].magazine} rounds. Heavy, and slow to reload`],
   vest: ['Armour', 'Body only'],
   full: ['Armour and helmet', 'Also stops one shot to the head, but no sniper'],
-  grenade: [WEAPONS[GRENADE].name, `Up to ${WEAPONS[GRENADE].damage} damage close by, also to you`],
+  grenade: [WEAPONS[GRENADE].name, 'Hurts enemies close to it, also you'],
   flash: [WEAPONS[FLASHBANG].name, 'Blinds whoever looks at it, also you'],
 };
 const picture = (good: Good): Icon => {

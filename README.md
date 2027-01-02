@@ -219,7 +219,7 @@ Damage is multiplied by 4 for the head, 1.25 for the stomach and 0.75 for the le
 
 **With armour and a helmet you survive the first shot to the head** from the rifle and the machine gun, at any distance. The second one kills. The sniper still kills with one shot, and the pistol does the least damage.
 
-**Grenade:** the fuse burns for 3.5 seconds **from the moment you hold the button**. A ring around the crosshair fills and shows how many seconds are left. After the throw it goes on beside the crosshair until the bang, also for the flashbang. Hold it longer and it goes off sooner after the throw. **Hold it too long and it goes off in your hand.** It hurts enemies in a small circle around it, and less with every step away: right beside it 98 without armour and 57 with armour, 78 and 45 at 2 m, 40 and 23 at 4 m, almost nothing from 7 m on. So one grenade never kills somebody with full health, but two do. Walls stop it.
+**Grenade:** the fuse burns for 3.5 seconds **from the moment you hold the button**. A ring around the crosshair fills and shows how many seconds are left. After the throw it goes on beside the crosshair until the bang, also for the flashbang. Hold it longer and it goes off sooner after the throw. **Hold it too long and it goes off in your hand.** It hurts enemies close to it, and less further away. Walls stop it.
 
 **Flashbang:** the same, with a fuse of 2.4 seconds. Whoever looks at it within 12 m sees only white for a moment and needs about 4 seconds to see well again. It still works 46 m away, but weaker. Turning away helps a lot. With **less shake and flash** in the settings the white comes up slowly instead of at once.
 
